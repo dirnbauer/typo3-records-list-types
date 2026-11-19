@@ -42,6 +42,11 @@
                     </span>
                     
                     <h6 class="teaserview-card__title">
+                        <f:if condition="{record.orphanedLanguageWarning}">
+                            <span class="teaserview-card__lang-warning" title="{record.orphanedLanguageWarning}" role="img" aria-label="{record.orphanedLanguageWarning}">
+                                <core:icon identifier="actions-exclamation-triangle" size="small" />
+                            </span>
+                        </f:if>
                         <f:if condition="{record.isFreeTranslation}">
                             <span class="teaserview-card__lang-chip teaserview-card__lang-chip--free" title="{f:translate(key: 'records_list_types.messages:translation.free.title')}">
                                 <f:translate key="records_list_types.messages:translation.free" />

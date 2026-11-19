@@ -17,6 +17,7 @@ use TYPO3\CMS\Backend\Controller\RecordListController as CoreRecordListControlle
 use TYPO3\CMS\Backend\Module\ModuleData;
 use TYPO3\CMS\Backend\RecordList\DatabaseRecordList;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
+use TYPO3\CMS\Backend\Service\PageLanguageInformationService;
 use TYPO3\CMS\Backend\Template\Components\Buttons\LanguageSelectorBuilder;
 use TYPO3\CMS\Backend\Template\Components\ComponentFactory;
 use TYPO3\CMS\Backend\Template\ModuleTemplateFactory;
@@ -32,7 +33,9 @@ use TYPO3\CMS\Core\Imaging\IconSize;
 use TYPO3\CMS\Core\Messaging\FlashMessageService;
 use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Pagination\SlidingWindowPagination;
+use TYPO3\CMS\Core\Schema\LanguageMarker;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
+use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
@@ -83,6 +86,16 @@ final class RecordListController extends CoreRecordListController
     private string $currentViewMode = 'list';
 
     /**
+     * Languages of records on the listed page that cannot be selected because
+     * the page has no translation into them or the site does not configure
+     * them. Core lists these records anyway (TYPO3 14.3.11); every
+     * DatabaseRecordList this controller creates receives the same ids.
+     *
+     * @var int[]
+     */
+    private array $orphanedLanguageIds = [];
+
+    /**
      * The XCLASS is resolved through the DI container (it is registered as a
      * public service), so constructor injection works for additional
      * dependencies as long as the parent dependencies are passed through.
@@ -99,6 +112,7 @@ final class RecordListController extends CoreRecordListController
         PageContextFactory $pageContextFactory,
         LanguageSelectorBuilder $languageSelectorBuilder,
         RecordIdentityRenderer $recordIdentityRenderer,
+        PageLanguageInformationService $pageLanguageInformationService,
         private readonly ViewModeResolver $viewModeResolver,
         private readonly ViewTypeRegistry $viewTypeRegistry,
         private readonly GridConfigurationService $gridConfigurationService,
@@ -129,6 +143,7 @@ final class RecordListController extends CoreRecordListController
             $pageContextFactory,
             $languageSelectorBuilder,
             $recordIdentityRenderer,
+            $pageLanguageInformationService,
         );
     }
 
@@ -138,6 +153,7 @@ final class RecordListController extends CoreRecordListController
             $this->pageContext,
             $this->currentViewMode,
             $this->currentRequest,
+            $this->orphanedLanguageIds,
         );
     }
 
@@ -237,8 +253,8 @@ final class RecordListController extends CoreRecordListController
 
         // Ensure default language is included
         $languagesToDisplay = $this->pageContext->selectedLanguageIds;
-        if (!in_array(0, $languagesToDisplay, true)) {
-            $languagesToDisplay = array_merge([0], $languagesToDisplay);
+        if (!in_array(LanguageMarker::DEFAULT_LANGUAGE, $languagesToDisplay, true)) {
+            $languagesToDisplay = array_merge([LanguageMarker::DEFAULT_LANGUAGE], $languagesToDisplay);
             $this->pageContext = $this->pageContextFactory->createWithLanguages(
                 $request,
                 $this->pageContext->pageId,
@@ -280,6 +296,10 @@ final class RecordListController extends CoreRecordListController
         }
         $searchLevels = ArrayUtility::intValue($requestParams['search_levels'] ?? null, $searchLevelDefault);
 
+        $this->orphanedLanguageIds = $this->pageLanguageInformationService->getOrphanedLanguageIds(
+            $this->pageContext->languageInformation,
+            $backendUser,
+        );
         $dbList = $this->createDatabaseRecordList($request);
 
         // Initialize clipboard
@@ -343,6 +363,19 @@ final class RecordListController extends CoreRecordListController
         // Add page breadcrumb
         if ($this->pageContext->pageRecord !== null) {
             $view->getDocHeaderComponent()->setPageBreadcrumb($this->pageContext->pageRecord);
+        }
+
+        // Same warning as the core list view for records in orphaned languages
+        if ($this->orphanedLanguageIds !== []) {
+            $view->addFlashMessage(
+                $this->pageLanguageInformationService->getOrphanedLanguageMessage(
+                    $this->pageContext->languageInformation,
+                    $this->orphanedLanguageIds,
+                    $languageService,
+                ) . ' ' . $languageService->sL('core.mod_web_list:orphanedLanguageWarning.marked'),
+                $languageService->sL('backend.layout:orphanedLanguageWarningTitle'),
+                ContextualFeedbackSeverity::WARNING,
+            );
         }
 
         // =========================================================================
@@ -859,6 +892,7 @@ final class RecordListController extends CoreRecordListController
         $dbList->modTSconfig = $this->modTSconfig;
         $siteLanguages = $this->pageContext->site->getAvailableLanguages($backendUser, false, $this->pageContext->pageId);
         $dbList->setLanguagesAllowedForUser($siteLanguages);
+        $dbList->setOrphanedLanguageIds($this->orphanedLanguageIds);
         $clickTitleMode = trim(ArrayUtility::stringValue($this->modTSconfig['clickTitleMode'] ?? null));
         $dbList->clickTitleMode = $clickTitleMode === '' ? 'edit' : $clickTitleMode;
         $tableDisplayOrder = $this->modTSconfig['tableDisplayOrder'] ?? null;

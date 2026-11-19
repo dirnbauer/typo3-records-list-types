@@ -295,6 +295,14 @@
 
     <f:comment>Card Footer: Language Flag | ID | PID | Free badge</f:comment>
     <div class="gridview-card__footer">
+        <f:if condition="{record.orphanedLanguageWarning}">
+            <span class="gridview-card__footer-lang gridview-card__footer-lang--orphaned" title="{record.orphanedLanguageWarning}" role="img" aria-label="{record.orphanedLanguageWarning}">
+                <core:icon identifier="actions-exclamation-triangle" size="small" />
+            </span>
+            <f:if condition="!{record.languageFlagIdentifier}">
+                <span class="gridview-card__footer-separator"></span>
+            </f:if>
+        </f:if>
         <f:if condition="{record.languageFlagIdentifier}">
             <span class="gridview-card__footer-lang" title="{record.languageTitle}">
                 <core:icon identifier="{record.languageFlagIdentifier}" size="small" />

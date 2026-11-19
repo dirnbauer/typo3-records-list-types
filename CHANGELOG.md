@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.0.3 — 2026-11-20
+
+### Fixed
+
+- TYPO3 14.3.11 added a twelfth constructor argument (`PageLanguageInformationService`) to
+  `TYPO3\CMS\Backend\Controller\RecordListController`. The subclass still passed eleven, so the
+  Records module failed with an `ArgumentCountError` for every view. The argument is accepted and
+  passed through, and `typo3/cms-*` now requires `^14.3.11` (14.3.12 has the same controller).
+  Older 14.3 releases cannot construct the class any more.
+
+### Changed
+
+- The grid, compact and teaser views follow the core list in 14.3.11: records stored on the
+  listed page in a language that cannot be selected there (the page has no translation into it,
+  or the site does not configure it) are listed, marked with a warning icon, and the module shows
+  the core warning message above them.
+- The replicated module initialisation uses `LanguageMarker::DEFAULT_LANGUAGE` like core.
+
 ## 2.0.2 — 2026-10-24
 
 ### Changed

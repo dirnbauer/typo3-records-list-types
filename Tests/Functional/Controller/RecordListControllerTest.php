@@ -95,6 +95,25 @@ final class RecordListControllerTest extends FunctionalTestCase
     }
 
     #[Test]
+    public function recordsInOrphanedLanguagesOnTheListedPageAreMarked(): void
+    {
+        $context = new RecordViewEnrichmentContext($this->createPageContext(1), 'grid', null, [5]);
+        $enrichmentService = $this->get(RecordViewEnrichmentService::class);
+        self::assertInstanceOf(RecordViewEnrichmentService::class, $enrichmentService);
+
+        $records = $enrichmentService->enrichRecordsWithLanguageInfo([
+            ['uid' => 10, 'rawRecord' => ['uid' => 10, 'pid' => 1, 'sys_language_uid' => 5]],
+            ['uid' => 11, 'rawRecord' => ['uid' => 11, 'pid' => 2, 'sys_language_uid' => 5]],
+            ['uid' => 12, 'rawRecord' => ['uid' => 12, 'pid' => 1, 'sys_language_uid' => 0]],
+        ], 'tt_content', $context);
+
+        self::assertSame('Unknown language [ID: 5]', $records[0]['orphanedLanguageWarning'] ?? null);
+        self::assertSame('Unknown language [ID: 5]', $records[0]['languageTitle'] ?? null);
+        self::assertSame('', $records[1]['orphanedLanguageWarning'] ?? null);
+        self::assertSame('', $records[2]['orphanedLanguageWarning'] ?? null);
+    }
+
+    #[Test]
     public function enrichRecordWithEditUrlsKeepsCustomViewReturnUrlContext(): void
     {
         $pageContext = $this->createPageContext(1);

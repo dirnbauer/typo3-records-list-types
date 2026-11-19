@@ -140,12 +140,29 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
             $record['sysLanguageUid'] = $langUid;
             $record['languageFlagIdentifier'] = '';
             $record['languageTitle'] = '';
+            $record['orphanedLanguageWarning'] = '';
 
+            $languageIsConfigured = false;
             foreach ($siteLanguages as $siteLanguage) {
                 if ($siteLanguage->getLanguageId() === $langUid) {
                     $record['languageFlagIdentifier'] = $siteLanguage->getFlagIdentifier();
                     $record['languageTitle'] = $siteLanguage->getTitle();
+                    $languageIsConfigured = true;
                     break;
+                }
+            }
+
+            // Same marker as the core list: a record stored on the listed page in a
+            // language that cannot be selected there (TYPO3 14.3.11).
+            $recordPid = $rawRecord['pid'] ?? null;
+            if ($tableName !== 'pages'
+                && in_array($langUid, $context->orphanedLanguageIds, true)
+                && is_numeric($recordPid)
+                && (int)$recordPid === $context->pageContext->pageId
+            ) {
+                $record['orphanedLanguageWarning'] = $this->getOrphanedLanguageWarning($langUid, $languageIsConfigured);
+                if (!$languageIsConfigured) {
+                    $record['languageTitle'] = $record['orphanedLanguageWarning'];
                 }
             }
         }
@@ -471,4 +488,17 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
 
         return $lang instanceof LanguageService ? $lang : null;
     }
+
+    private function getOrphanedLanguageWarning(int $languageId, bool $languageIsConfigured): string
+    {
+        $languageService = $this->getLanguageService();
+        if (!$languageService instanceof LanguageService) {
+            return '';
+        }
+        if ($languageIsConfigured) {
+            return $languageService->sL('core.mod_web_list:orphanedLanguage.noPageTranslation');
+        }
+        return sprintf($languageService->sL('core.mod_web_list:orphanedLanguage'), $languageId);
+    }
+
 }

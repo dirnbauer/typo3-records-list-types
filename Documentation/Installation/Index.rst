@@ -6,7 +6,7 @@
 Installation
 ============
 
-Requires TYPO3 14.3.7 or later in the v14 series and PHP 8.4–8.5.
+Requires TYPO3 14.3.11 or later in the v14 series and PHP 8.4–8.5.
 
 The extension is installed via Composer. If Composer cannot find the
 package on Packagist, add the GitHub repository as a VCS repository in

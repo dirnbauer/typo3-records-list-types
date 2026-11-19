@@ -18,7 +18,7 @@ pagination share one record pipeline across all views.
 
 ## Requirements
 
-- TYPO3 14.3.7 or later (v14 series)
+- TYPO3 14.3.11 or later (v14 series)
 - PHP 8.4 or 8.5
 - Composer mode
 

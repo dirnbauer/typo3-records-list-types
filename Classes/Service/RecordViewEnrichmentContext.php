@@ -16,5 +16,12 @@ final readonly class RecordViewEnrichmentContext
         public PageContext $pageContext,
         public string $viewMode = 'list',
         public ?ServerRequestInterface $request = null,
+        /**
+         * Languages of records on the listed page that cannot be selected
+         * (see PageLanguageInformationService::getOrphanedLanguageIds()).
+         *
+         * @var int[]
+         */
+        public array $orphanedLanguageIds = [],
     ) {}
 }
