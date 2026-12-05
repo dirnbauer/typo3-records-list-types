@@ -72,6 +72,28 @@ final class RecordDisplayColumnResolverTest extends TestCase
     }
 
     #[Test]
+    public function configuredDescriptionFieldIsTheTeaserColumnOnlyWhenItExistsAndIsReadable(): void
+    {
+        $teaserColumns = fn(string $descriptionField): array => [
+            array_column($this->createSubject()->getSpecificDisplayColumns('tx_demo', ['teaser'], $descriptionField), 'field'),
+            array_slice(array_column($this->createSubject()->getTeaserDisplayColumns('tx_demo', $descriptionField), 'field'), 2),
+        ];
+
+        $GLOBALS['BE_USER'] = $this->createEditor(
+            tablesSelect: ['tx_demo'],
+            nonExcludeFields: ['tx_demo:abstract', 'tx_demo:description'],
+        );
+        self::assertSame([['bodytext'], ['bodytext']], $teaserColumns('bodytext'));
+        self::assertSame([['description'], ['description']], $teaserColumns(' description '));
+        self::assertSame([['abstract'], ['abstract']], $teaserColumns('no_such_field'));
+        self::assertSame([['abstract'], ['abstract']], $teaserColumns('internal_data'));
+
+        // An exclude field the editor has no access to must not come back through the configuration.
+        $GLOBALS['BE_USER'] = $this->createEditor(tablesSelect: ['tx_demo'], nonExcludeFields: []);
+        self::assertSame([['bodytext'], ['bodytext']], $teaserColumns('description'));
+    }
+
+    #[Test]
     public function explicitDisplayColumnsAndTcaColumnsRespectPermissions(): void
     {
         $GLOBALS['BE_USER'] = $this->createEditor(

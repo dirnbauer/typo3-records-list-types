@@ -10,7 +10,7 @@
     - Header Row 1: Title (full width, with drag handle and icon)
     - Header Row 2: Compact action toolbar (visibility, edit, delete, more)
     - Image: Optional FAL thumbnail (16:9 aspect ratio)
-    - Body: Type-aware field display (boolean badges, dates, relations, etc.)
+    - Body: the configured description field, then type-aware field display (boolean badges, dates, relations, etc.)
     - Footer: UID, PID, and language flag icon (bottom right)
     
     State indicators via header background color:
@@ -191,10 +191,14 @@
 
     <f:comment>Card Body - Fields</f:comment>
     <div class="gridview-card__body">
+        <f:comment>Description: mod.web_list.gridView.table.<table>.descriptionField</f:comment>
+        <f:if condition="{record.description}">
+            <p class="gridview-card__description">{record.description}</p>
+        </f:if>
         <f:if condition="{record.displayValues}">
             <div class="gridview-card__fields">
                 <f:for each="{record.displayValues}" as="fieldData">
-                    <f:if condition="!{fieldData.isLabelField}">
+                    <f:if condition="!{fieldData.isLabelField} && {fieldData.field} != {tableConfig.descriptionField}">
                         <div class="gridview-card__field" data-field="{fieldData.field}" data-type="{fieldData.type}">
                             <span class="gridview-card__field-label">{fieldData.label}</span>
                             <span class="gridview-card__field-value">

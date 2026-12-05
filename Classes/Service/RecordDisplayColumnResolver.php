@@ -118,9 +118,11 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
 
     /**
      * @param array<int, string> $fieldNames
+     * @param string|null $descriptionField mod.web_list.gridView.table.<table>.descriptionField;
+     *        the special column "teaser" resolves to it when the user may see that field
      * @return array<int, array{field: string, label: string, type: string, isLabelField: bool}>
      */
-    public function getSpecificDisplayColumns(string $tableName, array $fieldNames): array
+    public function getSpecificDisplayColumns(string $tableName, array $fieldNames, ?string $descriptionField = null): array
     {
         $backendUser = $this->getBackendUser();
         if (!$backendUser instanceof BackendUserAuthentication || !$this->fieldPermissionService->canUserReadTable($tableName, $backendUser)) {
@@ -154,7 +156,7 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
                 $field = $resolvedDate;
                 $isAlias = true;
             } elseif ($requestedField === 'teaser') {
-                $resolvedTeaser = $this->resolveFirstReadableTeaserField($tableName, $tcaColumns, $labelField, $backendUser);
+                $resolvedTeaser = $this->resolveFirstReadableTeaserField($tableName, $tcaColumns, $labelField, $backendUser, $descriptionField);
                 if ($resolvedTeaser === null) {
                     continue;
                 }
@@ -192,7 +194,7 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
     /**
      * @return array<int, array{field: string, label: string, type: string, isLabelField: bool}>
      */
-    public function getTeaserDisplayColumns(string $tableName): array
+    public function getTeaserDisplayColumns(string $tableName, ?string $descriptionField = null): array
     {
         $backendUser = $this->getBackendUser();
         if (!$backendUser instanceof BackendUserAuthentication || !$this->fieldPermissionService->canUserReadTable($tableName, $backendUser)) {
@@ -225,7 +227,7 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
             ];
         }
 
-        $teaserField = $this->resolveFirstReadableTeaserField($tableName, $tcaColumns, $labelField, $backendUser);
+        $teaserField = $this->resolveFirstReadableTeaserField($tableName, $tcaColumns, $labelField, $backendUser, $descriptionField);
         if ($teaserField !== null) {
             $columns[] = [
                 'field' => $teaserField,
@@ -263,6 +265,8 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
     }
 
     /**
+     * The configured description field first, then the usual teaser field names.
+     *
      * @param array<string, array<string, mixed>> $tcaColumns
      */
     private function resolveFirstReadableTeaserField(
@@ -270,8 +274,15 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
         array $tcaColumns,
         string $labelField,
         BackendUserAuthentication $backendUser,
+        ?string $descriptionField,
     ): ?string {
-        foreach (self::TEASER_FIELD_CANDIDATES as $candidate) {
+        $candidates = self::TEASER_FIELD_CANDIDATES;
+        $descriptionField = trim($descriptionField ?? '');
+        if ($descriptionField !== '') {
+            array_unshift($candidates, $descriptionField);
+        }
+
+        foreach ($candidates as $candidate) {
             if ($candidate !== $labelField
                 && isset($tcaColumns[$candidate])
                 && $this->canDisplayField($tableName, $candidate, $backendUser)

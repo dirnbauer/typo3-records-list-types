@@ -132,4 +132,16 @@ final class BackendTemplateContractTest extends TestCase
             );
         }
     }
+
+    #[Test]
+    public function gridCardRendersTheConfiguredDescriptionOnce(): void
+    {
+        // mod.web_list.gridView.table.<table>.descriptionField fills record.description;
+        // the card must show it, and not a second time as a field row.
+        $card = (string)file_get_contents(dirname(__DIR__, 3) . '/Resources/Private/Partials/Card.html');
+
+        self::assertStringContainsString('{record.description}', $card);
+        self::assertStringContainsString('gridview-card__description', $card);
+        self::assertStringContainsString('fieldData.field} != {tableConfig.descriptionField}', $card);
+    }
 }

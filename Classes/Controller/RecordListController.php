@@ -738,9 +738,9 @@ final class RecordListController extends CoreRecordListController
             if ((bool)($columnsConfig['fromTCA'] ?? false)) {
                 $displayColumns = $columnResolver->getDisplayColumns($tableName, ArrayUtility::stringKeyArray($this->modTSconfig));
             } elseif ($columnsArray !== []) {
-                $displayColumns = $columnResolver->getSpecificDisplayColumns($tableName, $columnsArray);
+                $displayColumns = $columnResolver->getSpecificDisplayColumns($tableName, $columnsArray, $tableConfig['descriptionField']);
             } else {
-                $displayColumns = $columnResolver->getTeaserDisplayColumns($tableName);
+                $displayColumns = $columnResolver->getTeaserDisplayColumns($tableName, $tableConfig['descriptionField']);
             }
 
             $enrichmentContext = $this->createViewEnrichmentContext();
@@ -1621,9 +1621,9 @@ final class RecordListController extends CoreRecordListController
         if ((bool)($columnsConfig['fromTCA'] ?? false)) {
             $displayColumns = $columnResolver->getDisplayColumns($tableName, ArrayUtility::stringKeyArray($this->modTSconfig));
         } elseif ($columnsArray !== []) {
-            $displayColumns = $columnResolver->getSpecificDisplayColumns($tableName, $columnsArray);
+            $displayColumns = $columnResolver->getSpecificDisplayColumns($tableName, $columnsArray, $tableConfig['descriptionField']);
         } else {
-            $displayColumns = $columnResolver->getTeaserDisplayColumns($tableName);
+            $displayColumns = $columnResolver->getTeaserDisplayColumns($tableName, $tableConfig['descriptionField']);
         }
 
         $enrichedRecords = $this->viewEnrichmentService->enrichForAlternativeViews(
