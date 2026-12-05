@@ -52,10 +52,11 @@ final class ViewModeResolver implements SingletonInterface
     private const string TABLE_USER_CONFIG_KEY = 'records_view_mode_table';
 
     /**
-     * Cached view modes (includes custom modes from event + TSconfig)
-     * @var array<string, array{label: string, icon: string, description: string}>|null
+     * Cached view modes per page (includes custom modes from event + TSconfig). Per page,
+     * because the service is shared within a request and TSconfig types can be page-scoped.
+     * @var array<int, array<string, array{label: string, icon: string, description: string}>>
      */
-    private ?array $viewModes = null;
+    private array $viewModes = [];
 
     public function __construct(
         private readonly EventDispatcherInterface $eventDispatcher,
@@ -124,8 +125,8 @@ final class ViewModeResolver implements SingletonInterface
      */
     public function getViewModes(int $pageId = 0): array
     {
-        if ($this->viewModes !== null) {
-            return $this->viewModes;
+        if (isset($this->viewModes[$pageId])) {
+            return $this->viewModes[$pageId];
         }
 
         // Start with the built-in modes, which ViewTypeRegistry owns.
@@ -162,7 +163,7 @@ final class ViewModeResolver implements SingletonInterface
             }
         }
 
-        $this->viewModes = $modes;
+        $this->viewModes[$pageId] = $modes;
         return $modes;
     }
 

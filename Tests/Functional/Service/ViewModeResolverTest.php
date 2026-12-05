@@ -105,4 +105,26 @@ final class ViewModeResolverTest extends FunctionalTestCase
         $this->expectExceptionCode(1735600000);
         $this->subject->setUserPreference('nonexistent_mode');
     }
+
+    #[Test]
+    public function customTypeAppendedToTheAllowedListIsAllowedNextToTheBuiltinModes(): void
+    {
+        // Page 9 registers "kanban" and appends it with addToList(), the pattern the
+        // documentation and Records List Examples use: the extension's default list stays.
+        $allowed = $this->subject->getAllowedModes(9);
+
+        self::assertSame(['list', 'grid', 'compact', 'teaser', 'kanban'], $allowed);
+        self::assertTrue($this->subject->shouldShowToggle(9));
+    }
+
+    #[Test]
+    public function viewModesAreResolvedPerPage(): void
+    {
+        // The first call resolves page 1, which has no custom type. Page 5's type must
+        // still be found afterwards (the service is shared within a request).
+        self::assertArrayNotHasKey('kanban', $this->subject->getViewModes(1));
+        self::assertArrayHasKey('kanban', $this->subject->getViewModes(5));
+        self::assertTrue($this->subject->isValidMode('kanban', 5));
+        self::assertArrayHasKey('kanban', $this->subject->getViewModesForDisplay(5));
+    }
 }

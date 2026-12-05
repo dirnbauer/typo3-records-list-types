@@ -27,3 +27,6 @@ mod.web_list.viewMode.table.tx_news_domain_model_news = teaser",0,0
 ,8,1,"Page with disallowed table view mode","/page-disallowed-table-view-mode","mod.web_list.viewMode.default = list
 mod.web_list.viewMode.allowed = list,compact
 mod.web_list.viewMode.table.pages = grid",0,0
+,9,1,"Page with appended custom type","/page-appended-custom-type","mod.web_list.viewMode.types.kanban.label = Kanban
+mod.web_list.viewMode.types.kanban.template = KanbanView
+mod.web_list.viewMode.allowed := addToList(kanban)",0,0
