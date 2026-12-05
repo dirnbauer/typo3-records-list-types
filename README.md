@@ -42,7 +42,11 @@ composer config repositories.records-list-types vcs https://github.com/dirnbauer
 ## Configure
 
 The extension ships `Configuration/page.tsconfig`; override it in your site's
-Page TSconfig:
+Page TSconfig. A site package that sets these options in its own
+`Configuration/page.tsconfig` must require `webconsulting/records-list-types` in
+its `composer.json`: packages' global Page TSconfig is merged in package order,
+and the package loaded last wins. Append a custom view type with
+`allowed := addToList(<type>)`, and flush the caches after changing a TSconfig file.
 
 ```typoscript
 mod.web_list.viewMode {

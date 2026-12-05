@@ -9,6 +9,19 @@ Configuration
 All configuration is done via Page TSconfig under
 :typoscript:`mod.web_list`.
 
+..  important::
+
+    Global Page TSconfig of packages (:file:`Configuration/page.tsconfig`) is
+    merged in package order: for the same key, the package loaded last wins.
+    This extension's own file sets ``viewMode.default``,
+    ``viewMode.allowed``, ``gridView.cols`` and per-table settings. When your
+    site package sets these options in its own
+    :file:`Configuration/page.tsconfig`, let it require
+    ``webconsulting/records-list-types`` in its :file:`composer.json`, so it
+    loads after this extension; otherwise its values are overwritten and a
+    custom view type is missing from the View menu. Page TSconfig stored in a
+    page record always wins. After changing a TSconfig file, flush the caches.
+
 .. _configuration-view-mode:
 
 View mode settings
@@ -39,7 +52,9 @@ View mode settings
     :default: ``list,grid,compact,teaser``
 
     Comma-separated list of allowed view modes. Setting only one value
-    hides the view mode toggle entirely.
+    hides the view mode toggle entirely. A custom view type appears in the
+    View menu only when it is listed here; append it to the default list
+    with :typoscript:`allowed := addToList(timeline)`.
 
     ..  code-block:: typoscript
         :caption: Page TSconfig
@@ -228,8 +243,11 @@ Configure how each table appears in Grid and Teaser views:
     :type: string
     :default: *(empty)*
 
-    Field to display in the card body. Leave empty to hide the
-    description area.
+    Field to display in the card body (at most three lines, above the field
+    rows) and in the ``teaser`` column of the Teaser view and of custom views
+    that list ``teaser`` in :typoscript:`displayColumns`. Leave empty to hide
+    the description area; the Teaser view then picks the first of ``teaser``,
+    ``abstract``, ``description``, ``bodytext`` and ``short`` the table has.
 
 .. _configuration-table-imagefield:
 
