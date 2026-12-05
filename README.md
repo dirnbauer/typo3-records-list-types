@@ -127,6 +127,10 @@ reference: [configuration](Documentation/Configuration/Index.rst),
 [known limitations](Documentation/KnownProblems/Index.rst). Changes are
 recorded in [CHANGELOG.md](CHANGELOG.md).
 
-## License
+## Licence
 
-GPL-2.0-or-later · [Webconsulting](https://github.com/dirnbauer/typo3-records-list-types)
+[GNU General Public License, version 2 or later](LICENSE) (SPDX: `GPL-2.0-or-later`).
+
+Copyright (C) 2026 webconsulting GmbH
+
+This package contains no third-party material.
