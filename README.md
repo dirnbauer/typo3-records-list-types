@@ -27,16 +27,13 @@ pagination share one record pipeline across all views.
 
 ## Install
 
-```bash
-composer require webconsulting/records-list-types:^2.0
-vendor/bin/typo3 extension:setup -e records_list_types
-vendor/bin/typo3 cache:flush
-```
-
-If Composer cannot find the package, add the VCS source first:
+The package is not on Packagist; Composer installs it from its GitHub repository:
 
 ```bash
 composer config repositories.records-list-types vcs https://github.com/dirnbauer/typo3-records-list-types.git
+composer require webconsulting/records-list-types:^2.0
+vendor/bin/typo3 extension:setup -e records_list_types
+vendor/bin/typo3 cache:flush
 ```
 
 ## Configure
