@@ -22,6 +22,9 @@ mod.web_list {
         # Setting only "list" hides the view toggle entirely
         allowed = list,grid,compact,teaser
 
+        # Opt in to the Beta Canvas view:
+        # allowed := addToList(canvas)
+
         # Optional default view modes for single-table views.
         # Explicit displayMode parameters and table-specific user
         # preferences still take precedence.
@@ -40,6 +43,14 @@ mod.web_list {
         # - grid    : Card-based grid with thumbnails
         # - compact : Single-line table view
         # - teaser  : Minimal cards with title, date, teaser
+        # - canvas  : Zoomable surface with all tables as zones (opt-in, Beta)
+        #
+        # Per-type limits in all-tables mode override viewMode.itemsLimitPerTable
+        # and core's itemsLimitPerTable (default: 20):
+        # types.canvas {
+        #     itemsLimitPerTable = 20
+        #     itemsPerPage = 100
+        # }
         
         # =================================================================
         # Custom View Type Registration
@@ -107,6 +118,17 @@ mod.web_list {
         #         js = @my-kanban/kanban-board.js
         #     }
         # }
+    }
+
+    # =================================================================
+    # Canvas View Configuration
+    # =================================================================
+    canvasView {
+        # Relation lines on the canvas: off | selected | all
+        relations = selected
+
+        # Allow editors to arrange cards and zones (0 hides Arrange)
+        persistLayout = 1
     }
 
     # =================================================================

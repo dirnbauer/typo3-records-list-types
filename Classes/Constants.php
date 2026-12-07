@@ -27,7 +27,7 @@ final class Constants
     public const string DEFAULT_VIEW_MODE = 'list';
 
     /** Available built-in view modes. */
-    public const array BUILTIN_VIEW_MODES = ['list', 'grid', 'compact', 'teaser'];
+    public const array BUILTIN_VIEW_MODES = ['list', 'grid', 'compact', 'teaser', 'canvas'];
 
     /**
      * Private constructor to prevent instantiation.

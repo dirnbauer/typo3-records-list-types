@@ -823,6 +823,24 @@
         <target>Liste de teasers avec titre, date et description</target>
       </segment>
     </unit>
+    <unit id="viewMode.canvas">
+      <notes>
+        <note>Name of the built-in canvas view in the view switcher.</note>
+      </notes>
+      <segment state="translated">
+        <source>Canvas</source>
+        <target>Canevas</target>
+      </segment>
+    </unit>
+    <unit id="viewMode.canvas.description">
+      <notes>
+        <note>Tooltip of the canvas view entry in the view switcher.</note>
+      </notes>
+      <segment state="translated">
+        <source>All tables of the page on one surface, with the relations between records</source>
+        <target>Toutes les tables de la page sur une seule surface, avec les relations entre les enregistrements</target>
+      </segment>
+    </unit>
     <unit id="action.editColumns">
       <notes>
         <note>Button that opens the shown columns of the selected records in FormEngine.</note>

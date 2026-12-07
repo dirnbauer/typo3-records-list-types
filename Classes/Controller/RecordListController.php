@@ -635,7 +635,7 @@ final class RecordListController extends CoreRecordListController
                     $currentPointer = min($currentPointer, $maxPage);
                 }
             } else {
-                $itemsPerPage = $this->getItemsLimitPerTable($pageId);
+                $itemsPerPage = $this->getItemsLimitPerTable($viewMode, $pageId);
                 $currentPointer = 1;
             }
             $offset = ($currentPointer - 1) * $itemsPerPage;
@@ -1321,24 +1321,36 @@ final class RecordListController extends CoreRecordListController
     /**
      * Get the maximum number of records shown per table in multi-table mode.
      *
-     * In multi-table mode (no specific table selected), each table shows
-     * at most this many records with an "Expand table" button for more.
-     * This matches TYPO3 Core's itemsLimitPerTable behavior.
+     * Resolution order:
+     * 1. Per-type TSconfig: mod.web_list.viewMode.types.<type>.itemsLimitPerTable
+     * 2. Global TSconfig: mod.web_list.viewMode.itemsLimitPerTable
+     * 3. TYPO3 Core's mod.web_list.itemsLimitPerTable
+     * 4. Built-in default: 20
      *
+     * @param string $viewMode The view mode identifier
      * @param int $pageId The page ID for TSconfig resolution
      * @return int Number of records to show per table (default: 20)
      */
-    private function getItemsLimitPerTable(int $pageId): int
+    private function getItemsLimitPerTable(string $viewMode, int $pageId): int
     {
         $tsConfig = BackendUtility::getPagesTSconfig($pageId);
 
-        // Check extension-specific setting first
+        // 1. Per-type TSconfig
+        $perTypeLimit = ArrayUtility::valuePath(
+            $tsConfig,
+            ['mod.', 'web_list.', 'viewMode.', 'types.', $viewMode . '.', 'itemsLimitPerTable'],
+        );
+        if ($perTypeLimit !== null && is_numeric($perTypeLimit)) {
+            return max(1, (int)$perTypeLimit);
+        }
+
+        // 2. Global extension TSconfig
         $extLimit = ArrayUtility::valuePath($tsConfig, ['mod.', 'web_list.', 'viewMode.', 'itemsLimitPerTable']);
         if ($extLimit !== null && is_numeric($extLimit)) {
             return max(1, (int)$extLimit);
         }
 
-        // Fall back to TYPO3 Core's itemsLimitPerTable
+        // 3. TYPO3 Core's itemsLimitPerTable
         $coreLimit = ArrayUtility::valuePath($tsConfig, ['mod.', 'web_list.', 'itemsLimitPerTable']);
         if ($coreLimit !== null && is_numeric($coreLimit)) {
             return max(1, (int)$coreLimit);
@@ -1454,7 +1466,11 @@ final class RecordListController extends CoreRecordListController
         $pageId = $this->pageContext->pageId;
         $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $this->table);
 
-        if (!$dbList instanceof AlternativeDatabaseRecordList || $viewMode === 'list' || !$this->viewModeResolver->isModeAllowed($viewMode, $pageId)) {
+        if (!$dbList instanceof AlternativeDatabaseRecordList
+            || $viewMode === 'list'
+            || !$this->viewModeResolver->isModeAllowed($viewMode, $pageId)
+            || $this->viewTypeRegistry->usesCorePageTranslations($viewMode, $pageId)
+        ) {
             return parent::renderPageTranslations($dbList, $siteLanguages);
         }
 

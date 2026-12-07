@@ -79,6 +79,19 @@ final class ViewTypeRegistry implements SingletonInterface
             'displayColumns' => 'label,datetime,teaser', // Special column names resolved at runtime
             'columnsFromTCA' => false,
         ],
+        'canvas' => [
+            'label' => 'records_list_types.messages:viewMode.canvas',
+            'icon' => 'actions-workflow',
+            'description' => 'records_list_types.messages:viewMode.canvas.description',
+            'builtin' => true,
+            'template' => 'CanvasView',
+            'partial' => 'CanvasCard',
+            'css' => 'EXT:records_list_types/Resources/Public/Css/canvas-view.css',
+            'js' => '@webconsulting/records-list-types/CanvasView.js',
+            'displayColumns' => 'label,datetime,teaser',
+            'columnsFromTCA' => false,
+            'useCorePageTranslations' => true,
+        ],
     ];
 
     /** Shared base CSS loaded for all view types. */
@@ -354,6 +367,16 @@ final class ViewTypeRegistry implements SingletonInterface
     }
 
     /**
+     * Check whether the page-translations block above the list should be
+     * rendered by TYPO3 Core's renderer instead of the view type's template.
+     */
+    public function usesCorePageTranslations(string $typeId, int $pageId): bool
+    {
+        $config = $this->getViewType($typeId, $pageId);
+        return $config !== null && in_array($config['useCorePageTranslations'] ?? false, [true, 1, '1'], true);
+    }
+
+    /**
      * Normalize TSconfig to internal format.
      *
      * @param array<string, mixed> $config
@@ -376,6 +399,8 @@ final class ViewTypeRegistry implements SingletonInterface
             'columnsFromTCA' => isset($config['columnsFromTCA'])
                 ? (in_array($config['columnsFromTCA'], [true, 1, '1'], true))
                 : true,
+            'useCorePageTranslations' => isset($config['useCorePageTranslations'])
+                && in_array($config['useCorePageTranslations'], [true, 1, '1'], true),
             'builtin' => false,
         ];
     }
@@ -396,6 +421,9 @@ final class ViewTypeRegistry implements SingletonInterface
         }
         if (array_key_exists('columnsFromTCA', $config)) {
             $overrides['columnsFromTCA'] = in_array($config['columnsFromTCA'], [true, 1, '1'], true);
+        }
+        if (array_key_exists('useCorePageTranslations', $config)) {
+            $overrides['useCorePageTranslations'] = in_array($config['useCorePageTranslations'], [true, 1, '1'], true);
         }
 
         return $overrides;
