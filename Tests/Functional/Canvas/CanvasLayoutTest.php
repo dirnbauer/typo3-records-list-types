@@ -1,0 +1,887 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Webconsulting\RecordsListTypes\Tests\Functional\Canvas;
+
+use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Backend\Routing\Router;
+use TYPO3\CMS\Core\Cache\CacheManager;
+use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
+use TYPO3\CMS\Core\Database\Schema\SchemaMigrator;
+use TYPO3\CMS\Core\Database\Schema\SqlReader;
+use TYPO3\CMS\Core\Http\ServerRequest;
+use TYPO3\CMS\Core\Http\Stream;
+use Webconsulting\RecordsListTypes\Constants;
+use Webconsulting\RecordsListTypes\Controller\Ajax\CanvasLayoutController;
+use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutRepository;
+use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutValidator;
+use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
+use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
+
+/**
+ * Functional tests for Canvas card arrangement storage, AJAX endpoints,
+ * authorisation/validation rejections, workspace position identity, missing
+ * table degradation, and Database Analyzer schema compatibility.
+ */
+final class CanvasLayoutTest extends AbstractRecordFilterTestCase
+{
+    private const string CANVAS_FIXTURE_TSCONFIG = <<<'TS'
+mod.web_list.viewMode.allowed := addToList(canvas)
+mod.web_list.viewMode.types.canvas.templateRootPath = EXT:test_canvas_fixture/Resources/Private/Templates/
+TS;
+
+    protected array $testExtensionsToLoad = [
+        'webconsulting/records-list-types',
+        __DIR__ . '/../Filter/Fixtures/Extensions/test_filter_fixture',
+        __DIR__ . '/../Fixtures/Extensions/test_canvas_fixture',
+    ];
+
+    protected function setPageTsConfig(int $pageId, string $tsConfig): void
+    {
+        parent::setPageTsConfig($pageId, $tsConfig);
+        $this->get(ViewTypeRegistry::class)->clearCache();
+    }
+
+    #[Test]
+    public function ajaxRoutesAreRegisteredWithPostMethodAndRecordsModuleAccess(): void
+    {
+        $router = $this->get(Router::class);
+
+        foreach ([
+            Constants::AJAX_ROUTE_CANVAS_LAYOUT_SAVE => '/ajax/records-list-types/canvas-layout/save',
+            Constants::AJAX_ROUTE_CANVAS_LAYOUT_RESET => '/ajax/records-list-types/canvas-layout/reset',
+        ] as $routeIdentifier => $expectedPath) {
+            $route = $router->getRoute($routeIdentifier);
+            self::assertNotNull($route, 'Expected AJAX route ' . $routeIdentifier);
+            self::assertSame($expectedPath, $route->getPath());
+            self::assertSame(['POST'], $route->getMethods());
+            self::assertSame(Constants::MODULE_ROUTE, $route->getOption('inheritAccessFromModule'));
+        }
+    }
+
+    #[Test]
+    public function saveMergeAndResetLifecyclePersistsAndClearsArrangements(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $repository = $this->get(CanvasLayoutRepository::class);
+
+        $firstSave = $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => [
+                'tt_content:1' => [10, 20],
+                'sys_category:2' => [-40, 80],
+            ],
+        ]);
+        self::assertSame(200, $firstSave['status']);
+        self::assertSame(['success' => true], $firstSave['body']);
+
+        // Second save overwrites tt_content:1, keeps sys_category:2, and adds tt_content:3.
+        $secondSave = $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => [
+                'tt_content:1' => [300, 400],
+                'tt_content:3' => [0, -16],
+            ],
+        ]);
+        self::assertSame(200, $secondSave['status']);
+        self::assertSame(['success' => true], $secondSave['body']);
+
+        $loaded = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertTrue($loaded['persistent']);
+        self::assertTrue($loaded['hasSavedLayout']);
+        self::assertSame([
+            'sys_category:2' => [-40, 80],
+            'tt_content:1' => [300, 400],
+            'tt_content:3' => [0, -16],
+        ], $loaded['positions']);
+
+        $reset = $this->callReset([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+        ]);
+        self::assertSame(200, $reset['status']);
+        self::assertSame(['success' => true], $reset['body']);
+
+        $afterReset = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertTrue($afterReset['persistent']);
+        self::assertFalse($afterReset['hasSavedLayout']);
+        self::assertSame([], $afterReset['positions']);
+
+        // Resetting when no row exists is idempotent.
+        $secondReset = $this->callReset([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+        ]);
+        self::assertSame(200, $secondReset['status']);
+        self::assertSame(['success' => true], $secondReset['body']);
+    }
+
+    #[Test]
+    public function arrangementsAreIsolatedPerUserPageAndScope(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $repository = $this->get(CanvasLayoutRepository::class);
+
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 10]],
+        ])['status']);
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'tt_content',
+            'positions' => ['tt_content:1' => [20, 20]],
+        ])['status']);
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::SECOND_STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [30, 30]],
+        ])['status']);
+
+        $this->logIn(self::EDITOR);
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [40, 40]],
+        ])['status']);
+
+        self::assertSame(['tt_content:1' => [10, 10]], $repository->load(self::ADMIN, self::STORAGE, '*')['positions']);
+        self::assertSame(['tt_content:1' => [20, 20]], $repository->load(self::ADMIN, self::STORAGE, 'tt_content')['positions']);
+        self::assertSame(['tt_content:1' => [30, 30]], $repository->load(self::ADMIN, self::SECOND_STORAGE, '*')['positions']);
+        self::assertSame(['tt_content:1' => [40, 40]], $repository->load(self::EDITOR, self::STORAGE, '*')['positions']);
+
+        // Resetting the editor's layout leaves all admin layouts untouched.
+        self::assertSame(200, $this->callReset([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+        ])['status']);
+        self::assertFalse($repository->load(self::EDITOR, self::STORAGE, '*')['hasSavedLayout']);
+        self::assertSame(['tt_content:1' => [10, 10]], $repository->load(self::ADMIN, self::STORAGE, '*')['positions']);
+        self::assertSame(['tt_content:1' => [20, 20]], $repository->load(self::ADMIN, self::STORAGE, 'tt_content')['positions']);
+    }
+
+    #[Test]
+    public function mergeSaveCapsStoredEntriesAtTwoThousandAndEvictsOldestUntouchedFirst(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $repository = $this->get(CanvasLayoutRepository::class);
+
+        // Fill up to exactly 2 000 stored entries across 5 valid batches of 400.
+        for ($batch = 0; $batch < 5; $batch++) {
+            $positions = [];
+            for ($i = 1; $i <= 400; $i++) {
+                $uid = $batch * 400 + $i;
+                $positions['tt_content:' . $uid] = [$uid, $uid];
+            }
+            $response = $this->callSave([
+                'pageId' => self::STORAGE,
+                'scope' => '*',
+                'positions' => $positions,
+            ]);
+            self::assertSame(200, $response['status']);
+        }
+
+        // Refresh the oldest entry (tt_content:1) and add 10 new entries.
+        $overflowBatch = ['tt_content:1' => [999, 999]];
+        for ($uid = 2001; $uid <= 2010; $uid++) {
+            $overflowBatch['tt_content:' . $uid] = [$uid, -$uid];
+        }
+        $overflowResponse = $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => $overflowBatch,
+        ]);
+        self::assertSame(200, $overflowResponse['status']);
+
+        $loaded = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertCount(CanvasLayoutRepository::MAX_STORED_POSITIONS, $loaded['positions']);
+        // Refreshed entry survived; the 10 oldest untouched entries (2..11) were dropped.
+        self::assertSame([999, 999], $loaded['positions']['tt_content:1'] ?? null);
+        self::assertArrayNotHasKey('tt_content:2', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:11', $loaded['positions']);
+        self::assertSame([12, 12], $loaded['positions']['tt_content:12'] ?? null);
+        self::assertSame([2010, -2010], $loaded['positions']['tt_content:2010'] ?? null);
+    }
+
+    #[Test]
+    public function saveAndResetRejectUnauthorizedRequestsWithExpectedStatusCodes(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->setPageTsConfig(self::RESTRICTED_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG . "\nmod.web_list.canvasView.persistLayout = 0");
+
+        // Page outside editor's web mount (mount is page 1) with readable group permissions.
+        $outsideMountPageId = 20;
+        $this->connection('pages')->insert('pages', [
+            'uid' => $outsideMountPageId,
+            'pid' => 0,
+            'title' => 'Outside Mount',
+            'slug' => '/outside',
+            'doktype' => 254,
+            'is_siteroot' => 0,
+            'sorting' => 1024,
+            'perms_userid' => 1,
+            'perms_groupid' => 1,
+            'perms_user' => 31,
+            'perms_group' => 31,
+            'perms_everybody' => 0,
+            'TSconfig' => self::CANVAS_FIXTURE_TSCONFIG,
+        ]);
+
+        // Group/user without Records module access.
+        $this->connection('be_groups')->insert('be_groups', [
+            'uid' => 2,
+            'pid' => 0,
+            'title' => 'No Records Module',
+            'tables_select' => 'pages,tt_content',
+            'tables_modify' => 'pages,tt_content',
+            'pagetypes_select' => '1,254',
+            'non_exclude_fields' => '',
+            'db_mountpoints' => '1',
+            'workspace_perms' => 1,
+            'groupMods' => '',
+        ]);
+        $this->connection('be_users')->insert('be_users', [
+            'uid' => 3,
+            'pid' => 0,
+            'username' => 'no-module-user',
+            'password' => '',
+            'admin' => 0,
+            'disable' => 0,
+            'usergroup' => '2',
+            'workspace_perms' => 1,
+        ]);
+
+        // Group/user with Records module access but without read access to fe_users.
+        $this->connection('be_groups')->insert('be_groups', [
+            'uid' => 3,
+            'pid' => 0,
+            'title' => 'No FeUsers',
+            'tables_select' => 'pages,tt_content',
+            'tables_modify' => 'pages,tt_content',
+            'pagetypes_select' => '1,254',
+            'non_exclude_fields' => '',
+            'db_mountpoints' => '1',
+            'workspace_perms' => 1,
+            'groupMods' => 'records',
+        ]);
+        $this->connection('be_users')->insert('be_users', [
+            'uid' => 4,
+            'pid' => 0,
+            'username' => 'limited-tables-user',
+            'password' => '',
+            'admin' => 0,
+            'disable' => 0,
+            'usergroup' => '3',
+            'workspace_perms' => 1,
+        ]);
+
+        $validSave = ['pageId' => self::STORAGE, 'scope' => '*', 'positions' => ['tt_content:1' => [10, 20]]];
+        $validReset = ['pageId' => self::STORAGE, 'scope' => '*'];
+
+        // 1. Wrong HTTP method (GET) -> 405 with Allow: POST.
+        $wrongMethodSave = $this->callSave($validSave, 'GET');
+        $this->assertErrorResponse($wrongMethodSave, 405);
+        self::assertSame('POST', $wrongMethodSave['allow']);
+        $wrongMethodReset = $this->callReset($validReset, 'GET');
+        $this->assertErrorResponse($wrongMethodReset, 405);
+        self::assertSame('POST', $wrongMethodReset['allow']);
+
+        // 2. Not logged in -> 401.
+        $previousUser = $GLOBALS['BE_USER'] ?? null;
+        unset($GLOBALS['BE_USER']);
+        try {
+            $this->assertErrorResponse($this->callSave($validSave), 401);
+            $this->assertErrorResponse($this->callReset($validReset), 401);
+        } finally {
+            $GLOBALS['BE_USER'] = $previousUser;
+        }
+
+        // 3. Logged in without Records module access -> 403.
+        $this->logIn(3);
+        $this->assertErrorResponse($this->callSave($validSave), 403);
+        $this->assertErrorResponse($this->callReset($validReset), 403);
+
+        // 4. Unreadable page -> 403 (positive control: STORAGE is readable for editor).
+        $this->logIn(self::EDITOR);
+        self::assertSame(200, $this->callSave($validSave)['status']);
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::RESTRICTED_STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => self::RESTRICTED_STORAGE,
+            'scope' => '*',
+        ]), 403);
+
+        // 5. Page outside web mounts -> 403 for editor, 200 for admin.
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => $outsideMountPageId,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => $outsideMountPageId,
+            'scope' => '*',
+        ]), 403);
+        $this->logIn(self::ADMIN);
+        self::assertSame(200, $this->callSave([
+            'pageId' => $outsideMountPageId,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ])['status']);
+
+        // 6. Page 0 -> 403 for editor, 200 for admin when canvas is enabled on page 0.
+        $this->connection('be_users')->update(
+            'be_users',
+            ['TSconfig' => 'page.mod.web_list.viewMode.allowed := addToList(canvas)'],
+            ['uid' => self::EDITOR],
+        );
+        $this->logIn(self::EDITOR);
+        $this->get(CacheManager::class)->getCache('runtime')->flush();
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => 0,
+            'scope' => '*',
+            'positions' => ['pages:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => 0,
+            'scope' => '*',
+        ]), 403);
+
+        $this->connection('be_users')->update(
+            'be_users',
+            ['TSconfig' => 'page.mod.web_list.viewMode.allowed := addToList(canvas)'],
+            ['uid' => self::ADMIN],
+        );
+        $this->logIn(self::ADMIN);
+        $this->get(CacheManager::class)->getCache('runtime')->flush();
+        self::assertSame(200, $this->callSave([
+            'pageId' => 0,
+            'scope' => '*',
+            'positions' => ['pages:1' => [10, 20]],
+        ])['status']);
+        self::assertSame(200, $this->callReset([
+            'pageId' => 0,
+            'scope' => '*',
+        ])['status']);
+
+        // Reset admin User TSconfig so ROOT_PAGE/SUB_STORAGE does not inherit canvas.
+        $this->connection('be_users')->update('be_users', ['TSconfig' => ''], ['uid' => self::ADMIN]);
+        $this->logIn(self::ADMIN);
+        $this->get(CacheManager::class)->getCache('runtime')->flush();
+
+        // 7. Canvas view not allowed on the page (ROOT_PAGE has default allowed list without canvas) -> 403.
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::ROOT_PAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => self::ROOT_PAGE,
+            'scope' => '*',
+        ]), 403);
+
+        // 8. persistLayout = 0 on SECOND_STORAGE -> 403.
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::SECOND_STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => self::SECOND_STORAGE,
+            'scope' => '*',
+        ]), 403);
+
+        // 9. Table the user may not read (fe_users / admin-only be_users) -> 403.
+        // Grant user 4 read access to ROOT_PAGE and STORAGE and verify tt_content succeeds first.
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::ROOT_PAGE]);
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::STORAGE]);
+        $this->logIn(4);
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'tt_content',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ])['status']);
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'fe_users',
+            'positions' => ['fe_users:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => self::STORAGE,
+            'scope' => 'fe_users',
+        ]), 403);
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'be_users',
+            'positions' => ['be_users:1' => [10, 20]],
+        ]), 403);
+    }
+
+    #[Test]
+    public function saveAndResetRejectInvalidPayloadsWithoutMutatingStoredLayout(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $repository = $this->get(CanvasLayoutRepository::class);
+
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ])['status']);
+
+        // Unknown table in scope (save and reset).
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'tx_unknown_table',
+            'positions' => [],
+        ]), 400);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => self::STORAGE,
+            'scope' => 'tx_unknown_table',
+        ]), 400);
+
+        // Malformed JSON and invalid top-level/required fields.
+        $this->assertErrorResponse($this->callRawSave('{invalid json'), 400);
+        $this->assertErrorResponse($this->callRawSave('[]'), 400);
+        $this->assertErrorResponse($this->callRawSave('{"pageId":-1,"scope":"*","positions":{}}'), 400);
+        $this->assertErrorResponse($this->callRawSave('{"pageId":"10","scope":"*","positions":{}}'), 400);
+        $this->assertErrorResponse($this->callRawSave('{"pageId":10,"scope":"*","positions":[]}'), 400);
+        $this->assertErrorResponse($this->callRawSave('{"pageId":10,"scope":"*"}'), 400);
+
+        // Key of another table in a table scope.
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'tt_content',
+            'positions' => ['sys_category:1' => [10, 20]],
+        ]), 400);
+
+        // Malformed keys, unknown TCA table in key, non-integer or out-of-range coordinates.
+        $invalidPositionBodies = [
+            '{"pageId":10,"scope":"*","positions":{"tt_content":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:abc":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"TT_CONTENT:1":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tx_nonexistent:1":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[10.5,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[10.0,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":["10",20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[10]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[10,20,30]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":{"0":10,"1":20}}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[100001,0]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[0,-100001]}}',
+            // Mixed valid + invalid entry must reject the entire request.
+            '{"pageId":10,"scope":"*","positions":{"tt_content:1":[99,99],"tt_content:2":[100001,0]}}',
+        ];
+        foreach ($invalidPositionBodies as $rawBody) {
+            $this->assertErrorResponse($this->callRawSave($rawBody), 400);
+        }
+
+        // More than 500 positions in one request.
+        $tooMany = [];
+        for ($i = 1; $i <= CanvasLayoutValidator::MAX_POSITIONS_PER_REQUEST + 1; $i++) {
+            $tooMany['tt_content:' . $i] = [$i, $i];
+        }
+        $tooManyResponse = $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => $tooMany,
+        ]);
+        $this->assertErrorResponse($tooManyResponse, 400);
+        self::assertStringContainsString('500', $this->asString($tooManyResponse['body']['message'] ?? null));
+
+        // None of the invalid requests mutated the existing stored arrangement.
+        self::assertSame(
+            ['tt_content:1' => [10, 20]],
+            $repository->load(self::ADMIN, self::STORAGE, '*')['positions'],
+        );
+    }
+
+    #[Test]
+    public function renderedCanvasConfigExposesOnlyVisibleCardPositionsHasSavedLayoutUrlsAndCanArrange(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        // Editor who cannot see fe_users.
+        $this->connection('be_groups')->insert('be_groups', [
+            'uid' => 4,
+            'pid' => 0,
+            'title' => 'Canvas Restricted Editor',
+            'tables_select' => 'pages,tt_content',
+            'tables_modify' => 'pages,tt_content',
+            'pagetypes_select' => '1,254',
+            'non_exclude_fields' => '',
+            'db_mountpoints' => '1',
+            'workspace_perms' => 1,
+            'groupMods' => 'records',
+        ]);
+        $this->connection('be_users')->insert('be_users', [
+            'uid' => 5,
+            'pid' => 0,
+            'username' => 'canvas-limited-editor',
+            'password' => '',
+            'admin' => 0,
+            'disable' => 0,
+            'usergroup' => '4',
+            'workspace_perms' => 1,
+        ]);
+
+        // Allow group 4 (user 5) to access STORAGE and SECOND_STORAGE while still denying fe_users.
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::STORAGE]);
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::SECOND_STORAGE]);
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::ROOT_PAGE]);
+
+        $visibleUid = $this->add('tt_content', 'visible', ['header' => 'Visible Card', 'CType' => 'text'], self::STORAGE);
+        $otherPageUid = $this->add('tt_content', 'otherPage', ['header' => 'Other Page Card', 'CType' => 'text'], self::SECOND_STORAGE);
+        $deletedUid = $this->add('tt_content', 'deleted', ['header' => 'Deleted Card', 'CType' => 'text'], self::STORAGE);
+        $this->deleteRecord('tt_content', $deletedUid);
+        $unreadableTableUid = $this->add('fe_users', 'hiddenFromEditor', ['username' => 'secret', 'name' => 'Secret'], self::STORAGE);
+
+        // Store positions for all four cards under the limited editor's row.
+        $repository = $this->get(CanvasLayoutRepository::class);
+        $repository->mergeSave(5, self::STORAGE, '*', [
+            'tt_content:' . $visibleUid => [128, 256],
+            'tt_content:' . $otherPageUid => [10, 10],
+            'tt_content:' . $deletedUid => [20, 20],
+            'fe_users:' . $unreadableTableUid => [30, 30],
+        ]);
+
+        // Also store a row on SECOND_STORAGE whose cards are not on the canvas at all.
+        $repository->mergeSave(5, self::SECOND_STORAGE, 'tt_content', [
+            'tt_content:999999' => [64, 64],
+        ]);
+
+        $this->logIn(5);
+
+        $rendered = $this->renderList(self::STORAGE, ['displayMode' => 'canvas']);
+        $config = $this->asAssoc($this->extractCanvasPayload($rendered->html)['config'] ?? null);
+
+        self::assertTrue($config['canArrange']);
+        self::assertTrue($config['hasSavedLayout']);
+        $saveUrl = $this->asString($config['saveUrl'] ?? null);
+        $resetUrl = $this->asString($config['resetUrl'] ?? null);
+        self::assertStringContainsString('/records-list-types/canvas-layout/save', $saveUrl);
+        self::assertStringContainsString('token=', $saveUrl);
+        self::assertStringContainsString('/records-list-types/canvas-layout/reset', $resetUrl);
+        self::assertStringContainsString('token=', $resetUrl);
+        self::assertSame(['tt_content:' . $visibleUid => [128, 256]], $config['positions']);
+
+        // When a row exists but none of its cards is on the canvas, hasSavedLayout stays true and positions is {}.
+        $noVisibleMatchHtml = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+        ])->html;
+        $rawNoVisibleConfig = $this->extractRawScriptContent($noVisibleMatchHtml, '#canvas-config');
+        $noVisibleConfig = $this->asAssoc($this->extractCanvasPayload($noVisibleMatchHtml)['config'] ?? null);
+        self::assertTrue($noVisibleConfig['hasSavedLayout']);
+        self::assertStringContainsString('"positions":{}', $rawNoVisibleConfig);
+
+        // When persistLayout is off, canArrange/hasSavedLayout are false and URLs/positions are empty.
+        $this->setPageTsConfig(
+            self::STORAGE,
+            self::CANVAS_FIXTURE_TSCONFIG . "\nmod.web_list.canvasView.persistLayout = 0",
+        );
+        $disabledHtml = $this->renderList(self::STORAGE, ['displayMode' => 'canvas'])->html;
+        $rawDisabledConfig = $this->extractRawScriptContent($disabledHtml, '#canvas-config');
+        $disabledConfig = $this->asAssoc($this->extractCanvasPayload($disabledHtml)['config'] ?? null);
+        self::assertFalse($disabledConfig['canArrange']);
+        self::assertFalse($disabledConfig['hasSavedLayout']);
+        self::assertSame('', $disabledConfig['saveUrl']);
+        self::assertSame('', $disabledConfig['resetUrl']);
+        self::assertStringContainsString('"positions":{}', $rawDisabledConfig);
+    }
+
+    #[Test]
+    public function workspaceVersionUsesStoredPositionOfItsLiveRecord(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        $liveModifiedUid = $this->add('tt_content', 'modified', ['header' => 'Live Original', 'CType' => 'text'], self::SECOND_STORAGE);
+        $liveMovedUid = $this->add('tt_content', 'moved', ['header' => 'Live Moved', 'CType' => 'text'], self::STORAGE);
+
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::SECOND_STORAGE,
+            'scope' => '*',
+            'positions' => [
+                'tt_content:' . $liveModifiedUid => [160, 240],
+                'tt_content:' . $liveMovedUid => [480, 120],
+            ],
+        ])['status']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $liveModifiedUid, ['header' => 'Modified In Workspace']);
+        $this->moveRecord('tt_content', $liveMovedUid, self::SECOND_STORAGE);
+
+        $payload = $this->extractCanvasPayload(
+            $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+        );
+        $config = $this->asAssoc($payload['config'] ?? null);
+
+        self::assertTrue($config['hasSavedLayout']);
+        $positions = $this->asAssoc($config['positions'] ?? null);
+        self::assertCount(2, $positions);
+        self::assertSame([160, 240], $positions['tt_content:' . $liveModifiedUid] ?? null);
+        self::assertSame([480, 120], $positions['tt_content:' . $liveMovedUid] ?? null);
+    }
+
+    #[Test]
+    public function missingTableDegradesCleanlyWithAdminOnlyNoticeAndConflictFromEndpoints(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->add('tt_content', 'item', ['header' => 'Still Renders', 'CType' => 'text'], self::SECOND_STORAGE);
+
+        $repository = $this->get(CanvasLayoutRepository::class);
+        $connection = $this->connection(CanvasLayoutRepository::TABLE_NAME);
+
+        $connection->executeStatement('DROP TABLE ' . $connection->quoteIdentifier(CanvasLayoutRepository::TABLE_NAME));
+        try {
+            self::assertFalse($repository->tableExists());
+
+            // Admin: module renders, canArrange is false, warning notice is shown.
+            $adminHtml = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html;
+            $adminPayload = $this->extractCanvasPayload($adminHtml);
+            $adminConfig = $this->asAssoc($adminPayload['config'] ?? null);
+            self::assertFalse($adminConfig['canArrange']);
+            self::assertFalse($adminConfig['hasSavedLayout']);
+            self::assertSame('', $adminConfig['saveUrl']);
+            self::assertSame('', $adminConfig['resetUrl']);
+            self::assertStringContainsString('"positions":{}', $this->extractRawScriptContent($adminHtml, '#canvas-config'));
+
+            $adminNotices = $this->asList($adminPayload['notices'] ?? null);
+            self::assertCount(1, $adminNotices);
+            self::assertSame('warning', $adminNotices[0]['severity']);
+            self::assertNotSame('', $this->asString($adminNotices[0]['text'] ?? null));
+            self::assertSame([], $adminNotices[0]['links']);
+
+            // Endpoints yield a clean 409 response rather than throwing.
+            $this->assertErrorResponse($this->callSave([
+                'pageId' => self::SECOND_STORAGE,
+                'scope' => '*',
+                'positions' => ['tt_content:1' => [10, 20]],
+            ]), 409);
+            $this->assertErrorResponse($this->callReset([
+                'pageId' => self::SECOND_STORAGE,
+                'scope' => '*',
+            ]), 409);
+
+            // Editor: module renders, canArrange is false, NO notice is shown.
+            $this->logIn(self::EDITOR);
+            $editorPayload = $this->extractCanvasPayload(
+                $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+            );
+            $editorConfig = $this->asAssoc($editorPayload['config'] ?? null);
+            self::assertFalse($editorConfig['canArrange']);
+            self::assertSame([], $editorPayload['notices']);
+        } finally {
+            $this->restoreLayoutTable();
+        }
+
+        self::assertTrue($repository->tableExists());
+    }
+
+    #[Test]
+    public function schemaAnalyzerCreatesLayoutTableAndDoesNotOfferToAlterOrDropIt(): void
+    {
+        $sqlReader = $this->get(SqlReader::class);
+        $schemaMigrator = $this->get(SchemaMigrator::class);
+        $statements = $sqlReader->getCreateTableStatementArray($sqlReader->getTablesDefinitionString());
+
+        // With the table installed, Database Analyzer proposes neither add/change nor drop/rename for it.
+        self::assertSame([], $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, false)));
+        self::assertSame([], $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, true)));
+
+        $connection = $this->connection(CanvasLayoutRepository::TABLE_NAME);
+        $connection->executeStatement('DROP TABLE ' . $connection->quoteIdentifier(CanvasLayoutRepository::TABLE_NAME));
+        try {
+            $missingSuggestions = $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, false));
+            self::assertNotSame([], $missingSuggestions);
+            self::assertStringContainsStringIgnoringCase('CREATE TABLE', $missingSuggestions[0]);
+
+            $results = $schemaMigrator->install($statements);
+            self::assertSame([], array_filter($results, static fn(string $error): bool => $error !== ''));
+
+            self::assertSame([], $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, false)));
+            self::assertSame([], $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, true)));
+        } finally {
+            if (!$this->get(CanvasLayoutRepository::class)->tableExists()) {
+                $this->restoreLayoutTable();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array{status: int, body: array<string, mixed>, allow: string}
+     */
+    private function callSave(array $payload, string $method = 'POST'): array
+    {
+        return $this->callRawSave(json_encode($payload, JSON_THROW_ON_ERROR), $method);
+    }
+
+    /**
+     * @return array{status: int, body: array<string, mixed>, allow: string}
+     */
+    private function callRawSave(string $rawBody, string $method = 'POST'): array
+    {
+        $controller = $this->get(CanvasLayoutController::class);
+        self::assertInstanceOf(CanvasLayoutController::class, $controller);
+
+        return $this->decodeResponse(
+            $controller->saveAction($this->createJsonRequest('/ajax/records-list-types/canvas-layout/save', $rawBody, $method)),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array{status: int, body: array<string, mixed>, allow: string}
+     */
+    private function callReset(array $payload, string $method = 'POST'): array
+    {
+        $controller = $this->get(CanvasLayoutController::class);
+        self::assertInstanceOf(CanvasLayoutController::class, $controller);
+
+        return $this->decodeResponse(
+            $controller->resetAction(
+                $this->createJsonRequest(
+                    '/ajax/records-list-types/canvas-layout/reset',
+                    json_encode($payload, JSON_THROW_ON_ERROR),
+                    $method,
+                ),
+            ),
+        );
+    }
+
+    private function createJsonRequest(string $path, string $rawBody, string $method = 'POST'): ServerRequest
+    {
+        $stream = new Stream('php://temp', 'rw');
+        $stream->write($rawBody);
+        $stream->rewind();
+
+        return (new ServerRequest(
+            'https://example.test/typo3' . $path,
+            $method,
+            $stream,
+            ['Content-Type' => 'application/json'],
+        ))->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE);
+    }
+
+    /**
+     * @return array{status: int, body: array<string, mixed>, allow: string}
+     */
+    private function decodeResponse(\Psr\Http\Message\ResponseInterface $response): array
+    {
+        $decoded = json_decode((string)$response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+        return [
+            'status' => $response->getStatusCode(),
+            'body' => $this->asAssoc($decoded),
+            'allow' => $response->getHeaderLine('Allow'),
+        ];
+    }
+
+    /**
+     * @param array{status: int, body: array<string, mixed>, allow: string} $response
+     */
+    private function assertErrorResponse(array $response, int $expectedStatus): void
+    {
+        self::assertSame($expectedStatus, $response['status']);
+        self::assertFalse($response['body']['success'] ?? null);
+        self::assertNotSame('', trim($this->asString($response['body']['message'] ?? null)));
+    }
+
+    private function restoreLayoutTable(): void
+    {
+        $sqlReader = $this->get(SqlReader::class);
+        $statements = $sqlReader->getCreateTableStatementArray($sqlReader->getTablesDefinitionString());
+        $this->get(SchemaMigrator::class)->install($statements);
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $suggestionsByConnection
+     * @return list<string>
+     */
+    private function layoutSuggestions(array $suggestionsByConnection): array
+    {
+        $matches = [];
+        foreach ($suggestionsByConnection as $categories) {
+            foreach ($categories as $category => $entries) {
+                if ($category === 'tables_count' || !is_array($entries)) {
+                    continue;
+                }
+                foreach ($entries as $sql) {
+                    if (is_string($sql) && str_contains(strtolower($sql), CanvasLayoutRepository::TABLE_NAME)) {
+                        $matches[] = $sql;
+                    }
+                }
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function extractCanvasPayload(string $html): array
+    {
+        $raw = $this->extractRawScriptContent($html, '#canvas-payload');
+        $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+
+        return $this->asAssoc($decoded);
+    }
+
+    private function extractRawScriptContent(string $html, string $selector): string
+    {
+        $document = \Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR);
+        $node = $document->querySelector($selector);
+        self::assertNotNull($node, 'Expected fixture element ' . $selector . ' in rendered HTML.');
+
+        return trim((string)$node->textContent);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function asAssoc(mixed $value): array
+    {
+        self::assertIsArray($value);
+        $result = [];
+        foreach ($value as $key => $item) {
+            $result[(string)$key] = $item;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function asList(mixed $value): array
+    {
+        self::assertIsArray($value);
+        $result = [];
+        foreach ($value as $item) {
+            $result[] = $this->asAssoc($item);
+        }
+
+        return $result;
+    }
+
+    private function asString(mixed $value): string
+    {
+        self::assertIsString($value);
+
+        return $value;
+    }
+}
