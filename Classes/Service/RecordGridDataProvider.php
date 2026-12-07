@@ -274,6 +274,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
             && isset($row[$descriptionField])
             && !$this->fieldPermissionService->isPasswordField($table, $descriptionField)
             && !$this->fieldPermissionService->isCompositeOrInternalField($table, $descriptionField)
+            && !$this->fieldPermissionService->isWithheldByTypeFromUser($table, $descriptionField)
             && $this->fieldPermissionService->canUserReadField($table, $descriptionField)
         ) {
             $description = $row[$descriptionField];
@@ -367,6 +368,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
             && $configuredTitleField !== $tcaLabelField
             && !$this->fieldPermissionService->isPasswordField($table, $configuredTitleField)
             && !$this->fieldPermissionService->isCompositeOrInternalField($table, $configuredTitleField)
+            && !$this->fieldPermissionService->isWithheldByTypeFromUser($table, $configuredTitleField)
             && $this->fieldPermissionService->canUserReadField($table, $configuredTitleField)
         ) {
             $configuredValue = $row[$configuredTitleField] ?? '';

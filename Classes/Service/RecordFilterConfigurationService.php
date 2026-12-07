@@ -168,6 +168,7 @@ final class RecordFilterConfigurationService implements SingletonInterface
     {
         if ($this->fieldPermissionService->isPasswordField($table, $field)
             || $this->fieldPermissionService->isCompositeOrInternalField($table, $field)
+            || $this->fieldPermissionService->isWithheldByTypeFromUser($table, $field)
         ) {
             return false;
         }
