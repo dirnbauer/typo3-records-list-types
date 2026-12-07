@@ -1,0 +1,84 @@
+/* Demo only: the page around the canvas. Nothing in here ships with the extension. */
+
+.demo-docheader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .75rem 1.5rem;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.demo-docheader__links {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.module-body > h1 {
+    margin: 0 0 1rem;
+    font-size: 1.25rem;
+}
+
+.demo-log {
+    margin-top: 1rem;
+    font-size: .6875rem;
+}
+
+.demo-log ol {
+    max-height: 12rem;
+    overflow: auto;
+}
+
+.demo-alerts {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    z-index: 2000;
+    display: grid;
+    gap: .5rem;
+    width: 22rem;
+}
+
+.demo-alert {
+    padding: .75rem 1rem;
+    border-radius: .5rem;
+    background: var(--typo3-surface-container-info);
+    color: var(--typo3-surface-container-info-text);
+    box-shadow: var(--typo3-shadow-8);
+}
+
+.demo-alert p {
+    margin: .25rem 0 0;
+}
+
+.demo-alert--success {
+    background: var(--typo3-surface-container-success);
+    color: var(--typo3-surface-container-success-text);
+}
+
+.demo-alert--error {
+    background: var(--typo3-surface-container-danger);
+    color: var(--typo3-surface-container-danger-text);
+}
+
+.demo-modal {
+    max-width: 30rem;
+    padding: 1.25rem;
+    border: 1px solid var(--typo3-state-default-border-color);
+    border-radius: .75rem;
+    background: var(--typo3-surface-container-lowest);
+    color: var(--typo3-text-color-base);
+}
+
+.demo-modal h2 {
+    margin: 0 0 .5rem;
+    font-size: 1rem;
+}
+
+.demo-modal__buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: .5rem;
+    margin-top: 1rem;
+}

@@ -1,0 +1,190 @@
+/*
+ * Demo only. Fallback for the tokens and the handful of components of the
+ * TYPO3 backend that the canvas view uses, for when
+ * vendor/typo3/cms-backend/Resources/Public/Css/backend.css is not there
+ * (no "composer install"). It lives in a cascade layer, so the real backend
+ * stylesheet, which is not layered, always wins when it loads.
+ *
+ * The values are the ones of TYPO3 14.3 with the default colours.
+ */
+@layer demo-fallback {
+    :root {
+        color-scheme: light dark;
+        --typo3-font-size: .75rem;
+        --typo3-font-size-small: .6875rem;
+        --typo3-font-family: Verdana, Arial, Helvetica, sans-serif;
+        --typo3-font-family-monospace: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        --typo3-spacing: 1rem;
+        --typo3-border-mix: 17.5%;
+        --typo3-outline-width: .25rem;
+        --typo3-outline-style: solid;
+        --typo3-text-color-base: light-dark(#1a1a1a, #e6e6e6);
+        --typo3-text-color-primary: light-dark(#1d58a8, #8db4ea);
+        --typo3-text-color-success: light-dark(#1b6b42, #4fc48a);
+        --typo3-text-color-warning: light-dark(#5b4407, #edc24a);
+        --typo3-text-color-danger: light-dark(#b02a2a, #e98b8b);
+        --typo3-surface-bright: light-dark(#fcfcfc, #3d3d3d);
+        --typo3-surface-container-lowest: light-dark(#fcfcfc, #141414);
+        --typo3-surface-container-low: light-dark(#f5f5f5, #1f1f1f);
+        --typo3-surface-container-base: light-dark(#ededed, #292929);
+        --typo3-surface-container-default: light-dark(#f0f0f0, #121212);
+        --typo3-surface-container-default-text: light-dark(#1a1a1a, #d9d9d9);
+        --typo3-surface-container-primary: light-dark(#dbe7f8, #0c2444);
+        --typo3-surface-container-primary-text: light-dark(#0c2444, #dbe7f8);
+        --typo3-surface-container-secondary: light-dark(#e6e6e6, #1a1a1a);
+        --typo3-surface-container-secondary-text: light-dark(#1a1a1a, #e6e6e6);
+        --typo3-surface-container-info: light-dark(#d9f0f7, #0b2f3b);
+        --typo3-surface-container-info-text: light-dark(#0b2f3b, #d9f0f7);
+        --typo3-surface-container-success: light-dark(#d8f1e4, #0d2e1d);
+        --typo3-surface-container-success-text: light-dark(#0d2e1d, #d8f1e4);
+        --typo3-surface-container-warning: light-dark(#f9eecf, #2d2204);
+        --typo3-surface-container-warning-text: light-dark(#2d2204, #f9eecf);
+        --typo3-surface-warning: light-dark(#e3b62f, #5b4407);
+        --typo3-surface-info: light-dark(#8fd0e6, #1b6f8a);
+        --typo3-surface-secondary: light-dark(#4d4d4d, #4d4d4d);
+        --typo3-surface-success: light-dark(#1f7a4d, #145233);
+        --typo3-state-default-color: light-dark(#1a1a1a, #d9d9d9);
+        --typo3-state-default-bg: light-dark(#f7f7f7, #262626);
+        --typo3-state-default-border-color: light-dark(#b3b3b3, #4d4d4d);
+        --typo3-state-default-hover-bg: light-dark(#e6e6e6, #333);
+        --typo3-state-primary-color: #fcfdff;
+        --typo3-state-primary-bg: light-dark(#1d58a8, #174684);
+        --typo3-state-primary-border-color: #1a4e96;
+        --typo3-state-primary-focus-border-color: light-dark(#123a70, #2a6fcf);
+        --typo3-component-match-highlight-bg: light-dark(#fad9b8, #6b3806);
+        --typo3-component-hover-bg: light-dark(#e6e6e6, #333);
+        --typo3-input-border-radius: .75em;
+        --typo3-input-sm-padding-y: .3125rem;
+        --typo3-transition-color: color .15s ease-in-out, background-color .15s ease-in-out, border-color .15s ease-in-out;
+        --typo3-shadow-2: 0 1px 2px rgb(0 0 0 / .12);
+        --typo3-shadow-8: 0 4px 8px rgb(0 0 0 / .14);
+        --typo3-shadow-16: 0 8px 16px rgb(0 0 0 / .16);
+        --typo3-shadow-28: 0 14px 28px rgb(0 0 0 / .2);
+        --token-color-purple-10: #e7e0f5;
+        --token-color-purple-50: #7c5ac4;
+        --token-color-purple-60: #6344ab;
+        --token-color-purple-90: #1b1230;
+        --icon-size-small: 16px;
+    }
+
+    [data-color-scheme="dark"] {
+        color-scheme: only dark;
+    }
+
+    [data-color-scheme="light"] {
+        color-scheme: only light;
+    }
+
+    body {
+        margin: 0;
+        background: var(--typo3-surface-container-lowest);
+        color: var(--typo3-text-color-base);
+        font-family: var(--typo3-font-family);
+        font-size: var(--typo3-font-size);
+        line-height: 1.5;
+    }
+
+    .module-body {
+        padding: 1.5rem;
+    }
+
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+
+    .icon {
+        display: inline-flex;
+        flex-shrink: 0;
+        width: 16px;
+        height: 16px;
+    }
+
+    .icon svg,
+    .icon img {
+        width: 100%;
+        height: 100%;
+        fill: currentColor;
+    }
+
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: .35em;
+        padding: .3125rem .5rem;
+        border: 1px solid var(--typo3-state-default-border-color);
+        border-radius: var(--typo3-input-border-radius);
+        background-color: var(--typo3-state-default-bg);
+        color: var(--typo3-state-default-color);
+        font-size: var(--typo3-font-size-small);
+        line-height: 1.5;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    .btn-group {
+        display: inline-flex;
+    }
+
+    .btn-check {
+        position: absolute;
+        clip: rect(0, 0, 0, 0);
+        pointer-events: none;
+    }
+
+    .btn-check:checked + .btn {
+        background-color: var(--typo3-state-primary-bg);
+        color: var(--typo3-state-primary-color);
+    }
+
+    .form-control {
+        padding: .3125rem .5rem;
+        border: 1px solid var(--typo3-state-default-border-color);
+        border-radius: var(--typo3-input-border-radius);
+        background-color: var(--typo3-surface-container-lowest);
+        color: inherit;
+        font-size: var(--typo3-font-size-small);
+    }
+
+    .badge {
+        display: inline-flex;
+        padding: .2em .65em;
+        border: 1px solid var(--typo3-state-default-border-color);
+        border-radius: .75em;
+        background-color: var(--typo3-state-default-bg);
+        font-size: .91667em;
+        text-decoration: none;
+    }
+
+    .callout {
+        display: flex;
+        gap: .75rem;
+        margin-bottom: 1rem;
+        padding: 1rem;
+        border-inline-start: .5rem solid var(--typo3-state-default-border-color);
+        border-radius: .75em;
+        background-color: var(--typo3-surface-container-default);
+    }
+
+    .dropdown-menu {
+        margin: 0;
+        padding: 2px;
+        border: 1px solid var(--typo3-state-default-border-color);
+        border-radius: .75em;
+        background-color: var(--typo3-surface-container-low);
+        color: var(--typo3-text-color-base);
+        list-style: none;
+    }
+
+    .dropdown-item {
+        display: block;
+        padding: .5rem .75rem;
+        color: inherit;
+        text-decoration: none;
+    }
+}
