@@ -190,7 +190,7 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
             : [];
         $uid = ArrayUtility::intValue($record['uid'] ?? ($rawRecord['uid'] ?? null));
         $identityUid = $this->recordSortingService->getWorkspaceRecordIdentity($rawRecord, $uid);
-        $states = $this->evaluateStates($rawRecord, $enableFields, $now);
+        $states = $this->resolveStatesForRecord($record, $rawRecord, $enableFields, $now);
 
         $record['cardId'] = $tableName . ':' . $identityUid;
         $record['state'] = $states['state'];
@@ -200,6 +200,39 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
         $record['related'] = [];
 
         return $record;
+    }
+
+    /**
+     * Prefer pre-computed boolean visibility flags (calculated from the full
+     * row before rawRecord sanitation so non-admin editors still see hidden,
+     * scheduled and expired states without leaking raw exclude columns).
+     *
+     * @param array<string, mixed> $record
+     * @param array<string, mixed> $rawRecord
+     * @param array{disabled: ?string, startTime: ?string, endTime: ?string} $enableFields
+     * @return array{state: string, stateWhenShown: string}
+     */
+    private function resolveStatesForRecord(
+        array $record,
+        array $rawRecord,
+        array $enableFields,
+        int $now,
+    ): array {
+        if (is_bool($record['hidden'] ?? null)
+            && is_bool($record['scheduled'] ?? null)
+            && is_bool($record['expired'] ?? null)
+        ) {
+            $stateWhenShown = $record['scheduled']
+                ? self::STATE_SCHEDULED
+                : ($record['expired'] ? self::STATE_EXPIRED : self::STATE_VISIBLE);
+
+            return [
+                'state' => $record['hidden'] ? self::STATE_HIDDEN : $stateWhenShown,
+                'stateWhenShown' => $stateWhenShown,
+            ];
+        }
+
+        return $this->evaluateStates($rawRecord, $enableFields, $now);
     }
 
     /**

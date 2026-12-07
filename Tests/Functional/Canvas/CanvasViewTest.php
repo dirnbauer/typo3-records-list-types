@@ -589,6 +589,57 @@ TS;
     }
 
     #[Test]
+    public function canvasEditorPreservesVisibilityStatesWithoutExposingExcludeFieldsInRawRecord(): void
+    {
+        $fixedNow = 1_780_000_000;
+        $this->get(Context::class)->setAspect('date', new DateTimeAspect(new \DateTimeImmutable('@' . $fixedNow)));
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        $hiddenUid = $this->add('tt_content', 'editorHidden', [
+            'header' => 'Hidden For Editor',
+            'subheader' => 'Secret Subheader',
+            'CType' => 'text',
+            'hidden' => 1,
+            'starttime' => $fixedNow + 3600,
+        ], self::SECOND_STORAGE);
+        $scheduledUid = $this->add('tt_content', 'editorScheduled', [
+            'header' => 'Scheduled For Editor',
+            'CType' => 'text',
+            'hidden' => 0,
+            'starttime' => $fixedNow + 3600,
+        ], self::SECOND_STORAGE);
+        $expiredUid = $this->add('tt_content', 'editorExpired', [
+            'header' => 'Expired For Editor',
+            'CType' => 'text',
+            'hidden' => 0,
+            'endtime' => $fixedNow - 3600,
+        ], self::SECOND_STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,tt_content';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $payload = $this->extractCanvasPayload(
+            $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+        );
+        $zone = $this->zonesByTable($payload)['tt_content'];
+        $records = $this->recordsByCardId($zone);
+
+        self::assertSame('hidden', $records['tt_content:' . $hiddenUid]['state']);
+        self::assertSame('scheduled', $records['tt_content:' . $hiddenUid]['stateWhenShown']);
+        self::assertSame('scheduled', $records['tt_content:' . $scheduledUid]['state']);
+        self::assertSame('expired', $records['tt_content:' . $expiredUid]['state']);
+
+        foreach ($records as $record) {
+            $raw = $this->asAssoc($record['rawRecord'] ?? null);
+            self::assertArrayNotHasKey('hidden', $raw);
+            self::assertArrayNotHasKey('starttime', $raw);
+            self::assertArrayNotHasKey('endtime', $raw);
+            self::assertArrayNotHasKey('subheader', $raw);
+        }
+    }
+
+    #[Test]
     public function listViewUrlPreservesFiltersSearchLevelsSortingAndPaging(): void
     {
         $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
