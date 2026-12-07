@@ -63,6 +63,12 @@ pre-1.0 releases still works as a compatibility alias; use `viewMode.allowed`
 for new configuration. Filters are documented in the
 [filter reference](Documentation/Configuration/Filters.rst).
 
+Set `mod.web_list.filters.provider` to `native` (default), `recordlist_filter`,
+or `auto` to choose per page or user group between the built-in filter panel
+and the bundled `georgringer/recordlist-filter` rule editor. With the default
+`native` provider, `recordlist_filter`'s listeners are gated off, its routes
+return HTTP 403, and its Query records admin module is hidden from the menu.
+
 Release `2.0.0` restores the classic Grid, Compact and Teaser markup from
 `1.2.0`. The List, Grid, Compact and Teaser choices remain in the module's
 **View** dropdown. Release it together with Records List Examples `2.0.0`;

@@ -100,7 +100,34 @@ TSconfig reference
     :default: ``1``
 
     Enables or disables the filter feature for the current Page TSconfig
-    scope.
+    scope. When set to ``0``, filtering is disabled regardless of
+    :typoscript:`provider`.
+
+..  confval:: mod.web_list.filters.provider
+    :name: conf-filters-provider
+    :type: string
+    :default: ``native``
+
+    Selects the active filter provider for a page: ``native``,
+    ``recordlist_filter``, or ``auto``. Unknown values fall back to
+    ``native``.
+
+..  confval:: mod.web_list.filters.recordlistFilter.hideAddonNote
+    :name: conf-filters-recordlistfilter-hideaddonnote
+    :type: boolean
+    :default: ``0``
+
+    When set to ``1``, hides the add-on note inside the
+    ``georgringer/recordlist-filter`` editor for administrators.
+
+..  confval:: mod.web_list.filters.recordlistFilter.workspaceNotice
+    :name: conf-filters-recordlistfilter-workspacenotice
+    :type: boolean
+    :default: ``1``
+
+    When set to ``1``, shows a warning notice in workspaces while the
+    installed ``georgringer/recordlist-filter`` package is not
+    workspace-aware.
 
 ..  confval:: mod.web_list.filters.autoDefaults
     :name: conf-filters-autodefaults
@@ -249,3 +276,102 @@ predicate across all view modes, including the classic List View:
     counts, and sorting (explicit and default) are evaluated with the same
     workspace-overlay SQL semantics, while the classic List View keeps TYPO3
     Core's native search.
+
+.. _configuration-filters-providers:
+
+Filter providers
+================
+
+The extension requires ``georgringer/recordlist-filter`` and provides a Page
+TSconfig switch to choose which filter implementation is active on a page.
+Exactly one filter UI and one set of filter conditions run per page.
+
+..  code-block:: typoscript
+    :caption: Page TSconfig
+
+    mod.web_list.filters {
+        # native | recordlist_filter | auto
+        provider = native
+
+        recordlistFilter {
+            hideAddonNote = 0
+            workspaceNotice = 1
+        }
+    }
+
+Provider values
+---------------
+
+*   ``native`` (default): uses this extension's own filter panel and query
+    conditions. ``recordlist_filter``'s listeners are gated off. Updating an
+    installation changes nothing until you opt in.
+*   ``recordlist_filter``: activates ``georgringer/recordlist-filter`` in all
+    views (List, Grid, Compact, and Teaser). This extension's filter panel,
+    :guilabel:`View > Show filters` entry, and ``recordFilters`` query
+    parameters are disabled. If ``recordlist_filter`` is not loaded, the
+    provider falls back to ``native``.
+*   ``auto``: uses ``recordlist_filter`` when the extension is loaded and
+    ``native`` otherwise.
+
+Setting :typoscript:`mod.web_list.filters.enabled = 0` disables filtering for
+both providers.
+
+Comparison
+----------
+
+*   **Native filters** offer a fixed set of TSconfig-defined filters per table
+    (``text``, ``boolean``, ``dateRange``, ``select``, ``category``). State
+    lives in the URL, and queries use overlay-aware SQL in LIVE and workspaces.
+*   **recordlist_filter** lets editors build rule trees on any readable field
+    with ``AND``/``OR`` groups, negation, and relation or count operators.
+    Rules are saved per backend user and table, with an optional overview flag
+    for multi-table lists.
+
+Notices and options
+-------------------
+
+*   **All-tables notice:** In multi-table Grid, Compact, and Teaser views,
+    ``recordlist_filter`` cannot attach its triggers to Core's table markup.
+    Instead, an info notice above the list names every readable table on the
+    page that has a saved overview filter — including tables whose filter
+    matches nothing — and links to the single-table view where the editor is
+    available.
+*   **Workspace notice:** In ``georgringer/recordlist-filter`` 0.1.0, filters
+    are not workspace-aware. Changed records are filtered by their live values,
+    and relation option lists can include workspace rows. When a saved filter
+    applies inside a workspace, a warning notice informs the editor. Set
+    :typoscript:`mod.web_list.filters.recordlistFilter.workspaceNotice = 0` to
+    suppress this notice. Use ``native`` where workspace-accurate filtering is
+    needed.
+*   **Add-on note:** ``recordlist_filter`` shows administrators a note about
+    its commercial presets add-on. Set
+    :typoscript:`mod.web_list.filters.recordlistFilter.hideAddonNote = 1` to
+    hide it. The default (``0``) keeps the note visible.
+
+Routes, permissions, and admin module
+-------------------------------------
+
+*   **Closed routes by default:** A backend middleware rejects requests to
+    ``recordlist_filter``'s sheet and save routes with HTTP 403 unless
+    ``recordlist_filter`` is the resolved provider for the requested page and
+    the backend user has read access to that page (page ``0`` is allowed for
+    administrators only).
+*   **Per-group rollout:** ``recordlist_filter``'s relation option lists show
+    record titles across the whole target table without checking page
+    permissions. Where editors must not see each other's records, keep
+    :typoscript:`provider = native` in Page TSconfig and enable
+    ``recordlist_filter`` per trusted user group in User TSconfig:
+
+    ..  code-block:: typoscript
+        :caption: User TSconfig
+
+        page.mod.web_list.filters.provider = recordlist_filter
+
+*   **Hidden admin module:** This extension ships :file:`Configuration/user.tsconfig`
+    to hide ``recordlist_filter``'s :guilabel:`Query records` module from the
+    backend menu by default. Bring it back in User TSconfig when needed:
+
+    ..  code-block:: typoscript
+        :caption: User TSconfig
+
+        options.hideModules := removeFromList(system_database_recordlist_query)

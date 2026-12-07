@@ -160,6 +160,30 @@ accent-insensitively). Because LIVE and workspace queries now share the same
 SQL engine, results are always consistent between LIVE and workspaces on every
 database backend.
 
+.. _known-problems-recordlist-filter-provider:
+
+Limitations of the ``recordlist_filter`` provider
+=================================================
+
+When :typoscript:`mod.web_list.filters.provider` is switched to
+``recordlist_filter`` (``georgringer/recordlist-filter`` 0.1.0), three
+limitations apply:
+
+*   **Workspaces:** Version 0.1.0 is not workspace-aware. Changed records are
+    filtered by their live values, and relation option lists can include rows
+    from workspaces. A warning notice is displayed in workspaces by default;
+    use the ``native`` provider when workspace-accurate filtering is required.
+*   **Multi-table alternative views:** In all-tables Grid, Compact, and Teaser
+    views, ``recordlist_filter``'s editor triggers are not rendered because
+    they rely on Core's table markup. An info notice above the list links to
+    each affected table's single-table view where the editor works as expected.
+*   **Relation option lists:** Relation dropdowns list titles of all records of
+    a readable target table without page permissions. Enable the provider per
+    user group via User TSconfig where editors must not see each other's
+    records.
+
+See :ref:`configuration-filters-providers` for configuration details.
+
 .. _known-problems-accessibility:
 
 Accessibility of drag-and-drop reordering
