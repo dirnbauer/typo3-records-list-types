@@ -413,6 +413,11 @@
     white-space: nowrap;
 }
 
+/* In the card grid the count is spelled out; on the canvas it is the bare number (see section 8). */
+.canvasview-zone__count-number {
+    display: none;
+}
+
 .canvasview-zone__match {
     padding: 0.0625rem 0.5rem;
     border-radius: 999px;
@@ -1139,6 +1144,26 @@
 
 .canvasview--interactive .canvasview-zone__count {
     flex: none;
+}
+
+/* The bare number as a quiet pill; the words stay for assistive technology and as the tooltip. */
+.canvasview--interactive .canvasview-zone__count-number {
+    display: inline-block;
+    min-width: 1.5rem;
+    padding: 0.0625rem 0.4375rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--canvasview-text), transparent 92%);
+    font-weight: 600;
+    text-align: center;
+}
+
+.canvasview--interactive .canvasview-zone__count-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 .canvasview--interactive .canvasview-summary {

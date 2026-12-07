@@ -31,11 +31,17 @@
             </f:if>
         </h2>
 
-        <span class="canvasview-zone__count">
-            <f:if condition="{zone.hasMore}">
-                <f:then><f:translate key="records_list_types.messages:canvas.zone.countPartial" arguments="{shown: zone.shownCount, total: zone.totalCount}" /></f:then>
-                <f:else><f:translate key="records_list_types.messages:canvas.zone.count" arguments="{total: zone.totalCount}" /></f:else>
-            </f:if>
+        <f:comment>
+            The number of records: in words in the card grid and for assistive technology,
+            as a bare number on the canvas, where the title needs the room.
+        </f:comment>
+        <f:if condition="{zone.hasMore}">
+            <f:then><f:variable name="zoneCountLabel" value="{f:translate(key: 'records_list_types.messages:canvas.zone.countPartial', arguments: {shown: zone.shownCount, total: zone.totalCount})}" /></f:then>
+            <f:else><f:variable name="zoneCountLabel" value="{f:translate(key: 'records_list_types.messages:canvas.zone.count', arguments: {total: zone.totalCount})}" /></f:else>
+        </f:if>
+        <span class="canvasview-zone__count" title="{zoneCountLabel}">
+            <span class="canvasview-zone__count-number" aria-hidden="true"><f:if condition="{zone.hasMore}">{zone.shownCount} / </f:if>{zone.totalCount}</span>
+            <span class="canvasview-zone__count-label">{zoneCountLabel}</span>
         </span>
 
         <f:comment>"3 of 20 match": filled by the quick filter.</f:comment>
