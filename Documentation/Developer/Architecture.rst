@@ -39,17 +39,26 @@ Services
         -   Enriches Core record-list rows with thumbnails, icons and workspace state
 
     *   -   :php:`RecordFilterConfigurationService`
-        -   Resolves TSconfig and TCA metadata for configurable filters
+        -   Resolves TSconfig, TCA, database column metadata, field permissions,
+            workspace- and mount-scoped category options, and configuration
+            warnings (cached per request)
 
     *   -   :php:`RecordFilterStateService`
-        -   Reads filter visibility and selected values from request/module data
+        -   Reads filter visibility and validates submitted filter values
+            against configured filters and offered options
 
     *   -   :php:`RecordFilterQueryService`
-        -   Applies active filters to TYPO3 record-list query builders and,
-            in workspace-aware alternative views, to overlaid effective rows
+        -   Applies validated active filters to TYPO3 record-list query
+            builders using overlay-aware SQL and translation sub-selects
 
     *   -   :php:`RecordFilterViewDataFactory`
-        -   Builds Fluid-ready filter panel data
+        -   Builds Fluid-ready filter panel data, configuration warnings, and
+            active-filter metadata for browser download forwarding
+
+    *   -   :php:`WorkspaceOverlaySqlUtility`
+        -   Stateless SQL builder for workspace-overlaid predicates, outer
+            translation matching, ``shownUid`` / ``liveUid`` expressions, and
+            overlay-aware ``ORDER BY`` expressions
 
     *   -   :php:`TcaTableConfigurationService`
         -   The single place that turns a TCA field into a localized column
@@ -97,12 +106,14 @@ Event listeners
 
     *   -   :php:`RecordFilterAdditionalContentListener`
         -   ``RenderAdditionalContentToRecordListEvent``
-        -   Renders the filter panel above the classic List View
+        -   Renders the filter panel (and active-filter download state) above
+            the classic List View
 
     *   -   :php:`RecordFilterQueryListener`
         -   ``ModifyDatabaseQueryForRecordListingEvent``
-        -   Applies configured filters to TYPO3 record-list queries, deferring
-            workspace-sensitive evaluation for alternative view modes
+        -   Applies validated filters via SQL to record-list and download
+            queries and forwards active filter URL parameters to Core's list
+            for Records module requests
 
 .. _architecture-resolution:
 

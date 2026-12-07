@@ -11,17 +11,12 @@ view modes is filtered through a :php:`WorkspaceRestriction` and overlaid
 with :php:`BackendUtility::workspaceOL()` before the template renders it.
 Workspace state is propagated to the grid as a colour hint on each card.
 
-Search and filters follow the same rule in alternative view modes. If an
-active workspace is selected, the controller fetches candidate rows without
-applying search or configured filters to workspace-sensitive fields too early,
-overlays each row, reduces duplicate live/version rows by workspace identity,
-and then evaluates the search term and active filters against the effective
-row.
-
-This protects the common TYPO3 overlay sequence: a live row must be selected
-first so :php:`BackendUtility::workspaceOL()` can swap in the draft row. SQL
-conditions against changed draft fields would otherwise remove the live row
-before the overlay step.
+Record filters (in every view, including the classic List View) as well as
+search, counts, and sorting in the alternative views are evaluated directly in
+SQL using overlay-aware sub-selects (:php:`WorkspaceOverlaySqlUtility`). This
+keeps SQL ``COUNT(*)``, ``ORDER BY``, and ``LIMIT``/``OFFSET`` pagination
+accurate without fetching and overlaying all matching rows in PHP, and ensures
+LIVE and workspaces share the same database comparison semantics.
 
 .. _workspaces-state-mapping:
 
@@ -87,21 +82,40 @@ The same workspace id is used for the restriction:
 Search and filter evaluation
 ============================
 
-In LIVE and in the classic List View, record filters use TYPO3 Core's normal
-query event. In workspace-aware alternative view modes, the extension defers
-evaluation of the module search term and active configured filters until after
-workspace overlay.
+Both LIVE and workspace requests evaluate record filters in SQL via
+:php:`RecordFilterQueryListener` and :php:`RecordFilterQueryService`. When a
+workspace is active on a workspace-aware table,
+:php:`WorkspaceOverlaySqlUtility` wraps a predicate ``C`` into two branches:
 
-The deferred path supports:
+1.  a live row without a non-deleted version in workspace ``W`` (including new
+    records and move pointers in ``W``) that satisfies ``C``; or
+2.  a live row whose non-deleted, non-moved version in workspace ``W``
+    satisfies ``C`` (correlated via ``t3ver_oid`` without ``pid`` narrowing,
+    since live moves do not relocate existing versions).
 
-*   text search using the table's TCA ``ctrl.searchFields`` and label field;
-*   boolean, select, and date filters on arbitrary TCA fields;
-*   category filters through ``sys_category_record_mm``;
-*   custom filter definitions that expose a ``field`` or ``fields`` setting.
+Connected translations are evaluated in a separate outer-level ``IN``
+sub-select comparing the parent's live UID against each selected, permitted
+translation's overlaid workspace state. Category ``EXISTS`` sub-selects
+correlate on ``<table>.uid`` so versions automatically query their own
+``sys_category_record_mm`` relations rather than the live row's relations.
 
-Category filtering checks both the live UID and the workspace version UID
-(``_ORIG_uid``) because TYPO3 may store draft MM relations against the version
-record.
+In the alternative views, :php:`AlternativeDatabaseRecordList` applies the
+same SQL rules to:
+
+*   **Search** (:php:`makeSearchString()`): reuses Core's
+    :php:`makeSearchConstraints()` (schema-based searchable fields and sub-type
+    checks), wraps direct constraints with workspace overlay SQL, evaluates
+    connected translations separately, and compares numeric search terms
+    against the displayed UID (``shownUid``) at the outer level;
+*   **Counts**: excludes live rows that have a move pointer in ``W`` and limits
+    ``pages`` to ``l10n_parent = 0`` so counts match displayed rows;
+*   **Sorting**: rewrites explicit and default ``ORDER BY`` clauses with
+    ``CASE WHEN EXISTS (...) THEN (SELECT ... LIMIT 1) ELSE ... END`` (so
+    clearing a nullable column to ``NULL`` in a workspace does not fall back to
+    the live value) and adds a deterministic ``shownUid`` tie-breaker.
+
+The classic List View receives the same overlay-aware SQL for record filters
+and keeps TYPO3 Core's native search box.
 
 .. _workspaces-known-limitations:
 

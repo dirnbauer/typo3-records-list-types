@@ -144,6 +144,22 @@ Mitigations:
 See :ref:`workspaces` in the Developer guide for the workspace-aware
 parts of the extension's API.
 
+.. _known-problems-sqlite-non-ascii:
+
+Case-insensitive text filters on SQLite with non-ASCII letters
+==============================================================
+
+Text filters compare values in SQL with ``LOWER(<field>) LIKE LOWER(:value)``.
+SQLite's built-in ``LOWER()`` and ``LIKE`` fold ASCII characters (``A``–``Z``)
+only, so searching for ``ärger`` does not match ``Ärger`` on SQLite unless an
+ICU extension is loaded.
+
+MariaDB, MySQL, and PostgreSQL with UTF-8 locales fold non-ASCII letters as
+expected (MariaDB and MySQL default collations additionally match
+accent-insensitively). Because LIVE and workspace queries now share the same
+SQL engine, results are always consistent between LIVE and workspaces on every
+database backend.
+
 .. _known-problems-accessibility:
 
 Accessibility of drag-and-drop reordering

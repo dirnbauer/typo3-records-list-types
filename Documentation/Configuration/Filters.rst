@@ -13,17 +13,29 @@ multi-table page overviews keep their compact overview, while single-table
 views can expose fields that fit the selected record type. Its visibility is
 stored in the user's Records module settings, like search and clipboard.
 
-Filters are configured with Page TSconfig and use TCA as metadata for labels,
-field aliases, and field availability. The submitted UI state is applied in
-the same record-list pipeline as TYPO3's search. In LIVE and in the classic
-List View, filters are applied directly in the query layer. In an active
-workspace, Grid, Compact, Teaser, and custom view modes first fetch candidate
-rows, apply :php:`BackendUtility::workspaceOL()`, and then evaluate the search
-term and active filters against the effective workspace row. This keeps
-workspace-only changes searchable before they are published.
+Filters are configured with Page TSconfig and use TCA and the database schema
+as metadata for labels, field aliases, column types, and availability. Submitted
+values are validated and applied directly in SQL via TYPO3's record-list query
+event in every view — including the classic List View — so LIVE and workspaces
+share one database-level evaluation path.
+
+A record matches a filter when either its default-language row (or free-mode
+translation) or one of its connected translations in the selected languages the
+editor may access satisfies the active filters (matching the rule TYPO3 Core
+uses for its search box). This translation branch is skipped for ``pages``,
+respects ``mod.web_list.hideTranslations``, and runs only when at least one
+non-default language is selected.
+
+Every active filter preserves its state across pagination, sorting, search,
+edit return URLs, view switches, docheader toggles, and the docheader language
+selector. When a filter is active and an editor triggers TYPO3's record
+download action, :file:`RecordFilters.js` appends the active filter values to
+Core's download settings form on submission so the exported file contains only
+matching records.
 
 If filters or search return no records, the selected table section and filter
-panel remain visible with an empty-result notice.
+panel remain visible with an empty-result notice. If a table has no usable
+filters (and no configuration warnings), no filter panel is rendered.
 
 .. _configuration-filters-minimal:
 
@@ -185,32 +197,55 @@ The category filter is generic for TYPO3 tables that use a many-to-many
 category field with ``sys_category_record_mm``. It ignores ``sys_category``
 itself and skips tables without a compatible category field.
 
-Category options are grouped by default-language category. Available
-translations are appended in brackets. Selecting one option searches for the
-default category UID and all translated category UIDs belonging to that
-category. Long translated labels are shortened visually, but the full label is
-available through the option title.
+Category options are grouped by default-language category and loaded once per
+request without a hard row limit. Available translations are appended in
+brackets, and long translated labels are shortened visually while keeping the
+full label in the option title. For non-admin editors, options are restricted
+to categories on readable pages and within the editor's category mounts
+(including sub-categories). Inside a workspace, options reflect the workspace
+overlay (showing draft titles while keeping the live UID as option value, and
+excluding delete placeholders and other workspaces).
 
-When an alternative view mode is used in a workspace, category filters are
-evaluated after the workspace overlay. The check uses both the live UID and the
-workspace version UID so TYPO3 MM relations written for draft records are
-included.
+Submitted category values are validated against the options offered to the
+current user; unknown or disallowed category UIDs are ignored.
+
+.. _configuration-filters-permissions-validation:
+
+Permissions, validation, and warnings
+=====================================
+
+*   **Schema and access checks:** A filter is offered and applied only when its
+    backing field exists as a real database column and the current user may
+    read it (``tables_select`` and ``non_exclude_fields`` for exclude fields).
+    Text filters drop unreadable fields and are omitted if none remain.
+*   **Input validation:** Submitted values are checked against each filter's
+    definition (``0``/``1`` for booleans, static options for selects, valid ISO
+    calendar dates for date ranges, permitted option UIDs for categories).
+    Invalid values are ignored instead of raising database errors or narrowing
+    the list. Parameter binding follows the database column type, date ranges
+    on native ``datetime`` columns cover the full end day, and undated records
+    (``0`` or ``NULL``) never match a date range.
+*   **Configuration warnings:** When a configured filter is dropped for a
+    configuration reason — an unsupported ``type``, a ``select`` field without
+    static TCA ``items``, or a field without a database column — a warning
+    callout is shown in the filter panel. Filters dropped because of missing
+    user permissions never emit warnings.
 
 .. _configuration-filters-workspaces:
 
 Workspace behavior
 ==================
 
-Workspace evaluation is deliberately generic. If a workspace-aware table has an
-active search term or active configured filter, alternative view modes defer
-that evaluation until after :php:`BackendUtility::workspaceOL()` has replaced
-the live row with the draft row.
+In an active workspace, record filters are wrapped in an overlay-aware SQL
+predicate across all view modes, including the classic List View:
 
-This applies to:
-
-*   the module search box (:html:`searchTerm`);
-*   built-in ``text``, ``boolean``, ``dateRange``, ``select``, and
-    ``category`` filters;
-*   custom filter definitions that expose a ``field`` or ``fields`` setting.
-
-The classic List View keeps TYPO3 Core's normal SQL-filtered behavior.
+*   every supported filter type (``text``, ``boolean``, ``dateRange``,
+    ``select``, and ``category``) evaluates the workspace version's values and
+    category relations when a version exists, and the live row otherwise;
+*   conditions on ``uid`` compare the UID displayed by the list rather than a
+    version's physical UID;
+*   moved-away live rows and versions from other workspaces never match;
+*   in the alternative views, the module search box (:html:`searchTerm`),
+    counts, and sorting (explicit and default) are evaluated with the same
+    workspace-overlay SQL semantics, while the classic List View keeps TYPO3
+    Core's native search.

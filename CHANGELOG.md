@@ -2,6 +2,76 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.0.4 — 2026-12-07
+
+### Fixed
+
+- **Workspace-aware SQL for record filters, search, counts, and sorting:**
+  Replaced the deferred PHP filter and search matchers with overlay-aware SQL
+  (`WorkspaceOverlaySqlUtility`, `RecordFilterQueryService`,
+  `AlternativeDatabaseRecordList`). Record filters now evaluate workspace rows
+  and version-specific category relations accurately in every view — including
+  the classic List View, user-preference views, and Page TSconfig defaults —
+  while keeping query counts bounded by page size. Alternative views also apply
+  overlay-aware SQL to search (using Core's `makeSearchConstraints()` instead
+  of removed `ctrl.searchFields`), explicit and default sorting (preserving
+  cleared `NULL` values and breaking ties deterministically on the displayed
+  UID), and counts (excluding moved-away live rows and translated subpages of
+  `pages`).
+- **Filter state across navigation and exports:** Forward active `recordFilters`
+  through `DatabaseRecordList::setOverrideUrlParameters()` for Records module
+  requests (preserving filters on classic List View pagination, sorting, and
+  edit return URLs without affecting ElementBrowser/LinkHandler), override
+  `createModuleUri()` and `buildListUrl()` so docheader toggles and the
+  language selector keep filters and `displayMode`, clamp out-of-range page
+  pointers to the last page, and forward active filter values from the rendered
+  list into Core's download modal form via `RecordFilters.js` so CSV/JSON
+  exports match the filtered list.
+- **Schema, permission, and input validation:** Verify that configured filter
+  fields exist as real database columns and respect `tables_select` and
+  `non_exclude_fields`; validate submitted values against configured options
+  and permitted categories (ignoring invalid values instead of casting or
+  failing); bind parameters by database column type so string codes such as
+  `"01"` and `"1"` stay distinct; add an explicit `ESCAPE` clause to `LIKE`
+  comparisons; include the full end day on native `datetime` columns and
+  exclude undated (`0` / `NULL`) rows from date ranges.
+- **Category filter options:** Restrict options by workspace overlay (keeping
+  the live UID as value and showing draft titles), page read access, and
+  category mounts including sub-categories; cache options once per request and
+  remove the silent 1,000-row cap.
+- **Translations:** Match records when either the default-language record or a
+  connected translation in a selected, permitted language satisfies active
+  filters (and workspace search in alternative views), matching TYPO3 Core's
+  search behavior.
+- **Filter panel visibility and warnings:** Do not render an empty filter panel
+  when a table has no usable filters; surface configuration warnings for
+  unsupported filter types, select fields without static TCA items, and fields
+  without a database column (never for missing field permissions); report
+  empty-state messages as filtered only when at least one configured filter is
+  active.
+- **`ViewTypeRegistry` partial TSconfig overrides:** Merging TSconfig onto a
+  built-in or event-registered view type now overrides only explicitly set keys
+  instead of replacing defaults (such as stylesheet, icon, label, and `builtin`)
+  with generic fallbacks when setting e.g.
+  `mod.web_list.viewMode.types.grid.itemsPerPage = 100`.
+- **Template multi-record-selection attributes & PHPStan:** Remove stray
+  backslash-escaped quotes (`\"true\"`) in Grid, Compact, and Teaser Fluid
+  templates and resolve two PHPStan 2.4 nullability errors in
+  `RecordListController`.
+
+### Changed
+
+- **Uniform translation matching:** Every filter type (including `hidden`) now
+  lists a record when its default-language row or any selected, permitted
+  connected translation matches.
+- **Invalid filter values:** Invalid or disallowed filter values (for example
+  non-boolean strings or unpermitted category UIDs) are ignored instead of
+  returning an empty list or triggering database type errors.
+- **Consistent non-ASCII text matching:** Because LIVE and workspace queries
+  use the same SQL path, text filtering behaves identically in LIVE and
+  workspaces on every database (on SQLite, built-in `LOWER()` / `LIKE` folds
+  ASCII letters only; documented in Known Problems).
+
 ## 2.0.3 — 2026-11-20
 
 ### Fixed
