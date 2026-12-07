@@ -1,8 +1,13 @@
 class RecordFilters {
+    constructor() {
+        this.cleanupDownloadForwarder = null;
+    }
+
     init() {
         document.querySelectorAll('[data-recordlist-category-filter]').forEach((filter) => {
             this.initializeCategoryFilter(filter);
         });
+        this.initializeDownloadForwarding();
     }
 
     initializeCategoryFilter(filter) {
@@ -91,6 +96,138 @@ class RecordFilters {
         }
 
         toggle.setAttribute('title', option.getAttribute('title') || toggle.textContent?.trim() || '');
+    }
+
+    initializeDownloadForwarding() {
+        const activeFilterStates = this.readActiveFilterStates();
+        if (activeFilterStates.size === 0) {
+            return;
+        }
+
+        const handleActivation = (event) => {
+            const target = event.target;
+            if (!(target instanceof Element)) {
+                return;
+            }
+            const button = target.closest('typo3-recordlist-record-download-button');
+            if (!button) {
+                return;
+            }
+            this.armDownloadForwarder(activeFilterStates);
+        };
+
+        document.addEventListener('click', handleActivation, true);
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                handleActivation(event);
+            }
+        }, true);
+    }
+
+    readActiveFilterStates() {
+        const states = new Map();
+        document.querySelectorAll('[data-recordlist-active-filters]').forEach((element) => {
+            const raw = element.getAttribute('data-recordlist-active-filters');
+            if (!raw) {
+                return;
+            }
+            try {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed.table === 'string' && parsed.table !== '' && parsed.values && typeof parsed.values === 'object') {
+                    states.set(parsed.table, parsed.values);
+                }
+            } catch {
+                // Ignore malformed state payloads.
+            }
+        });
+
+        return states;
+    }
+
+    getModalDocument() {
+        try {
+            if (window.top && window.top.document) {
+                return window.top.document;
+            }
+        } catch {
+            // Fall back to the current document when window.top is inaccessible.
+        }
+
+        return document;
+    }
+
+    armDownloadForwarder(activeFilterStates) {
+        if (typeof this.cleanupDownloadForwarder === 'function') {
+            this.cleanupDownloadForwarder();
+        }
+
+        const modalDocument = this.getModalDocument();
+
+        const cleanup = () => {
+            modalDocument.removeEventListener('submit', onSubmit, true);
+            modalDocument.removeEventListener('typo3-modal-hidden', onModalClosed, true);
+            modalDocument.removeEventListener('hidden.bs.modal', onModalClosed, true);
+            window.removeEventListener('pagehide', cleanup);
+            if (this.cleanupDownloadForwarder === cleanup) {
+                this.cleanupDownloadForwarder = null;
+            }
+        };
+
+        const onModalClosed = () => {
+            cleanup();
+        };
+
+        const onSubmit = (event) => {
+            const form = event.target;
+            if (!form || form.tagName !== 'FORM' || form.id !== 'downloadSettingsForm') {
+                return;
+            }
+
+            const tableInput = form.querySelector('input[name="table"]');
+            const tableName = tableInput ? String(tableInput.value || '') : '';
+            const filterValues = activeFilterStates.get(tableName);
+            if (filterValues) {
+                this.appendFilterInputs(form, tableName, filterValues);
+            }
+
+            cleanup();
+        };
+
+        modalDocument.addEventListener('submit', onSubmit, true);
+        modalDocument.addEventListener('typo3-modal-hidden', onModalClosed, true);
+        modalDocument.addEventListener('hidden.bs.modal', onModalClosed, true);
+        window.addEventListener('pagehide', cleanup, { once: true });
+        this.cleanupDownloadForwarder = cleanup;
+    }
+
+    appendFilterInputs(form, tableName, filterValues) {
+        form.querySelectorAll('input[data-recordlist-filter-input="1"]').forEach((node) => node.remove());
+
+        const ownerDoc = form.ownerDocument || document;
+        const appendHidden = (name, value) => {
+            const input = ownerDoc.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = String(value);
+            input.setAttribute('data-recordlist-filter-input', '1');
+            form.appendChild(input);
+        };
+
+        Object.entries(filterValues).forEach(([filterId, value]) => {
+            if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+                if (typeof value.from === 'string' && value.from !== '') {
+                    appendHidden(`recordFilters[${tableName}][${filterId}][from]`, value.from);
+                }
+                if (typeof value.to === 'string' && value.to !== '') {
+                    appendHidden(`recordFilters[${tableName}][${filterId}][to]`, value.to);
+                }
+                return;
+            }
+
+            if (value !== null && value !== undefined && String(value) !== '') {
+                appendHidden(`recordFilters[${tableName}][${filterId}]`, value);
+            }
+        });
     }
 }
 

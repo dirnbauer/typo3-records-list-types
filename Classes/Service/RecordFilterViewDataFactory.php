@@ -29,13 +29,26 @@ final readonly class RecordFilterViewDataFactory
     ): array {
         $filters = $this->configurationService->getFiltersForTable($table, $pageId);
         $filters = $this->stateService->attachValues($filters, $request, $table);
+        $warnings = $this->configurationService->getWarningsForTable($table, $pageId);
         $selectedTable = $this->stateService->getSelectedTable($request);
+        $activeValues = $selectedTable === $table
+            ? $this->stateService->extractValidatedValues(
+                $filters,
+                $this->stateService->getActiveValuesForTable($request, $table),
+            )
+            : [];
+        $activeFiltersJson = $activeValues !== []
+            ? json_encode(['table' => $table, 'values' => $activeValues], JSON_THROW_ON_ERROR)
+            : '';
 
         return [
-            'visible' => $this->stateService->shouldShow($request) && $selectedTable === $table,
+            'visible' => $this->stateService->shouldShow($request)
+                && $selectedTable === $table
+                && ($filters !== [] || $warnings !== []),
+            'activeFiltersJson' => $activeFiltersJson,
             'tableName' => $table,
             'items' => $filters,
-            'warnings' => $this->configurationService->getWarningsForTable($table, $pageId),
+            'warnings' => $warnings,
             'hiddenFields' => $this->buildHiddenFields($request, $pageId, $table, $viewMode),
             'formActionUrl' => $this->buildRouteUrl(['id' => $pageId, 'displayMode' => $viewMode, 'table' => $table]),
             'resetUrl' => $this->buildRouteUrl($this->buildBaseParameters($request, $pageId, $table, $viewMode)),

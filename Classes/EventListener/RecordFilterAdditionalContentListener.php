@@ -6,6 +6,7 @@ namespace Webconsulting\RecordsListTypes\EventListener;
 
 use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
+use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
@@ -20,21 +21,19 @@ final readonly class RecordFilterAdditionalContentListener
         private RecordFilterViewDataFactory $viewDataFactory,
         private ViewModeResolver $viewModeResolver,
         private ViewFactoryInterface $viewFactory,
+        private PageRenderer $pageRenderer,
     ) {}
 
     public function __invoke(RenderAdditionalContentToRecordListEvent $event): void
     {
         $request = $event->getRequest();
-        if (!$this->stateService->shouldShow($request)) {
+        $table = $this->stateService->getSelectedTable($request);
+        if ($table === '') {
             return;
         }
 
         $params = $this->stateService->getMergedParameters($request);
         $pageId = is_numeric($params['id'] ?? null) ? (int)$params['id'] : 0;
-        $table = $this->stateService->getSelectedTable($request);
-        if ($table === '') {
-            return;
-        }
 
         $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $table);
         if ($viewMode !== 'list') {
@@ -42,8 +41,14 @@ final readonly class RecordFilterAdditionalContentListener
         }
 
         $filters = $this->viewDataFactory->createForTable($table, $pageId, $viewMode, $request);
-        if (($filters['items'] ?? []) === [] && ($filters['warnings'] ?? []) === []) {
+        $isVisible = (bool)($filters['visible'] ?? false);
+        $hasActiveFilters = is_string($filters['activeFiltersJson'] ?? null) && $filters['activeFiltersJson'] !== '';
+        if (!$isVisible && !$hasActiveFilters) {
             return;
+        }
+
+        if ($hasActiveFilters) {
+            $this->pageRenderer->loadJavaScriptModule('@webconsulting/records-list-types/RecordFilters.js');
         }
 
         $view = $this->viewFactory->create(new ViewFactoryData(
