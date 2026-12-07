@@ -270,6 +270,7 @@ final class AlternativeDatabaseRecordList extends DatabaseRecordList
         }
         if ($fieldPermissionService->isPasswordField($table, $field)
             || $fieldPermissionService->isNonDisplayableFieldType($table, $field)
+            || $fieldPermissionService->isCompositeOrInternalField($table, $field)
         ) {
             return false;
         }

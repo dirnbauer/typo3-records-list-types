@@ -492,4 +492,170 @@ FLUID);
         self::assertTrue($capturedEventRecords[0]['permissions']['canToggleVisibility'] ?? false);
         self::assertArrayNotHasKey('subheader', is_array($capturedEventRecords[0]['rawRecord'] ?? null) ? $capturedEventRecords[0]['rawRecord'] : []);
     }
+
+    #[Test]
+    public function diffSourceAndCompositeFieldsAreDroppedFromDefaultAndTranslationRows(): void
+    {
+        // Localize STORAGE page and add a default-language tt_content + subpage
+        // with restricted exclude fields, then localize both via DataHandler so
+        // TYPO3 populates l18n_diffsource / l10n_diffsource with the full default JSON.
+        $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+
+        $pageUid = $this->add('pages', 'diffPage', [
+            'title' => 'Public Diff Page',
+            'abstract' => 'Secret Page Diff Abstract',
+            'doktype' => 1,
+            'perms_everybody' => 31,
+        ], self::STORAGE);
+        $translatedPageUid = $this->localizeRecord('pages', $pageUid, self::GERMAN);
+        $this->modifyRecord('pages', $translatedPageUid, ['title' => 'German Diff Page']);
+
+        $contentUid = $this->add('tt_content', 'diffContent', [
+            'header' => 'Public Diff Header',
+            'subheader' => 'Secret Content Diff Subheader',
+            'pi_flexform' => '<T3FlexForms><data><sheet index="sDEF"><language index="lDEF"><field index="secretOption"><value index="vDEF">Secret FlexForm Payload</value></field></language></sheet></data></T3FlexForms>',
+            'CType' => 'text',
+        ], self::STORAGE);
+        $translatedContentUid = $this->localizeRecord('tt_content', $contentUid, self::GERMAN);
+        $this->modifyRecord('tt_content', $translatedContentUid, ['header' => 'German Diff Header']);
+
+        $feUserUid = $this->add('fe_users', 'mfaUser', [
+            'username' => 'mfa_user',
+        ], self::STORAGE);
+        $this->get(ConnectionPool::class)->getConnectionForTable('fe_users')->update(
+            'fe_users',
+            [
+                'mfa' => '{"totp":{"secret":"SUPERSECRETTOTPKEY"}}',
+                'uc' => 'a:1:{s:6:"secret";s:14:"SecretUcValue!";}',
+            ],
+            ['uid' => $feUserUid],
+        );
+
+        // Sanity-check that TYPO3 DataHandler actually stored the restricted values in diffsource.
+        $rawTranslatedContent = $this->rawRows('tt_content', 'uid = ' . $translatedContentUid);
+        self::assertCount(1, $rawTranslatedContent);
+        self::assertStringContainsString('Secret Content Diff Subheader', (string)($rawTranslatedContent[0]['l18n_diffsource'] ?? ''));
+
+        $rawTranslatedPage = $this->rawRows('pages', 'uid = ' . $translatedPageUid);
+        self::assertCount(1, $rawTranslatedPage);
+        self::assertStringContainsString('Secret Page Diff Abstract', (string)($rawTranslatedPage[0]['l10n_diffsource'] ?? ''));
+
+        $templateDir = $this->instancePath . '/fileadmin/custom_diffsource_probe/';
+        if (!is_dir($templateDir)) {
+            mkdir($templateDir, 0775, true);
+        }
+        file_put_contents($templateDir . 'DiffProbeView.html', <<<'FLUID'
+<div id="diff-probe-output">
+    <f:for each="{tableData}" as="table">
+        <f:for each="{table.records}" as="rec">
+            <span class="row-dump">{rec.rawRecord.l18n_diffsource}|{rec.rawRecord.l10n_diffsource}|{rec.rawRecord.l10n_state}|{rec.rawRecord.pi_flexform}|{rec.rawRecord.mfa}|{rec.rawRecord.uc}</span>
+            <f:for each="{rec.translations}" as="tr">
+                <span class="tr-dump">{tr.rawRecord.l18n_diffsource}|{tr.rawRecord.l10n_diffsource}|{tr.rawRecord.l10n_state}|{tr.rawRecord.pi_flexform}</span>
+            </f:for>
+        </f:for>
+    </f:for>
+</div>
+FLUID);
+
+        $this->setPageTsConfig(
+            self::STORAGE,
+            "mod.web_list.viewMode.types.grid.template = DiffProbeView\n"
+            . 'mod.web_list.viewMode.types.grid.templateRootPath = ' . $templateDir,
+        );
+        $this->get(ViewTypeRegistry::class)->clearCache();
+
+        $capture = new class {
+            /** @var list<array<string, mixed>> */
+            private array $records = [];
+
+            /**
+             * @param array<string, mixed> $record
+             */
+            public function add(array $record): void
+            {
+                $this->records[] = $record;
+            }
+
+            public function reset(): void
+            {
+                $this->records = [];
+            }
+
+            /**
+             * @return list<array<string, mixed>>
+             */
+            public function all(): array
+            {
+                return $this->records;
+            }
+        };
+        $listener = static function (ModifyRecordViewVariablesEvent $event) use ($capture): void {
+            $tableData = $event->getVariable('tableData');
+            if (!is_array($tableData)) {
+                return;
+            }
+            foreach ($tableData as $entry) {
+                if (!is_array($entry) || !is_array($entry['records'] ?? null)) {
+                    continue;
+                }
+                foreach ($entry['records'] as $rec) {
+                    if (is_array($rec)) {
+                        /** @var array<string, mixed> $rec */
+                        $capture->add($rec);
+                    }
+                }
+            }
+        };
+
+        $container = $this->get('service_container');
+        self::assertInstanceOf(Container::class, $container);
+        $serviceId = 'test.diffsource.probe.listener.' . bin2hex(random_bytes(4));
+        $container->set($serviceId, $listener);
+        $this->get(ListenerProvider::class)->addListener(ModifyRecordViewVariablesEvent::class, $serviceId);
+
+        // Verify for both restricted editor and admin: diffsource, l10n_state, pi_flexform, mfa and uc are stripped.
+        foreach ([self::EDITOR, self::ADMIN] as $userUid) {
+            $capture->reset();
+            $user = $this->logIn($userUid);
+            if ($userUid === self::EDITOR) {
+                $user->groupData['tables_select'] = 'pages,tt_content,fe_users';
+                $user->groupData['non_exclude_fields'] = '';
+            }
+            $user->pushModuleData('records', ['languages' => [0, self::GERMAN]]);
+
+            $rendered = $this->renderList(self::STORAGE, ['displayMode' => 'grid']);
+
+            self::assertStringNotContainsString('Secret Content Diff Subheader', $rendered->html);
+            self::assertStringNotContainsString('Secret Page Diff Abstract', $rendered->html);
+            self::assertStringNotContainsString('Secret FlexForm Payload', $rendered->html);
+            self::assertStringNotContainsString('SUPERSECRETTOTPKEY', $rendered->html);
+            self::assertStringNotContainsString('SecretUcValue!', $rendered->html);
+
+            $capturedRecords = $capture->all();
+            self::assertNotEmpty($capturedRecords);
+            $checkedTranslations = 0;
+            foreach ($capturedRecords as $rec) {
+                $raw = is_array($rec['rawRecord'] ?? null) ? $rec['rawRecord'] : [];
+                self::assertArrayNotHasKey('l18n_diffsource', $raw);
+                self::assertArrayNotHasKey('l10n_diffsource', $raw);
+                self::assertArrayNotHasKey('l10n_state', $raw);
+                self::assertArrayNotHasKey('pi_flexform', $raw);
+                self::assertArrayNotHasKey('mfa', $raw);
+                self::assertArrayNotHasKey('uc', $raw);
+
+                if (is_array($rec['translations'] ?? null)) {
+                    foreach ($rec['translations'] as $slot) {
+                        if (is_array($slot) && is_array($slot['rawRecord'] ?? null)) {
+                            $checkedTranslations++;
+                            self::assertArrayNotHasKey('l18n_diffsource', $slot['rawRecord']);
+                            self::assertArrayNotHasKey('l10n_diffsource', $slot['rawRecord']);
+                            self::assertArrayNotHasKey('l10n_state', $slot['rawRecord']);
+                            self::assertArrayNotHasKey('pi_flexform', $slot['rawRecord']);
+                        }
+                    }
+                }
+            }
+            self::assertGreaterThan(0, $checkedTranslations);
+        }
+    }
 }
