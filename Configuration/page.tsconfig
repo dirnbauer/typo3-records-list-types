@@ -139,6 +139,17 @@ mod.web_list {
     filters {
         enabled = 1
 
+        # Filter provider: native | recordlist_filter | auto
+        # Default "native" keeps this extension's own filter panel active.
+        provider = native
+
+        recordlistFilter {
+            # 1 hides the note about the paid add-on in the recordlist_filter editor
+            hideAddonNote = 0
+            # 1 shows a workspace notice while recordlist_filter is not workspace-aware
+            workspaceNotice = 1
+        }
+
         # Used when a table has no explicit fields list.
         # Filters whose backing TCA fields do not exist are skipped automatically.
         # Built-in aliases: title/label, hidden, date/dateRange, category/categories.

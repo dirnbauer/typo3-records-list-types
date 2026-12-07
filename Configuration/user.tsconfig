@@ -1,0 +1,4 @@
+# Hide the "Query records" admin module shipped by georgringer/recordlist-filter by default.
+# To restore it for specific users or groups, add in User TSconfig:
+# options.hideModules := removeFromList(system_database_recordlist_query)
+options.hideModules := addToList(system_database_recordlist_query)

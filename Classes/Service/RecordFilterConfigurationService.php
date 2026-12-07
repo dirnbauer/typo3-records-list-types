@@ -52,14 +52,14 @@ final class RecordFilterConfigurationService implements SingletonInterface
         private readonly ConnectionPool $connectionPool,
         private readonly TcaTableConfigurationService $tcaConfigurationService,
         private readonly Context $context,
+        private readonly RecordFilterProviderResolver $providerResolver,
     ) {
         $this->requestCache = new \WeakMap();
     }
 
     public function isEnabled(int $pageId): bool
     {
-        $config = $this->getFilterTsConfig($pageId);
-        return $this->parseBoolean($config['enabled'] ?? '1');
+        return $this->providerResolver->isNativeActive($pageId);
     }
 
     /**

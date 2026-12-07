@@ -82,8 +82,10 @@ final readonly class RecordFilterViewDataFactory
             'id' => $pageId,
             'displayMode' => $viewMode,
             'table' => $table,
-            RecordFilterStateService::SHOW_PARAMETER => '1',
         ];
+        if ($this->configurationService->isEnabled($pageId)) {
+            $preserved[RecordFilterStateService::SHOW_PARAMETER] = '1';
+        }
         $keys = $keepSearch ? ['searchTerm', 'search_levels', 'sort', 'sortingMode'] : ['sort', 'sortingMode'];
         foreach ($keys as $key) {
             if (isset($params[$key]) && $params[$key] !== '') {

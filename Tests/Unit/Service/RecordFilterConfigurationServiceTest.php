@@ -19,6 +19,7 @@ use TYPO3\CMS\Core\Schema\Field\NoneFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
+use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 
 final class RecordFilterConfigurationServiceTest extends TestCase
@@ -115,6 +116,10 @@ final class RecordFilterConfigurationServiceTest extends TestCase
             $connectionPool,
             new TcaTableConfigurationService(),
             new Context(),
+            new RecordFilterProviderResolver(
+                static fn(): array => [],
+                static fn(): bool => false,
+            ),
         );
     }
 }

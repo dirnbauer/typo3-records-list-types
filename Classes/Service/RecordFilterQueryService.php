@@ -47,7 +47,7 @@ final readonly class RecordFilterQueryService implements SingletonInterface
      */
     public function resolveActiveFilterValues(string $table, int $pageId, ServerRequestInterface $request): array
     {
-        if (!$this->tcaSchemaFactory->has($table)) {
+        if (!$this->configurationService->isEnabled($pageId) || !$this->tcaSchemaFactory->has($table)) {
             return [];
         }
         if ($this->stateService->getSelectedTable($request) !== $table) {
