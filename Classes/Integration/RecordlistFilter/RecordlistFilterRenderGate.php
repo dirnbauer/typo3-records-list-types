@@ -74,7 +74,7 @@ final readonly class RecordlistFilterRenderGate
                 }
             }
         } else {
-            $overviewNotice = $this->noticeRenderer->renderOverviewSavedFilterNotice($pageId, $viewMode);
+            $overviewNotice = $this->noticeRenderer->renderOverviewSavedFilterNotice($request, $pageContext, $viewMode);
             if ($overviewNotice !== '') {
                 $event->addContentAbove($overviewNotice);
             }

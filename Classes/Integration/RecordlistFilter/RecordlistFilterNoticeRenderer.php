@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\Integration\RecordlistFilter;
 
-use Doctrine\DBAL\ParameterType;
+use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Context\PageContext;
+use TYPO3\CMS\Backend\Module\ModuleData;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
+use TYPO3\CMS\Backend\Service\PageLanguageInformationService;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Context\Context;
-use TYPO3\CMS\Core\Database\ConnectionPool;
-use TYPO3\CMS\Core\Database\Query\Restriction\DeletedRestriction;
-use TYPO3\CMS\Core\Database\Query\Restriction\WorkspaceRestriction;
+use TYPO3\CMS\Core\Database\Query\QueryBuilder;
 use TYPO3\CMS\Core\Imaging\IconFactory;
 use TYPO3\CMS\Core\Imaging\IconSize;
 use TYPO3\CMS\Core\Localization\LanguageService;
@@ -19,7 +20,9 @@ use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Versioning\VersionState;
+use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
+use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 use Webconsulting\RecordsListTypes\Utility\WorkspaceOverlaySqlUtility;
 
 /**
@@ -34,35 +37,47 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
     public function __construct(
         private RecordFilterProviderResolver $providerResolver,
         private RecordlistFilterState $filterState,
+        private RecordlistFilterApplyGate $applyGate,
         private TcaSchemaFactory $tcaSchemaFactory,
-        private ConnectionPool $connectionPool,
+        private PageLanguageInformationService $pageLanguageInformationService,
         private Context $context,
         private UriBuilder $uriBuilder,
         private IconFactory $iconFactory,
     ) {}
 
     /**
-     * Renders an info callout listing every readable table on the page that has
-     * a saved overview filter (even when the filter matches no records), with
-     * links to the table's single-table view in the same view mode.
+     * Renders an info callout listing every listable table on the page that has
+     * a saved overview filter (even when the filter matches no records), using
+     * the same table visibility and record listing restrictions as the record
+     * list itself (including page permissions for `pages`) while omitting only
+     * recordlist_filter's saved filter conditions.
      */
-    public function renderOverviewSavedFilterNotice(int $pageId, string $viewMode): string
-    {
+    public function renderOverviewSavedFilterNotice(
+        ServerRequestInterface $request,
+        PageContext $pageContext,
+        string $viewMode,
+    ): string {
         $languageService = $this->getLanguageService();
         $backendUser = $this->getBackendUser();
         if (!$languageService instanceof LanguageService || !$backendUser instanceof BackendUserAuthentication) {
             return '';
         }
 
+        $savedOverviewTables = $this->filterState->getTablesWithSavedOverviewFilters($backendUser);
+        if ($savedOverviewTables === []) {
+            return '';
+        }
+
+        $pageId = $pageContext->pageId;
+        $dbList = $this->createOverviewRecordList($request, $pageContext, $backendUser);
+        $listableTables = array_flip($dbList->getTablesToRender());
+
         $entries = [];
-        foreach ($this->filterState->getTablesWithSavedOverviewFilters($backendUser) as $table) {
-            if (!$backendUser->check('tables_select', $table)) {
+        foreach ($savedOverviewTables as $table) {
+            if (!isset($listableTables[$table]) || !$this->tcaSchemaFactory->has($table)) {
                 continue;
             }
-            if (!$this->tcaSchemaFactory->has($table)) {
-                continue;
-            }
-            if (!$this->hasRecordsOnPage($table, $pageId)) {
+            if (!$this->hasVisibleRecordsOnPage($dbList, $table)) {
                 continue;
             }
 
@@ -148,6 +163,76 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         );
     }
 
+    private function createOverviewRecordList(
+        ServerRequestInterface $request,
+        PageContext $pageContext,
+        BackendUserAuthentication $backendUser,
+    ): AlternativeDatabaseRecordList {
+        $modTSconfig = $pageContext->getModuleTsConfig('web_list');
+        $requestParams = ArrayUtility::mergedRequestParameters($request);
+        $searchTerm = trim(ArrayUtility::stringValue($requestParams['searchTerm'] ?? null));
+        $searchLevelConfig = $modTSconfig['searchLevel'] ?? null;
+        $searchLevelDefault = is_array($searchLevelConfig) && is_numeric($searchLevelConfig['default'] ?? null)
+            ? (int)$searchLevelConfig['default']
+            : 0;
+        $searchLevels = $searchTerm !== ''
+            ? ArrayUtility::intValue($requestParams['search_levels'] ?? null, $searchLevelDefault)
+            : 0;
+
+        $dbList = GeneralUtility::makeInstance(AlternativeDatabaseRecordList::class);
+        $dbList->setRequest($request);
+        $moduleData = $request->getAttribute('moduleData');
+        if ($moduleData instanceof ModuleData) {
+            $dbList->setModuleData($moduleData);
+        }
+        $dbList->calcPerms = $pageContext->pagePermissions;
+        $dbList->hideTables = ArrayUtility::stringValue($modTSconfig['hideTables'] ?? null);
+        $dbList->hideTranslations = ArrayUtility::stringValue($modTSconfig['hideTranslations'] ?? null);
+        $dbList->tableTSconfigOverTCA = $this->normalizeTableTsConfigOverTca($modTSconfig);
+        /** @var array<string> $pageRecord */
+        $pageRecord = $pageContext->pageRecord ?? [];
+        $dbList->pageRow = $pageRecord;
+        $dbList->modTSconfig = $modTSconfig;
+
+        $siteLanguages = $pageContext->site->getAvailableLanguages($backendUser, false, $pageContext->pageId);
+        $orphanedLanguageIds = $this->pageLanguageInformationService->getOrphanedLanguageIds(
+            $pageContext->languageInformation,
+            $backendUser,
+        );
+        $dbList->setLanguagesAllowedForUser($siteLanguages);
+        $dbList->setOrphanedLanguageIds($orphanedLanguageIds);
+        $dbList->start($pageContext->pageId, '', 0, $searchTerm, $searchLevels);
+
+        return $dbList;
+    }
+
+    /**
+     * @param array<mixed, mixed> $modTSconfig
+     * @return array<string, array<string, string>>
+     */
+    private function normalizeTableTsConfigOverTca(array $modTSconfig): array
+    {
+        $tableConfig = $modTSconfig['table'] ?? [];
+        if (!is_array($tableConfig)) {
+            return [];
+        }
+
+        $normalized = [];
+        foreach ($tableConfig as $table => $config) {
+            if (!is_string($table) || !is_array($config)) {
+                continue;
+            }
+            $normalized[$table] = [];
+            foreach ($config as $key => $value) {
+                if (is_scalar($value)) {
+                    $normalized[$table][(string)$key] = (string)$value;
+                }
+            }
+        }
+
+        return $normalized;
+    }
+
     private function hasWorkspaceOverlaySupport(): bool
     {
         $className = self::WORKSPACE_OVERLAY_CLASS;
@@ -155,7 +240,7 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         return class_exists($className);
     }
 
-    private function hasRecordsOnPage(string $table, int $pageId): bool
+    private function hasVisibleRecordsOnPage(AlternativeDatabaseRecordList $dbList, string $table): bool
     {
         if (!$this->tcaSchemaFactory->has($table)) {
             return false;
@@ -165,27 +250,17 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         $workspaceId = $this->getCurrentWorkspaceId();
 
         try {
-            $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-            $queryBuilder->getRestrictions()
-                ->removeAll()
-                ->add(GeneralUtility::makeInstance(DeletedRestriction::class))
-                ->add(GeneralUtility::makeInstance(WorkspaceRestriction::class, $workspaceId));
-
-            $queryBuilder
-                ->count('uid')
-                ->from($table)
-                ->where($queryBuilder->expr()->eq('pid', $queryBuilder->createNamedParameter($pageId, ParameterType::INTEGER)));
+            $queryBuilder = $this->applyGate->withoutApplying(
+                static fn(): QueryBuilder => $dbList->getQueryBuilder($table, ['uid'], false, 0, 0),
+            );
 
             if (WorkspaceOverlaySqlUtility::isWorkspaceOverlayActive($schema, $workspaceId)) {
-                $queryBuilder->andWhere(
-                    'NOT ' . WorkspaceOverlaySqlUtility::hasMovePointer($queryBuilder, $table, $schema, $workspaceId, 'rlt_notice_move'),
-                );
                 $queryBuilder->andWhere(
                     'NOT ' . WorkspaceOverlaySqlUtility::hasVersion($queryBuilder, $table, $schema, $workspaceId, 'rlt_notice_delete', VersionState::DELETE_PLACEHOLDER),
                 );
             }
 
-            $count = $queryBuilder->executeQuery()->fetchOne();
+            $count = $queryBuilder->count('*')->executeQuery()->fetchOne();
 
             return is_numeric($count) && (int)$count > 0;
         } catch (\Throwable) {

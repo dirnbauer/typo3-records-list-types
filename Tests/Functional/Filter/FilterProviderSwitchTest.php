@@ -198,6 +198,59 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
     }
 
     #[Test]
+    public function overviewSavedFilterNoticeDoesNotRevealUnreadableChildPagesOrHiddenTables(): void
+    {
+        $this->setPageTsConfig(
+            self::SECOND_STORAGE,
+            "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.hideTables = tt_content",
+        );
+
+        // Child page owned by admin with zero group/everybody permissions: EDITOR may not see it.
+        $this->add('pages', 'secretChild', [
+            'title' => 'Secret Child Page',
+            'doktype' => 1,
+            'hidden' => 0,
+            'perms_userid' => self::ADMIN,
+            'perms_groupid' => 0,
+            'perms_user' => 31,
+            'perms_group' => 0,
+            'perms_everybody' => 0,
+        ], self::SECOND_STORAGE);
+        // Content record on a table hidden via mod.web_list.hideTables.
+        $this->add('tt_content', 'hiddenTableItem', ['header' => 'Hidden table item'], self::SECOND_STORAGE);
+
+        $this->logIn(self::EDITOR);
+        $this->saveExternalFilter('pages', 'title', 'contains', 'no-such-match', overview: true);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
+
+        $withoutReadableChildren = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'grid']);
+        self::assertNull(
+            $withoutReadableChildren->text('[data-records-list-types-notice="saved-filters"]'),
+            'The overview notice must neither reveal unreadable child pages nor list tables hidden from the record list.',
+        );
+
+        // Add a readable child page: now the saved overview filter on pages must be noticed even with zero matches.
+        $this->logIn(self::ADMIN);
+        $this->add('pages', 'publicChild', [
+            'title' => 'Public Child Page',
+            'doktype' => 1,
+            'hidden' => 0,
+            'perms_everybody' => 31,
+        ], self::SECOND_STORAGE);
+
+        $this->logIn(self::EDITOR);
+        $this->saveExternalFilter('pages', 'title', 'contains', 'no-such-match', overview: true);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
+
+        $withReadableChild = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'grid']);
+        $linkedTables = $withReadableChild->attributeValues(
+            '[data-records-list-types-notice="saved-filters"] a[data-records-list-types-saved-filter-table]',
+            'data-records-list-types-saved-filter-table',
+        );
+        self::assertSame(['pages'], $linkedTables);
+    }
+
+    #[Test]
     public function workspaceNoticeAppearsInWorkspaceOnlyWhenEnabledAndFilterInEffect(): void
     {
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');

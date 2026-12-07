@@ -7,6 +7,7 @@ namespace Webconsulting\RecordsListTypes\Integration\RecordlistFilter;
 use Psr\Container\ContainerInterface;
 use TYPO3\CMS\Backend\View\Event\ModifyDatabaseQueryForRecordListingEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
+use TYPO3\CMS\Core\SingletonInterface;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 
 /**
@@ -18,17 +19,22 @@ use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
     identifier: 'recordlist-filter/apply',
     event: ModifyDatabaseQueryForRecordListingEvent::class,
 )]
-final readonly class RecordlistFilterApplyGate
+final class RecordlistFilterApplyGate implements SingletonInterface
 {
     private const string DELEGATE_SERVICE = 'GeorgRinger\\RecordlistFilter\\EventListener\\ApplyFilter';
 
+    private bool $bypassed = false;
+
     public function __construct(
-        private RecordFilterProviderResolver $providerResolver,
-        private ContainerInterface $container,
+        private readonly RecordFilterProviderResolver $providerResolver,
+        private readonly ContainerInterface $container,
     ) {}
 
     public function __invoke(ModifyDatabaseQueryForRecordListingEvent $event): void
     {
+        if ($this->bypassed) {
+            return;
+        }
         if (!$this->providerResolver->isRecordlistFilterActive($event->getPageId())) {
             return;
         }
@@ -39,6 +45,25 @@ final readonly class RecordlistFilterApplyGate
         $delegate = $this->container->get(self::DELEGATE_SERVICE);
         if (is_callable($delegate)) {
             $delegate($event);
+        }
+    }
+
+    /**
+     * Execute a query-building callback without applying recordlist_filter's
+     * saved conditions, while preserving every other list restriction.
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    public function withoutApplying(callable $callback): mixed
+    {
+        $previous = $this->bypassed;
+        $this->bypassed = true;
+        try {
+            return $callback();
+        } finally {
+            $this->bypassed = $previous;
         }
     }
 }
