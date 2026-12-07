@@ -149,3 +149,39 @@ their live rows. Category and other opposite-side MM relations are read
 directly from their MM table for the row shown in the workspace, so assignments
 added or removed in the workspace are reflected immediately while LIVE stays
 unchanged.
+
+.. _configuration-canvas-arrangements:
+
+Arrangements
+============
+
+Saved card positions are stored per backend user, per page, and per scope
+(``*`` for the all-tables canvas, or the table name for a single-table canvas).
+Each user has their own arrangement.
+
+Set :typoscript:`mod.web_list.canvasView.persistLayout = 0` to turn off
+arrangement persistence on a page. Arrange mode is then hidden, and the module
+runs no queries against the layout table.
+
+Arrangements live in the database table ``tx_recordslisttypes_canvas_layout``.
+Each row stores up to 2,000 card positions; when that limit is exceeded, the
+oldest untouched entries are dropped first.
+
+After installing or updating to this version, run the TYPO3 database schema
+update (for example through the Database Analyzer or
+``typo3 database:updateschema``) to create ``tx_recordslisttypes_canvas_layout``.
+Until the table exists, the canvas still renders, Arrange mode stays disabled,
+and administrators see a warning notice.
+
+Rows belonging to deleted backend users or deleted pages are not removed
+automatically. To clear saved arrangements, truncate the table or delete rows
+directly in the database:
+
+..  code-block:: sql
+    :caption: Clear saved canvas arrangements
+
+    -- Remove all saved arrangements
+    TRUNCATE TABLE tx_recordslisttypes_canvas_layout;
+
+    -- Remove arrangements of one backend user
+    DELETE FROM tx_recordslisttypes_canvas_layout WHERE be_user = 42;
