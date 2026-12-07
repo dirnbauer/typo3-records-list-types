@@ -1,0 +1,1502 @@
+/**
+ * Canvas view
+ *
+ * The markup is a card grid per table. That is what sections 2 to 6 style and
+ * what editors get below 768 px or when CanvasView.js does not run. The script
+ * adds `canvasview--interactive` to the root once it has measured the cards;
+ * sections 7 to 12 then turn the grid into the canvas: a native scroll
+ * container with a scaled world in which zones and cards are positioned.
+ *
+ * Colours come from TYPO3 backend custom properties only, so the view follows
+ * the backend in light and dark mode without a rule of its own.
+ *
+ * Contents:
+ *    1. Tokens
+ *    2. Notices
+ *    3. Toolbar, chips and selection bar
+ *    4. Zones (card grid)
+ *    5. Cards
+ *    6. Translation strip and record actions
+ *    7. Canvas: surface, world, zoom controls
+ *    8. Canvas: zones and their headers
+ *    9. Canvas: cards, selection, dimming
+ *   10. Canvas: levels of detail
+ *   11. Canvas: relations
+ *   12. Canvas: Arrange mode
+ *   13. Reduced motion
+ */
+
+/* =============================================================================
+   1. Tokens
+   ============================================================================= */
+
+.canvasview {
+    /* Geometry of the layout model (canvas/layout.js). */
+    --canvasview-card-width: 280px;
+    --canvasview-card-gap: 16px;
+    --canvasview-zone-padding: 24px;
+    /* Height of the band above the cards that holds the zone header. */
+    --canvasview-zone-header: 60px;
+
+    --canvasview-board: var(--typo3-surface-container-base);
+    --canvasview-zone-bg: var(--typo3-surface-container-low);
+    --canvasview-card-bg: var(--typo3-surface-bright);
+    --canvasview-text: var(--typo3-text-color-base);
+    --canvasview-border: color-mix(in srgb, var(--canvasview-card-bg), var(--canvasview-text) var(--typo3-border-mix));
+    --canvasview-muted: color-mix(in srgb, var(--canvasview-text), transparent 35%);
+    --canvasview-accent: var(--typo3-text-color-primary);
+    --canvasview-focus: var(--typo3-state-primary-focus-border-color);
+    --canvasview-radius: 0.625rem;
+
+    /* One colour pair per record state: a container tint and the text on it. */
+    --canvasview-hidden: var(--typo3-surface-warning);
+    --canvasview-hidden-bg: var(--typo3-surface-container-warning);
+    --canvasview-hidden-text: var(--typo3-surface-container-warning-text);
+    --canvasview-scheduled: var(--typo3-surface-info);
+    --canvasview-scheduled-bg: var(--typo3-surface-container-info);
+    --canvasview-scheduled-text: var(--typo3-surface-container-info-text);
+    --canvasview-expired: var(--typo3-surface-secondary);
+    --canvasview-expired-bg: var(--typo3-surface-container-secondary);
+    --canvasview-expired-text: var(--typo3-surface-container-secondary-text);
+    --canvasview-workspace: light-dark(var(--token-color-purple-60), var(--token-color-purple-50));
+    --canvasview-workspace-bg: light-dark(var(--token-color-purple-10), var(--token-color-purple-90));
+    --canvasview-workspace-text: light-dark(var(--token-color-purple-90), var(--token-color-purple-10));
+    --canvasview-visible: var(--typo3-surface-success);
+
+    /* Rings and relation lines keep roughly their thickness on screen: every level of
+       detail has a factor for them. A property that follows the zoom exactly would have
+       to be inherited by every card and restyle all of them after each zoom step. */
+    --canvasview-stroke: 1;
+
+    color: var(--canvasview-text);
+}
+
+.canvasview--detail-compact {
+    --canvasview-stroke: 1.7;
+}
+
+.canvasview--detail-overview {
+    --canvasview-stroke: 3;
+}
+
+/* Parts that need the canvas script stay away while the zones are a card grid. */
+.canvasview:not(.canvasview--interactive) .canvasview-enhanced {
+    display: none;
+}
+
+.canvasview [hidden] {
+    display: none !important;
+}
+
+/* =============================================================================
+   2. Notices
+   ============================================================================= */
+
+.canvasview-notice a {
+    margin-inline-start: 0.5em;
+    font-weight: 600;
+}
+
+.canvasview-notice--narrow {
+    display: none;
+}
+
+@media (max-width: 767.98px) {
+    .canvasview-notice--narrow {
+        display: flex;
+    }
+}
+
+/* =============================================================================
+   3. Toolbar, chips and selection bar
+   ============================================================================= */
+
+.canvasview-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.canvasview-toolbar__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    min-height: 2rem;
+}
+
+.canvasview-toolbar__group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.canvasview-toolbar__group--end {
+    margin-inline-start: auto;
+}
+
+.canvasview-toolbar__label {
+    color: var(--canvasview-muted);
+    font-size: var(--typo3-font-size-small);
+    font-weight: 600;
+}
+
+.canvasview-toolbar .recordlist-pagination {
+    padding: 0;
+}
+
+/* Quick filter */
+.canvasview-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.canvasview-filter__input {
+    width: 12rem;
+}
+
+/* The count has its place also while it is empty: typing must not move the toolbar. */
+.canvasview-filter__count {
+    min-width: 7.5rem;
+    color: var(--canvasview-muted);
+    font-size: var(--typo3-font-size-small);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Chips: state chips of the quick filter and one chip per table */
+.canvasview-states,
+.canvasview-tables {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.canvasview-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    padding: 0 0.625rem;
+    border: 1px solid var(--typo3-state-default-border-color);
+    border-radius: 999px;
+    background: var(--typo3-state-default-bg);
+    color: var(--typo3-state-default-color);
+    font: inherit;
+    font-size: var(--typo3-font-size-small);
+    line-height: 1.2;
+    cursor: pointer;
+    transition: var(--typo3-transition-color);
+}
+
+.canvasview-chip:hover {
+    background: var(--typo3-state-default-hover-bg);
+}
+
+.canvasview-chip:focus-visible,
+.canvasview-card__relations:focus-visible {
+    outline: var(--typo3-outline-width) var(--typo3-outline-style) color-mix(in srgb, var(--canvasview-focus), transparent 25%);
+    outline-offset: 1px;
+}
+
+.canvasview-chip[aria-pressed="true"] {
+    border-color: var(--typo3-state-primary-border-color);
+    background: var(--typo3-state-primary-bg);
+    color: var(--typo3-state-primary-color);
+}
+
+.canvasview-chip__dot,
+.canvasview-summary__dot {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--canvasview-state, var(--canvasview-muted));
+}
+
+.canvasview-chip[aria-pressed="true"] .canvasview-chip__dot {
+    box-shadow: 0 0 0 1.5px var(--typo3-state-primary-color);
+}
+
+.canvasview-chip--visible,
+.canvasview-summary__item--visible {
+    --canvasview-state: var(--canvasview-visible);
+}
+
+.canvasview-chip--hidden,
+.canvasview-summary__item--hidden {
+    --canvasview-state: var(--canvasview-hidden);
+}
+
+.canvasview-chip--scheduled,
+.canvasview-summary__item--scheduled {
+    --canvasview-state: var(--canvasview-scheduled);
+}
+
+.canvasview-chip--expired,
+.canvasview-summary__item--expired {
+    --canvasview-state: var(--canvasview-expired);
+}
+
+.canvasview-chip--workspace,
+.canvasview-summary__item--workspace {
+    --canvasview-state: var(--canvasview-workspace);
+}
+
+.canvasview-chip__count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+}
+
+.canvasview-chip__count:empty {
+    display: none;
+}
+
+.canvasview-chip__text {
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A collapsed table: the chip is hollow. */
+.canvasview-chip--table[aria-expanded="false"] {
+    border-style: dashed;
+    background: transparent;
+    color: var(--canvasview-muted);
+}
+
+/* Relations and Arrange */
+.canvasview-relations,
+.canvasview-arrange {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.canvasview-arrange .btn[aria-pressed="true"] {
+    --typo3-btn-color: var(--typo3-state-primary-color);
+    --typo3-btn-bg: var(--typo3-state-primary-bg);
+    --typo3-btn-border-color: var(--typo3-state-primary-border-color);
+    --typo3-btn-hover-color: var(--typo3-state-primary-color);
+    --typo3-btn-hover-bg: var(--typo3-state-primary-bg);
+    --typo3-btn-hover-border-color: var(--typo3-state-primary-border-color);
+}
+
+.canvasview-arrange .btn[aria-disabled="true"] {
+    opacity: var(--typo3-btn-disabled-opacity, 0.65);
+    cursor: default;
+}
+
+/* "Reset arrangement" keeps its place while it is not offered: switching Arrange on must not move the toolbar. */
+.canvasview .canvasview-arrange [data-canvas-action="reset"][hidden] {
+    display: inline-flex !important;
+    visibility: hidden;
+}
+
+/* Selection bar: always there, so selecting a card never moves the surface. */
+.canvasview-selection {
+    display: flex;
+    flex: 1 1 22rem;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+    min-height: 2rem;
+    margin-inline-start: auto;
+}
+
+.canvasview-selection__empty {
+    margin: 0;
+    color: var(--canvasview-muted);
+    font-size: var(--typo3-font-size-small);
+}
+
+.canvasview-selection__card {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.125rem 0.25rem 0.125rem 0.75rem;
+    border: 1px solid var(--canvasview-accent);
+    border-radius: var(--canvasview-radius);
+    background: var(--canvasview-card-bg);
+}
+
+.canvasview-selection__title {
+    min-width: 3rem;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvasview-selection__chips {
+    display: inline-flex;
+    flex: none;
+    gap: 0.25rem;
+}
+
+.canvasview-selection__actions {
+    display: flex;
+    flex: none;
+}
+
+/* =============================================================================
+   4. Zones (card grid)
+   ============================================================================= */
+
+.canvasview-world {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.canvasview-zone {
+    border: 1px solid var(--canvasview-border);
+    border-radius: calc(var(--canvasview-radius) * 1.5);
+    background: var(--canvasview-zone-bg);
+}
+
+.canvasview-zone__header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+    padding: 0.75rem var(--canvasview-zone-padding);
+}
+
+.canvasview-zone__title {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.canvasview-zone__title > a,
+.canvasview-zone__title:not(:has(> a)) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+.canvasview-zone__title > a:hover .canvasview-zone__name {
+    text-decoration: underline;
+}
+
+.canvasview-zone__title > a:focus-visible {
+    border-radius: 2px;
+    outline: var(--typo3-outline-width) var(--typo3-outline-style) color-mix(in srgb, var(--canvasview-focus), transparent 25%);
+    outline-offset: 2px;
+}
+
+.canvasview-zone__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvasview-zone__count,
+.canvasview-zone__match {
+    color: var(--canvasview-muted);
+    font-size: var(--typo3-font-size-small);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.canvasview-zone__match {
+    padding: 0.0625rem 0.5rem;
+    border-radius: 999px;
+    background: var(--typo3-component-match-highlight-bg);
+    color: var(--canvasview-text);
+    font-weight: 600;
+}
+
+.canvasview-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--typo3-font-size-small);
+}
+
+.canvasview-summary__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.canvasview-summary__label {
+    color: var(--canvasview-muted);
+}
+
+.canvasview-zone__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    margin-inline-start: auto;
+}
+
+.canvasview-zone__actions .badge {
+    font-size: 0.6875rem;
+}
+
+.canvasview-zone__filter .badge {
+    margin-inline-start: 0.125rem;
+}
+
+.canvasview-zone__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--canvasview-card-width), 1fr));
+    gap: var(--canvasview-card-gap);
+    padding: 0 var(--canvasview-zone-padding) var(--canvasview-zone-padding);
+}
+
+@media (max-width: 400px) {
+    .canvasview-zone__header-inner {
+        padding-inline: 0.75rem;
+    }
+
+    .canvasview-zone__cards {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 0 0.75rem 0.75rem;
+    }
+}
+
+/* =============================================================================
+   5. Cards
+   ============================================================================= */
+
+.canvasview-card {
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--canvasview-border);
+    border-radius: var(--canvasview-radius);
+    background: var(--canvasview-card-bg);
+    box-shadow: var(--typo3-shadow-2);
+    color: var(--canvasview-text);
+    font-size: var(--typo3-font-size);
+    line-height: 1.4;
+}
+
+.canvasview-card__box {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    border-radius: inherit;
+}
+
+/* State: a bar on the leading edge; the badge names it. */
+.canvasview-card[data-state="hidden"] {
+    --canvasview-state: var(--canvasview-hidden);
+    --canvasview-state-bg: var(--canvasview-hidden-bg);
+    --canvasview-state-text: var(--canvasview-hidden-text);
+}
+
+.canvasview-card[data-state="scheduled"] {
+    --canvasview-state: var(--canvasview-scheduled);
+    --canvasview-state-bg: var(--canvasview-scheduled-bg);
+    --canvasview-state-text: var(--canvasview-scheduled-text);
+}
+
+.canvasview-card[data-state="expired"] {
+    --canvasview-state: var(--canvasview-expired);
+    --canvasview-state-bg: var(--canvasview-expired-bg);
+    --canvasview-state-text: var(--canvasview-expired-text);
+}
+
+.canvasview-card[data-state="hidden"] .canvasview-card__box,
+.canvasview-card[data-state="scheduled"] .canvasview-card__box,
+.canvasview-card[data-state="expired"] .canvasview-card__box {
+    box-shadow: inset 3px 0 0 var(--canvasview-state);
+}
+
+.canvasview-card--free {
+    border-style: dashed;
+}
+
+.canvasview-card__header {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem 0;
+}
+
+.canvasview-card__icon {
+    display: inline-flex;
+    flex: none;
+    /* Centred on the first line of the title. */
+    height: calc(0.8125rem * 1.3);
+    align-items: center;
+    color: var(--canvasview-muted);
+}
+
+.canvasview-card__title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.canvasview-card__title typo3-backend-contextual-record-edit-trigger {
+    display: -webkit-box;
+    overflow: hidden;
+    border-radius: 2px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.canvasview-card__title typo3-backend-contextual-record-edit-trigger:hover {
+    background: transparent;
+    color: var(--canvasview-accent);
+}
+
+.canvasview-card[data-state="hidden"] .canvasview-card__title,
+.canvasview-card[data-state="expired"] .canvasview-card__title {
+    color: var(--canvasview-muted);
+}
+
+.canvasview-card[data-workspace="deleted"] .canvasview-card__title {
+    text-decoration: line-through;
+}
+
+/* Id, language and badges. The line always exists and never wraps, so a badge
+   that appears after "hide" cannot change the height of the card. */
+.canvasview-card__subline {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 1.75rem;
+    padding: 0 0.75rem;
+    overflow: hidden;
+    color: var(--canvasview-muted);
+    font-size: var(--typo3-font-size-small);
+    white-space: nowrap;
+}
+
+.canvasview-card__uid {
+    flex: none;
+    font-family: var(--typo3-font-family-monospace);
+    font-variant-numeric: tabular-nums;
+}
+
+.canvasview-card__uid-label {
+    font-family: var(--typo3-font-family);
+    font-weight: 600;
+}
+
+.canvasview-card__pid {
+    flex: none;
+}
+
+.canvasview-card__language {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+}
+
+.canvasview-card__language--orphaned {
+    color: var(--typo3-text-color-warning);
+}
+
+.canvasview-card__badges {
+    display: flex;
+    flex: 1;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.canvasview-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 1.125rem;
+    padding: 0 0.4375rem;
+    border-radius: 999px;
+    background: var(--typo3-surface-container-default);
+    color: var(--typo3-surface-container-default-text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.canvasview-badge--hidden {
+    background: var(--canvasview-hidden-bg);
+    color: var(--canvasview-hidden-text);
+}
+
+.canvasview-badge--scheduled {
+    background: var(--canvasview-scheduled-bg);
+    color: var(--canvasview-scheduled-text);
+}
+
+.canvasview-badge--expired {
+    background: var(--canvasview-expired-bg);
+    color: var(--canvasview-expired-text);
+}
+
+.canvasview-badge--workspace {
+    background: var(--canvasview-workspace-bg);
+    color: var(--canvasview-workspace-text);
+}
+
+.canvasview-badge--free {
+    background: var(--typo3-surface-container-primary);
+    color: var(--typo3-surface-container-primary-text);
+}
+
+/* Thumbnail and fields */
+.canvasview-card__body {
+    display: flex;
+    gap: 0.625rem;
+    padding: 0 0.75rem 0.625rem;
+}
+
+.canvasview-card__body:not(:has(.canvasview-card__thumbnail, .canvasview-card__field)) {
+    display: none;
+}
+
+.canvasview-card__thumbnail {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border: 1px solid var(--canvasview-border);
+    border-radius: 0.375rem;
+    background: var(--typo3-surface-container-base);
+    object-fit: cover;
+}
+
+.canvasview-card__fields {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.canvasview-card__field {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.canvasview-card__field-label {
+    color: var(--canvasview-muted);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.3;
+}
+
+.canvasview-card__field-value {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.canvasview-card__field[data-type="datetime"] .canvasview-card__field-value,
+.canvasview-card__field[data-type="number"] .canvasview-card__field-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.canvasview-card__field-count {
+    display: inline-block;
+    min-width: 1.25em;
+    margin-inline-end: 0.25em;
+    padding: 0 0.3em;
+    border-radius: 999px;
+    background: var(--typo3-surface-container-default);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+/* Relations on this canvas */
+.canvasview-card__meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.75rem 0.625rem;
+    font-size: var(--typo3-font-size-small);
+}
+
+.canvasview-card__relations {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    min-height: 1.5rem;
+    padding: 0 0.5rem;
+    border-radius: 999px;
+    background: var(--typo3-surface-container-primary);
+    color: var(--typo3-surface-container-primary-text);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.canvasview-card__relations[role="button"] {
+    cursor: pointer;
+}
+
+.canvasview-card__relations[role="button"]:hover {
+    background: color-mix(in srgb, var(--typo3-surface-container-primary), var(--canvasview-accent) 18%);
+}
+
+/* The "+N more" and the empty-state placeholders */
+.canvasview-card--more,
+.canvasview-card--empty {
+    border-style: dashed;
+    background: transparent;
+    box-shadow: none;
+}
+
+.canvasview-card--more .canvasview-card__box {
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.75rem;
+    text-align: center;
+}
+
+.canvasview-card__more {
+    font-weight: 600;
+}
+
+.canvasview-card__more-hint {
+    display: none;
+    color: var(--canvasview-muted);
+    font-size: var(--typo3-font-size-small);
+}
+
+/* Shown while the quick filter is in use: these records are not searched. */
+.canvasview--filtering .canvasview-card__more-hint {
+    display: block;
+}
+
+.canvasview-card--empty .recordlist-empty {
+    gap: 0.5rem;
+    padding: 1rem 0.75rem;
+}
+
+/* =============================================================================
+   6. Translation strip and record actions
+   ============================================================================= */
+
+.canvasview .gridview-card__translations {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.5rem 0.75rem 0.625rem;
+    border-top: 1px solid var(--canvasview-border);
+}
+
+.canvasview .gridview-card__translations-head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--canvasview-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+}
+
+.canvasview .gridview-card__translations-summary {
+    display: inline-flex;
+    margin-inline-start: auto;
+}
+
+.canvasview .gridview-card__translations-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.0625rem 0.375rem;
+    border-radius: 999px;
+    background: var(--typo3-surface-container-default);
+    color: var(--typo3-surface-container-default-text);
+    font-weight: 600;
+}
+
+.canvasview .gridview-card__translations-badge--complete {
+    background: var(--typo3-surface-container-success);
+    color: var(--typo3-surface-container-success-text);
+}
+
+.canvasview .gridview-card__translations-badge .icon {
+    --icon-size: 12px;
+}
+
+.canvasview .gridview-card__translations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.canvasview .gridview-card__translation {
+    border-radius: 0.375rem;
+}
+
+.canvasview .gridview-card__translation:hover {
+    background: var(--typo3-component-hover-bg);
+}
+
+.canvasview .gridview-card__translation--hidden {
+    box-shadow: inset 2px 0 0 var(--canvasview-hidden);
+}
+
+.canvasview .gridview-card__translation--ws-new,
+.canvasview .gridview-card__translation--ws-changed,
+.canvasview .gridview-card__translation--ws-move,
+.canvasview .gridview-card__translation--ws-deleted {
+    box-shadow: inset 2px 0 0 var(--canvasview-workspace);
+}
+
+.canvasview .gridview-card__translation--ws-deleted .gridview-card__translation-title {
+    text-decoration: line-through;
+}
+
+.canvasview .gridview-card__translation-link {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 1.5rem;
+    padding: 0.125rem 0.375rem;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font-size: var(--typo3-font-size);
+    line-height: 1.2;
+    text-align: start;
+    text-decoration: none;
+}
+
+.canvasview typo3-backend-contextual-record-edit-trigger.gridview-card__translation-link,
+.canvasview typo3-backend-localization-button.gridview-card__translation-link {
+    cursor: pointer;
+}
+
+.canvasview .gridview-card__translation-link:focus-visible {
+    outline: var(--typo3-outline-width) var(--typo3-outline-style) color-mix(in srgb, var(--canvasview-focus), transparent 25%);
+    outline-offset: 0;
+}
+
+.canvasview .gridview-card__translation-flag,
+.canvasview .gridview-card__translation-state {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+}
+
+.canvasview .gridview-card__translation-flag--muted {
+    opacity: 0.55;
+}
+
+.canvasview .gridview-card__translation-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvasview .gridview-card__translation-title--muted {
+    color: var(--canvasview-muted);
+    font-style: italic;
+}
+
+.canvasview .gridview-card__translation-state {
+    color: var(--canvasview-muted);
+}
+
+.canvasview .gridview-card__translation-state--add {
+    color: var(--canvasview-accent);
+}
+
+/* Record actions: a row of the card in the grid, the selection bar on the canvas. */
+.canvasview-card__actions {
+    margin-top: auto;
+    padding: 0.375rem 0.75rem;
+    border-top: 1px solid var(--canvasview-border);
+}
+
+.canvasview-card__actions:empty {
+    display: none;
+}
+
+.canvasview-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.canvasview-actions .dropdown {
+    position: relative;
+    display: inline-flex;
+}
+
+.canvasview-action {
+    --typo3-btn-padding-x: var(--typo3-input-sm-padding-y);
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    justify-content: center;
+}
+
+/* The toggle shows what the record is now: on, or off. */
+.canvasview-action[data-gridview-action="hide"] {
+    color: var(--typo3-text-color-success);
+}
+
+.canvasview-action[data-gridview-action="show"] {
+    color: var(--typo3-text-color-warning);
+}
+
+.canvasview-action--delete:hover {
+    color: var(--typo3-text-color-danger);
+}
+
+.canvasview-actions .dropdown-menu[popover] {
+    position-anchor: auto;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline;
+    inset: auto;
+    margin: 2px 0;
+    min-inline-size: 10rem;
+}
+
+.canvasview-actions .dropdown-menu:popover-open {
+    display: block;
+}
+
+.canvasview-actions .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* =============================================================================
+   7. Canvas: surface, world, zoom controls
+   ============================================================================= */
+
+.canvasview--interactive .canvasview-stage {
+    position: relative;
+}
+
+.canvasview--interactive .canvasview-surface {
+    position: relative;
+    overflow: auto;
+    /* The script sets the height left in the module body. */
+    height: max(420px, var(--canvasview-surface-height, 60vh));
+    border: 1px solid var(--canvasview-border);
+    border-radius: calc(var(--canvasview-radius) * 1.5);
+    background: var(--canvasview-board);
+    cursor: grab;
+    scrollbar-gutter: stable;
+    /* A focused card scrolled into view stays clear of the edges and the zoom controls. */
+    scroll-padding: 24px 24px 72px;
+}
+
+.canvasview--interactive .canvasview-surface:focus-visible {
+    outline: var(--typo3-outline-width) var(--typo3-outline-style) color-mix(in srgb, var(--canvasview-focus), transparent 25%);
+    outline-offset: 1px;
+}
+
+.canvasview--panning .canvasview-surface {
+    cursor: grabbing;
+    user-select: none;
+}
+
+/* The sizer carries the scaled size of the world: it is what the surface scrolls. */
+.canvasview--interactive .canvasview-sizer {
+    position: relative;
+    min-width: 100%;
+    min-height: 100%;
+    overflow: clip;
+}
+
+.canvasview--interactive .canvasview-world {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+}
+
+/* A gesture promotes the world to a layer of its own, but only a small one (see CanvasView.js). */
+.canvasview--zooming-layer .canvasview-world {
+    will-change: transform;
+}
+
+/* The paper under the zones: a dot grid that scales with the world. */
+.canvasview-paper {
+    position: absolute;
+    background-image: radial-gradient(circle, color-mix(in srgb, var(--canvasview-text), transparent 82%) 1px, transparent 1.5px);
+    background-size: 24px 24px;
+    pointer-events: none;
+}
+
+.canvasview-controls {
+    position: absolute;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    z-index: 2;
+    display: flex;
+    gap: 1px;
+    padding: 0.1875rem;
+    border: 1px solid var(--canvasview-border);
+    border-radius: calc(var(--typo3-input-border-radius) + 0.1875rem);
+    background: var(--canvasview-card-bg);
+    box-shadow: var(--typo3-shadow-8);
+}
+
+.canvasview-controls .btn {
+    --typo3-btn-border-color: transparent;
+    --typo3-btn-bg: transparent;
+}
+
+.canvasview-controls__level {
+    min-width: 3.5rem;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* =============================================================================
+   8. Canvas: zones and their headers
+   ============================================================================= */
+
+/* A zone is the bounding box of its cards. The section itself takes no space:
+   frame, header and cards are positioned in the world. */
+.canvasview--interactive .canvasview-zone {
+    height: 0;
+    border: 0;
+    background: none;
+}
+
+.canvasview-zone__frame {
+    position: absolute;
+    z-index: 0;
+    border: 1px solid var(--canvasview-border);
+    border-radius: 16px;
+    background: var(--canvasview-zone-bg);
+    pointer-events: none;
+}
+
+.canvasview--interactive .canvasview-zone__header {
+    position: absolute;
+    z-index: 3;
+    height: var(--canvasview-zone-header);
+    /* Only the header itself takes the pointer; the band around it belongs to the surface. */
+    pointer-events: none;
+}
+
+/* The header keeps its reading size below 100 %: the script sets the scale to
+   1 / zoom there. It is anchored at its bottom edge and grows upwards, away
+   from the cards. */
+.canvasview--interactive .canvasview-zone__header-inner {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    flex-wrap: nowrap;
+    width: calc(100% / var(--canvasview-header-scale, 1));
+    height: 2.25rem;
+    /* In line with the cards below at every zoom. */
+    padding: 0 calc(var(--canvasview-zone-padding) / var(--canvasview-header-scale, 1));
+    transform: scale(var(--canvasview-header-scale, 1));
+    transform-origin: 0 100%;
+    container-type: inline-size;
+    pointer-events: auto;
+}
+
+/* The title comes first: the summary gives way before the title is cut. */
+.canvasview--interactive .canvasview-zone__title {
+    flex: 0 1 auto;
+}
+
+.canvasview--interactive .canvasview-zone__count {
+    flex: none;
+}
+
+.canvasview--interactive .canvasview-summary {
+    flex: 0 1000 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.canvasview--interactive .canvasview-zone__actions {
+    flex: none;
+    flex-wrap: nowrap;
+}
+
+/* The header is short of room: icons instead of button labels. */
+.canvasview--interactive .canvasview-zone__actions .btn {
+    --typo3-btn-padding-x: var(--typo3-input-sm-padding-y);
+    min-width: 1.75rem;
+    justify-content: center;
+    gap: 0;
+    font-size: 0;
+}
+
+.canvasview--interactive .canvasview-zone__actions .btn .badge {
+    margin-inline-start: 0.25rem;
+}
+
+.canvasview-zone__toggle[aria-expanded="false"] .icon {
+    transform: rotate(180deg);
+}
+
+/* Narrow zones, or far zoomed out: first the state labels go, then the summary, then the actions. */
+@container (max-width: 780px) {
+    .canvasview--interactive .canvasview-summary__label {
+        display: none;
+    }
+}
+
+@container (max-width: 420px) {
+    .canvasview--interactive .canvasview-summary,
+    .canvasview--interactive .canvasview-zone__match {
+        display: none;
+    }
+}
+
+@container (max-width: 280px) {
+    .canvasview--interactive .canvasview-zone__actions > :not(.canvasview-zone__toggle) {
+        display: none;
+    }
+}
+
+@container (max-width: 150px) {
+    .canvasview--interactive .canvasview-zone__count,
+    .canvasview--interactive .canvasview-zone__actions {
+        display: none;
+    }
+}
+
+/* A collapsed zone is its header: the cards are gone, the frame is as high as the header band. */
+.canvasview-zone--collapsed .canvasview-zone__frame {
+    border-style: dashed;
+}
+
+/* =============================================================================
+   9. Canvas: cards, selection, dimming
+   ============================================================================= */
+
+.canvasview--interactive .canvasview-zone__cards {
+    display: block;
+    padding: 0;
+}
+
+/* Cards are measured at their canvas width with every detail, but without the
+   action row: on the canvas the actions live in the selection bar. */
+.canvasview--measuring .canvasview-zone__cards {
+    grid-template-columns: repeat(auto-fill, var(--canvasview-card-width));
+    align-items: start;
+}
+
+.canvasview--measuring .canvasview-card {
+    width: var(--canvasview-card-width);
+}
+
+.canvasview--measuring .canvasview-card__actions,
+.canvasview--interactive .canvasview-card__actions {
+    display: none;
+}
+
+.canvasview--interactive .canvasview-card {
+    position: absolute;
+    z-index: 2;
+    width: var(--canvasview-card-width);
+    cursor: pointer;
+    transition: background-color 0.12s ease-out, box-shadow 0.12s ease-out;
+}
+
+/* The script locks the height of every card; whatever a level of detail hides is cut off inside. */
+.canvasview--interactive .canvasview-card__box {
+    overflow: hidden;
+}
+
+.canvasview--interactive .canvasview-card:hover {
+    box-shadow: var(--typo3-shadow-8);
+}
+
+/* Focus and selection rings: thicker in the levels of detail that are drawn smaller. */
+.canvasview--interactive .canvasview-card:focus-visible {
+    outline: calc(3px * var(--canvasview-stroke)) solid var(--canvasview-focus);
+    outline-offset: calc(2px * var(--canvasview-stroke));
+}
+
+.canvasview--interactive .canvasview-card[aria-current="true"] {
+    border-color: var(--canvasview-accent);
+    box-shadow: 0 0 0 calc(2px * var(--canvasview-stroke)) var(--canvasview-accent), var(--typo3-shadow-16);
+}
+
+/* Unrelated to the selection, or not matching the quick filter: the card steps back.
+   It loses its surface and its colours, not its legibility: an opacity would push the
+   text below the contrast it needs. The selected card is always shown in full. */
+.canvasview--interactive .canvasview-card--dimmed:not(:hover, :focus-visible, [aria-current="true"]) {
+    border-color: color-mix(in srgb, var(--canvasview-border), transparent 55%);
+    background: transparent;
+    box-shadow: none;
+    color: var(--canvasview-muted);
+}
+
+.canvasview--interactive .canvasview-card--dimmed:not(:hover, :focus-visible, [aria-current="true"]) .canvasview-card__box {
+    box-shadow: none;
+}
+
+.canvasview--interactive .canvasview-card--dimmed:not(:hover, :focus-visible, [aria-current="true"]) :is(.canvasview-card__title, .canvasview-card__language--orphaned) {
+    color: inherit;
+    font-weight: 400;
+}
+
+.canvasview--interactive .canvasview-card--dimmed:not(:hover, :focus-visible, [aria-current="true"]) :is(.canvasview-badge, .canvasview-card__relations, .canvasview-card__field-count, .gridview-card__translations-badge) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--canvasview-border), transparent 30%);
+    color: inherit;
+    font-weight: 400;
+}
+
+.canvasview--interactive .canvasview-card--dimmed:not(:hover, :focus-visible, [aria-current="true"]) :is(.icon, .canvasview-card__thumbnail) {
+    filter: grayscale(1);
+    opacity: 0.45;
+}
+
+.canvasview--interactive .canvasview-card--dimmed:not(:hover, :focus-visible, [aria-current="true"]) .gridview-card__translation-state--add {
+    color: inherit;
+}
+
+/* Inner controls are reachable for the selected card only. */
+.canvasview--interactive .canvasview-card:not([aria-current="true"]) .gridview-card__translations {
+    pointer-events: none;
+}
+
+/* =============================================================================
+   10. Canvas: levels of detail
+   =============================================================================
+   The box of a card never changes with the zoom. The levels only decide what
+   is drawn inside it, in steps, so zooming restyles the cards twice at most. */
+
+/* 45 % to 75 %: icon, title, id and badges. */
+.canvasview--detail-compact .canvasview-world .canvasview-card__body,
+.canvasview--detail-compact .canvasview-world .canvasview-card__meta,
+.canvasview--detail-compact .canvasview-world .gridview-card__translations,
+.canvasview--detail-overview .canvasview-world .canvasview-card__body,
+.canvasview--detail-overview .canvasview-world .canvasview-card__meta,
+.canvasview--detail-overview .canvasview-world .gridview-card__translations {
+    display: none;
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-card__header {
+    padding: 0.75rem 0.875rem 0;
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-card__icon {
+    height: calc(1.25rem * 1.2);
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-card__icon .icon {
+    --icon-size: 20px;
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-card__title {
+    font-size: 1.25rem;
+    line-height: 1.2;
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-card__title typo3-backend-contextual-record-edit-trigger {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-card__subline {
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    font-size: 1rem;
+}
+
+.canvasview--detail-compact .canvasview-world .canvasview-badge {
+    height: 1.5rem;
+    padding: 0 0.5rem;
+    font-size: 0.9375rem;
+}
+
+/* Below 45 %: a block in the colour of its state with the title. The zone header is lower,
+   so that it does not reach into the zone above it when the gaps become small. */
+.canvasview--detail-overview .canvasview-zone__header-inner {
+    height: 1.75rem;
+}
+
+/* The cards: a block in the colour of its state with the title. */
+.canvasview--detail-overview .canvasview-world .canvasview-card__icon,
+.canvasview--detail-overview .canvasview-world .canvasview-card__subline {
+    display: none;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card:not(.canvasview-card--more, .canvasview-card--empty, .canvasview-card--dimmed) {
+    border-color: color-mix(in srgb, var(--canvasview-state, var(--canvasview-border)), var(--canvasview-border) 40%);
+    background: var(--canvasview-state-bg, var(--canvasview-card-bg));
+    color: var(--canvasview-state-text, var(--canvasview-text));
+    box-shadow: none;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card[data-workspace]:not([data-workspace=""], [data-state="hidden"], [data-state="scheduled"], [data-state="expired"]) {
+    --canvasview-state: var(--canvasview-workspace);
+    --canvasview-state-bg: var(--canvasview-workspace-bg);
+    --canvasview-state-text: var(--canvasview-workspace-text);
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card__header {
+    padding: 0.875rem 1rem;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card__title {
+    color: inherit;
+    font-size: 2.5rem;
+    line-height: 1.1;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card__title typo3-backend-contextual-record-edit-trigger {
+    display: block;
+    /* Too small to hit on purpose: a click selects the card instead. */
+    pointer-events: none;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card--more,
+.canvasview--detail-compact .canvasview-world .canvasview-card--more {
+    font-size: 1.25rem;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card--more {
+    font-size: 2.25rem;
+}
+
+.canvasview--detail-overview .canvasview-world .canvasview-card__more-hint,
+.canvasview--detail-overview .canvasview-world .canvasview-card--empty .recordlist-empty > :not(.recordlist-empty__message) {
+    display: none;
+}
+
+.canvasview--detail-overview .canvasview-world .recordlist-empty__message {
+    font-size: 1.75rem;
+    line-height: 1.15;
+}
+
+/* =============================================================================
+   11. Canvas: relations
+   ============================================================================= */
+
+/* Decoration: every card lists its related records as text. */
+.canvasview-links {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.canvasview-link {
+    fill: none;
+    stroke: color-mix(in srgb, var(--canvasview-text), transparent 45%);
+    stroke-linecap: round;
+    stroke-width: calc(1.5px * var(--canvasview-stroke));
+}
+
+.canvasview-links--all .canvasview-link {
+    stroke: color-mix(in srgb, var(--canvasview-text), transparent 80%);
+}
+
+.canvasview-links .canvasview-link--active {
+    stroke: var(--canvasview-accent);
+    stroke-width: calc(2px * var(--canvasview-stroke));
+}
+
+.canvasview-link-end {
+    fill: context-stroke;
+}
+
+/* =============================================================================
+   12. Canvas: Arrange mode
+   ============================================================================= */
+
+.canvasview--arranging .canvasview-zone__frame {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--canvasview-accent), transparent 40%);
+}
+
+.canvasview--arranging:not(.canvasview--arrange-paused) .canvasview-card:not([data-card-floating]),
+.canvasview--arranging:not(.canvasview--arrange-paused) .canvasview-zone__header-inner {
+    cursor: grab;
+    /* Dragging with a finger moves the card, not the surface, and selects no text. */
+    touch-action: none;
+    user-select: none;
+}
+
+.canvasview--arranging:not(.canvasview--arrange-paused) .canvasview-zone__header-inner {
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--canvasview-accent), transparent 90%);
+}
+
+.canvasview--interactive .canvasview-card--dragging,
+.canvasview--interactive .canvasview-card--moving {
+    z-index: 5;
+    box-shadow: var(--typo3-shadow-28);
+    cursor: grabbing;
+    transition: none;
+}
+
+/* Picked up with the Move button: the arrow keys move it. */
+.canvasview--interactive .canvasview-card--moving,
+.canvasview-zone--moving .canvasview-zone__frame {
+    outline: calc(2px * var(--canvasview-stroke)) dashed var(--canvasview-accent);
+    outline-offset: calc(3px * var(--canvasview-stroke));
+}
+
+.canvasview--dragging,
+.canvasview--dragging .canvasview-surface,
+.canvasview--dragging .canvasview-card {
+    cursor: grabbing;
+    user-select: none;
+}
+
+/* A click on the surface places what was picked up. */
+.canvasview--placing .canvasview-surface {
+    cursor: crosshair;
+}
+
+/* =============================================================================
+   13. Reduced motion
+   ============================================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+    .canvasview-chip,
+    .canvasview--interactive .canvasview-card {
+        transition: none;
+    }
+}
