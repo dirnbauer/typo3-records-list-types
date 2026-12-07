@@ -147,24 +147,56 @@
     padding: 0;
 }
 
-/* Quick filter */
+/* Quick filter. It takes the room the row has left, so the field is wide enough for a
+   term and the match count, which is shown inside the field: typing moves nothing. */
 .canvasview-filter {
     display: flex;
+    flex: 1 1 15rem;
     align-items: center;
     gap: 0.375rem;
+    min-width: 13rem;
+    max-width: 24rem;
+}
+
+.canvasview-filter__field {
+    position: relative;
+    display: block;
+    flex: 1;
+    min-width: 0;
 }
 
 .canvasview-filter__input {
-    width: 12rem;
+    width: 100%;
 }
 
-/* The count has its place also while it is empty: typing must not move the toolbar. */
 .canvasview-filter__count {
-    min-width: 7.5rem;
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-end: 1px;
+    display: flex;
+    align-items: center;
+    padding-inline: 0.5rem;
+    border-radius: 0 var(--typo3-input-border-radius) var(--typo3-input-border-radius) 0;
+    background: var(--typo3-input-bg, var(--canvasview-card-bg));
     color: var(--canvasview-muted);
     font-size: var(--typo3-font-size-small);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    pointer-events: none;
+}
+
+.canvasview-filter__count:empty {
+    display: none;
+}
+
+/* While it filters, the field keeps its text clear of the count and shows no clear button of its own:
+   Escape clears. */
+.canvasview--filtering .canvasview-filter__input {
+    padding-inline-end: 7.5rem;
+}
+
+.canvasview--filtering .canvasview-filter__input::-webkit-search-cancel-button {
+    display: none;
 }
 
 /* Chips: state chips of the quick filter and one chip per table */
@@ -298,18 +330,36 @@
     visibility: hidden;
 }
 
-/* Selection bar: always there, so selecting a card never moves the surface. */
-.canvasview-selection {
-    display: flex;
-    flex: 1 1 22rem;
-    align-items: center;
-    justify-content: flex-end;
-    min-width: 0;
-    min-height: 2rem;
-    margin-inline-start: auto;
+/* The row under the settings: table chips and, in the single-table canvas, the pagination. */
+.canvasview-toolbar__row--context {
+    position: relative;
+    min-height: 0;
 }
 
-.canvasview-selection__empty {
+.canvasview--interactive .canvasview-toolbar__row--context {
+    min-height: 2.25rem;
+}
+
+/* The filter editor of EXT:recordlist_filter. Its own listener renders it above the view; on
+   the canvas the script takes it into this row, where the pagination is. */
+.canvasview-toolbar__row--context > recordlist-filter-editor {
+    display: inline-flex;
+}
+
+/* Selection bar. It lies over the end of the row, so selecting a card never moves the
+   surface; the script hides what it would cover (see updateContextRow() in CanvasView.js). */
+.canvasview-selection {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    max-width: 100%;
+    min-height: 2.25rem;
+}
+
+.canvasview-selection__hint {
     margin: 0;
     color: var(--canvasview-muted);
     font-size: var(--typo3-font-size-small);
@@ -320,6 +370,7 @@
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
+    max-width: 44rem;
     padding: 0.125rem 0.25rem 0.125rem 0.75rem;
     border: 1px solid var(--canvasview-accent);
     border-radius: var(--canvasview-radius);

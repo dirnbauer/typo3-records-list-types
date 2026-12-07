@@ -1414,15 +1414,6 @@
         <target>Verknüpfte Datensätze auf diesem Canvas:</target>
       </segment>
     </unit>
-    <unit id="canvas.selection.empty">
-      <notes>
-        <note>Text in the selection bar of the canvas toolbar while no card is selected.</note>
-      </notes>
-      <segment state="final">
-        <source>Select a card to see its actions here.</source>
-        <target>Eine Karte auswählen, um ihre Aktionen hier zu sehen.</target>
-      </segment>
-    </unit>
     <unit id="canvas.selection.actions">
       <notes>
         <note>Accessible name of the group of record actions in the selection bar.</note>

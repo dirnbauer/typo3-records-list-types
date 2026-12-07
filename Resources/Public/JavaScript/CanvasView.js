@@ -118,7 +118,8 @@ class CanvasView {
             arrange: root.querySelector('[data-canvas-action="arrange"]'),
             arrangeHint: root.querySelector('[data-canvas-arrange-hint]'),
             reset: root.querySelector('[data-canvas-action="reset"]'),
-            selectionEmpty: root.querySelector('[data-canvas-selection-empty]'),
+            context: root.querySelector('[data-canvas-context]'),
+            selection: root.querySelector('[data-canvas-selection]'),
             selectionCard: root.querySelector('[data-canvas-selection-card]'),
             selectionTitle: root.querySelector('[data-canvas-selection-title]'),
             selectionBadges: root.querySelector('[data-canvas-selection-chips]'),
@@ -326,6 +327,7 @@ class CanvasView {
         this.root.classList.add('canvasview--interactive');
         this.interactive = true;
         this.createLayers();
+        this.adoptFilterEditor();
         // The toolbar first, in its final form: its height decides how much is left for the surface.
         this.root.querySelectorAll('input[name="canvasview-relations"]').forEach((input) => {
             input.checked = input.value === this.relationsMode;
@@ -422,6 +424,7 @@ class CanvasView {
             }
         }
         this.syncTabStops();
+        this.updateContextRow();
         this.el.links?.remove();
         this.el.paper?.remove();
         this.el.links = this.el.linkLayer = this.el.paper = null;
@@ -1035,6 +1038,7 @@ class CanvasView {
                     }
                     return;
                 }
+                this.updateContextRow();
                 this.updateSurfaceHeight();
                 this.measureViewport();
                 this.setView(this.zoom, this.el.surface.scrollLeft, this.el.surface.scrollTop);
@@ -1953,13 +1957,10 @@ class CanvasView {
                 this.el.arrange.removeAttribute('title');
             }
         }
-        // While paused, or asked for in vain, the hint takes the place of the "select a card" text in the selection bar.
+        // While paused, or asked for in vain, the hint is shown where the selection bar would be.
         const hinting = (paused || this.arrangeWanted) && this.selectedId === null;
         if (this.el.arrangeHint) {
             this.el.arrangeHint.hidden = !hinting;
-        }
-        if (this.el.selectionEmpty) {
-            this.el.selectionEmpty.hidden = hinting || this.selectedId !== null;
         }
         if (this.el.reset) {
             this.el.reset.hidden = !this.arranging || !this.hasSavedLayout;
@@ -1972,6 +1973,48 @@ class CanvasView {
             if (zone.moveButton) {
                 zone.moveButton.hidden = !usable;
             }
+        }
+        this.updateContextRow();
+    }
+
+    /**
+     * The selection bar (and the hint of Arrange mode) lies over the end of
+     * the row with the table chips and the pagination. Whatever it would
+     * cover steps aside while it is shown; what has room beside it stays.
+     */
+    updateContextRow() {
+        const { context, selection } = this.el;
+        if (!context || !selection) {
+            return;
+        }
+        const items = Array.from(context.querySelectorAll('[data-canvas-context-item], .recordlist-pagination, recordlist-filter-editor'));
+        for (const item of items) {
+            item.style.visibility = '';
+        }
+        const bar = Array.from(selection.children).find(child => !child.hidden);
+        if (!this.interactive || !bar) {
+            return;
+        }
+        const box = bar.getBoundingClientRect();
+        const covered = items.filter((item) => {
+            const rect = item.getBoundingClientRect();
+            return rect.width > 0 && rect.right > box.left - 12 && rect.left < box.right && rect.bottom > box.top && rect.top < box.bottom;
+        });
+        for (const item of covered) {
+            item.style.visibility = 'hidden';
+        }
+    }
+
+    /**
+     * EXT:recordlist_filter renders its filter editor (a button that opens
+     * its sheet) above the view. In the single-table canvas it joins the row
+     * of the pagination, so there is one toolbar instead of a stray button
+     * above it. Without the canvas script it stays where its extension put it.
+     */
+    adoptFilterEditor() {
+        const editor = this.root.closest('records-list-types-actions')?.previousElementSibling;
+        if (this.el.context && this.config.isSingleTable && editor?.localName === 'recordlist-filter-editor') {
+            this.el.context.prepend(editor);
         }
     }
 

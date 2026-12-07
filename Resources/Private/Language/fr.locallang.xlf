@@ -1417,15 +1417,6 @@
         <target>Enregistrements liés sur ce canevas :</target>
       </segment>
     </unit>
-    <unit id="canvas.selection.empty">
-      <notes>
-        <note>Text in the selection bar of the canvas toolbar while no card is selected.</note>
-      </notes>
-      <segment state="translated">
-        <source>Select a card to see its actions here.</source>
-        <target>Sélectionnez une carte pour voir ses actions ici.</target>
-      </segment>
-    </unit>
     <unit id="canvas.selection.actions">
       <notes>
         <note>Accessible name of the group of record actions in the selection bar.</note>

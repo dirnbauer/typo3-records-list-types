@@ -5,6 +5,12 @@
 <f:comment>
     Toolbar of the canvas view. It sits above the surface and is never zoomed.
 
+    First row: the quick filter with its state chips, and the settings of the
+    view. Second row: what the surface holds (one chip per table and, in the
+    single-table canvas, the pagination) and, at its end, the selection bar.
+    The selection bar lies over the row; whatever it would cover steps aside
+    while a card is selected, so selecting never moves the surface.
+
     Everything marked `canvasview-enhanced` needs the canvas script and is
     hidden while the zones are a plain card grid.
 
@@ -21,15 +27,18 @@
             <label class="visually-hidden" for="canvasview-filter-input">
                 <f:translate key="records_list_types.messages:canvas.filter.input" />
             </label>
-            <input type="search"
-                   class="form-control form-control-sm canvasview-filter__input"
-                   id="canvasview-filter-input"
-                   placeholder="{f:translate(key: 'records_list_types.messages:canvas.filter.input')}"
-                   autocomplete="off"
-                   spellcheck="false"
-                   aria-describedby="canvasview-filter-count"
-                   data-canvas-filter-input />
-            <span class="canvasview-filter__count" id="canvasview-filter-count" data-canvas-filter-count></span>
+            <f:comment>The match count is shown inside the field, at its end.</f:comment>
+            <span class="canvasview-filter__field">
+                <input type="search"
+                       class="form-control form-control-sm canvasview-filter__input"
+                       id="canvasview-filter-input"
+                       placeholder="{f:translate(key: 'records_list_types.messages:canvas.filter.input')}"
+                       autocomplete="off"
+                       spellcheck="false"
+                       aria-describedby="canvasview-filter-count"
+                       data-canvas-filter-input />
+                <span class="canvasview-filter__count" id="canvasview-filter-count" data-canvas-filter-count></span>
+            </span>
             <button type="button"
                     class="btn btn-default btn-sm"
                     title="{f:translate(key: 'records_list_types.messages:canvas.filter.next')}"
@@ -140,9 +149,9 @@
         </div>
     </div>
 
-    <div class="canvasview-toolbar__row canvasview-enhanced">
+    <div class="canvasview-toolbar__row canvasview-toolbar__row--context" data-canvas-context>
         <f:comment>One chip per table: collapses the zone to its header.</f:comment>
-        <div class="canvasview-tables"
+        <div class="canvasview-tables canvasview-enhanced"
              role="group"
              aria-label="{f:translate(key: 'records_list_types.messages:canvas.tables')}">
             <f:for each="{canvas.zones}" as="zone">
@@ -152,6 +161,7 @@
                         aria-expanded="true"
                         aria-controls="canvasview-zone-cards-{zone.tableName}"
                         data-canvas-action="collapse"
+                        data-canvas-context-item
                         data-zone="{zone.id}">
                     <core:icon identifier="{zone.table.tableIcon}" size="small" />
                     <span class="canvasview-chip__text">{zone.title}</span>
@@ -160,17 +170,21 @@
             </f:for>
         </div>
 
+        <f:comment>Single-table canvas: pagination as in the other views, outside the surface.</f:comment>
+        <f:if condition="{canvas.config.isSingleTable}">
+            <f:for each="{canvas.zones}" as="zone">
+                <f:render partial="Pagination" arguments="{paginator: zone.table.paginator, pagination: zone.table.pagination, paginationUrl: zone.table.paginationUrl, tableName: zone.tableName, position: 'top'}" />
+            </f:for>
+        </f:if>
+
         <f:comment>
             Selection bar: title, state and record actions of the selected card.
             The script moves the card's own action element in here and back.
         </f:comment>
-        <div class="canvasview-selection" data-canvas-selection>
-            <p class="canvasview-selection__empty" data-canvas-selection-empty>
-                <f:translate key="records_list_types.messages:canvas.selection.empty" />
-            </p>
-            <f:comment>Shown instead while Arrange mode is paused; it also describes the Arrange button.</f:comment>
+        <div class="canvasview-selection canvasview-enhanced" data-canvas-selection>
+            <f:comment>Shown while Arrange mode is paused; it also describes the Arrange button.</f:comment>
             <f:if condition="{canvas.config.canArrange}">
-                <p class="canvasview-selection__empty" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
+                <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
                     <f:translate key="records_list_types.messages:canvas.arrange.hint" />
                 </p>
             </f:if>
@@ -198,13 +212,6 @@
             </div>
         </div>
     </div>
-
-    <f:comment>Single-table canvas: pagination as in the other views, outside the surface.</f:comment>
-    <f:if condition="{canvas.config.isSingleTable}">
-        <f:for each="{canvas.zones}" as="zone">
-            <f:render partial="Pagination" arguments="{paginator: zone.table.paginator, pagination: zone.table.pagination, paginationUrl: zone.table.paginationUrl, tableName: zone.tableName, position: 'top'}" />
-        </f:for>
-    </f:if>
 </div>
 
 </html>

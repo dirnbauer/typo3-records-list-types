@@ -1257,14 +1257,6 @@
         <source>Related records on this canvas:</source>
       </segment>
     </unit>
-    <unit id="canvas.selection.empty">
-      <notes>
-        <note>Text in the selection bar of the canvas toolbar while no card is selected.</note>
-      </notes>
-      <segment>
-        <source>Select a card to see its actions here.</source>
-      </segment>
-    </unit>
     <unit id="canvas.selection.actions">
       <notes>
         <note>Accessible name of the group of record actions in the selection bar.</note>
