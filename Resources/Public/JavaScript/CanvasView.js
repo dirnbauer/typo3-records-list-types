@@ -101,6 +101,7 @@ class CanvasView {
         this.config = this.readConfig();
         this.el = {
             live: root.querySelector('[data-canvas-live]'),
+            stage: root.querySelector('.canvasview-stage'),
             surface: root.querySelector('[data-canvas-surface]'),
             sizer: root.querySelector('[data-canvas-sizer]'),
             world: root.querySelector('[data-canvas-world]'),
@@ -894,8 +895,15 @@ class CanvasView {
         // Not passive: Ctrl/Cmd+wheel, which is also what a trackpad pinch sends, must not zoom the page.
         surface.addEventListener('wheel', event => this.onWheel(event), { passive: false });
         surface.addEventListener('pointerdown', event => this.onPointerDown(event));
+        // While something is picked up, a press on the canvas or its zoom controls leaves the focus where the
+        // move was started: the click places or zooms, and the arrow keys keep moving afterwards.
+        this.el.stage?.addEventListener('mousedown', (event) => {
+            if (this.interactive && this.move && !this.onScrollbar(event)) {
+                event.preventDefault();
+            }
+        });
         surface.addEventListener('mousedown', (event) => {
-            if (!this.interactive || this.onScrollbar(event)) {
+            if (!this.interactive || this.move || this.onScrollbar(event)) {
                 return;
             }
             if (event.button === 1) {
@@ -1038,8 +1046,9 @@ class CanvasView {
             this.focusedId = focusedId;
             this.updateLinksSoon();
         }
-        // Something that was picked up is dropped when the focus leaves the canvas.
-        if (event.type === 'focusout' && this.move && !this.root.contains(event.relatedTarget)) {
+        // What was picked up is put down when the focus leaves the element the move was started on:
+        // from there on the arrow keys, Enter and Escape belong to another control.
+        if (event.type === 'focusout' && this.move && event.target === this.moveHolder()) {
             this.endMove(true);
         }
     }
@@ -1067,7 +1076,7 @@ class CanvasView {
         if (!target) {
             return;
         }
-        if (this.move && this.onMoveKey(event)) {
+        if (this.move && target === this.moveHolder() && this.onMoveKey(event)) {
             return;
         }
         if (event.key === 'Escape') {
@@ -1272,7 +1281,9 @@ class CanvasView {
         } else if (this.isBackground(target) && event.pointerType === 'mouse') {
             // The background. Touch scrolls the surface natively.
             press.kind = 'pan';
-            this.el.surface.focus({ preventScroll: true });
+            if (this.move === null) {
+                this.el.surface.focus({ preventScroll: true });
+            }
         } else {
             return;
         }
@@ -1932,15 +1943,24 @@ class CanvasView {
         this.root.classList.add('canvasview--placing');
         if (card) {
             card.el.classList.add('canvasview-card--moving');
-            card.el.focus();
         } else {
             zone.el.classList.add('canvasview-zone--moving');
         }
+        // The keys of the move act only while this element has the focus (a browser does not always focus a clicked button).
+        this.moveHolder()?.focus();
         this.announce(this.lang(
             'canvas.move.start',
             'Moving {title}. Use the arrow keys, or click a place on the canvas. Press Enter to drop, Escape to cancel.',
             { title: card ? card.title : zone.title },
         ));
+    }
+
+    /** The element that has the focus while something is picked up: the card, or the Move button of the zone. */
+    moveHolder() {
+        if (this.move === null) {
+            return null;
+        }
+        return this.move.card ? this.move.card.el : this.move.zone.moveButton;
     }
 
     /**
@@ -2037,15 +2057,16 @@ class CanvasView {
         move.card?.el.classList.remove('canvasview-card--moving');
         move.zone?.el.classList.remove('canvasview-zone--moving');
         const title = move.card ? move.card.title : move.zone.title;
-        if (commit) {
-            if (move.moved) {
-                this.commitArrangement();
-                this.announce(this.lang('canvas.move.dropped', '{title} moved', { title }));
-            }
+        if (commit && move.moved) {
+            this.commitArrangement();
+            this.announce(this.lang('canvas.move.dropped', '{title} moved', { title }));
         } else {
-            const cards = move.card ? [move.card] : move.zone.cards;
-            Object.assign(this.positions, this.pick(move.base, cards));
-            this.afterMove(cards);
+            if (!commit) {
+                const cards = move.card ? [move.card] : move.zone.cards;
+                Object.assign(this.positions, this.pick(move.base, cards));
+                this.afterMove(cards);
+            }
+            // Put down where it was picked up, or put back: either way it is in its old place.
             this.announce(this.lang('canvas.move.cancelled', 'Move cancelled. {title} is back in its place.', { title }));
         }
         this.reframe();
