@@ -114,7 +114,7 @@ final readonly class CanvasViewVariablesListener
             ],
             'zones' => $zones,
             'notices' => $layoutState['notices'],
-            'listViewUrl' => $this->buildListViewUrl($pageId, $currentTable, $searchTerm),
+            'listViewUrl' => $this->buildListViewUrl($pageId, $currentTable, $searchTerm, $request),
         ]);
     }
 
@@ -142,16 +142,25 @@ final readonly class CanvasViewVariablesListener
         }
     }
 
-    private function buildListViewUrl(int $pageId, string $table, string $searchTerm): string
-    {
-        $params = [
-            'id' => $pageId,
-            'displayMode' => Constants::DEFAULT_VIEW_MODE,
-        ];
+    private function buildListViewUrl(
+        int $pageId,
+        string $table,
+        string $searchTerm,
+        ServerRequestInterface $request,
+    ): string {
+        $params = array_replace(
+            $this->requestParameterService->getPreservedListParameters($request),
+            [
+                'id' => $pageId,
+                'displayMode' => Constants::DEFAULT_VIEW_MODE,
+            ],
+        );
         if ($table !== '') {
             $params['table'] = $table;
+        } else {
+            unset($params['table']);
         }
-        if ($searchTerm !== '') {
+        if ($searchTerm !== '' && !isset($params['searchTerm'])) {
             $params['searchTerm'] = $searchTerm;
         }
 

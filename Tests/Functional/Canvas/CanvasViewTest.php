@@ -588,6 +588,41 @@ TS;
         self::assertArrayHasKey('abstract', $this->asAssoc($grantedRecord['displayValues'] ?? null));
     }
 
+    #[Test]
+    public function listViewUrlPreservesFiltersSearchLevelsSortingAndPaging(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->add('tt_content', 'item', ['header' => 'Alpha Element', 'CType' => 'text'], self::SECOND_STORAGE);
+
+        $rendered = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+            'searchTerm' => 'Alpha',
+            'search_levels' => '2',
+            'pointer' => ['tt_content' => '2'],
+            'recordFilters' => ['tt_content' => ['CType' => ['text']]],
+            'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']],
+            'sortingMode' => ['tt_content' => 'field'],
+        ]);
+
+        $payload = $this->extractCanvasPayload($rendered->html);
+        $listViewUrl = $this->asString($payload['listViewUrl'] ?? null);
+        self::assertNotSame('', $listViewUrl);
+
+        $queryString = (string)parse_url($listViewUrl, PHP_URL_QUERY);
+        parse_str($queryString, $query);
+
+        self::assertSame((string)self::SECOND_STORAGE, $query['id'] ?? null);
+        self::assertSame('list', $query['displayMode'] ?? null);
+        self::assertSame('tt_content', $query['table'] ?? null);
+        self::assertSame('Alpha', $query['searchTerm'] ?? null);
+        self::assertSame('2', $query['search_levels'] ?? null);
+        self::assertSame(['tt_content' => '2'], $query['pointer'] ?? null);
+        self::assertSame(['tt_content' => ['CType' => ['text']]], $query['recordFilters'] ?? null);
+        self::assertSame(['tt_content' => ['field' => 'header', 'direction' => 'asc']], $query['sort'] ?? null);
+        self::assertSame(['tt_content' => 'field'], $query['sortingMode'] ?? null);
+    }
+
     /**
      * @return array<string, mixed>
      */
