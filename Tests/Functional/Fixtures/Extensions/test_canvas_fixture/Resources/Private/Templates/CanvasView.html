@@ -1,0 +1,15 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers" data-namespace-typo3-fluid="true">
+<div id="canvas-fixture-root">
+    <script type="application/json" id="canvas-payload"><f:format.raw>{canvas -> f:format.json()}</f:format.raw></script>
+    <script type="application/json" id="canvas-config"><f:format.raw>{canvas.config -> f:format.json()}</f:format.raw></script>
+    <f:for each="{canvas.zones}" as="zone">
+        <div class="canvas-zone-probe"
+             data-table="{zone.tableName}"
+             data-current-page="{zone.table.paginator.currentPageNumber}"
+             data-number-of-pages="{zone.table.paginator.numberOfPages}"
+             data-has-pagination="{f:if(condition: zone.table.pagination, then: '1', else: '0')}"
+             data-pagination-url="{zone.table.paginationUrl}"
+             data-heading-link-url="{zone.table.tableHeading.linkUrl}"></div>
+    </f:for>
+</div>
+</html>

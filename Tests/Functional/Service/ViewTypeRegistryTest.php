@@ -40,6 +40,7 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         self::assertArrayHasKey('grid', $types);
         self::assertArrayHasKey('compact', $types);
         self::assertArrayHasKey('teaser', $types);
+        self::assertArrayHasKey('canvas', $types);
     }
 
     #[Test]
@@ -76,6 +77,7 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         self::assertTrue($this->subject->hasViewType('grid', 1));
         self::assertTrue($this->subject->hasViewType('compact', 1));
         self::assertTrue($this->subject->hasViewType('teaser', 1));
+        self::assertTrue($this->subject->hasViewType('canvas', 1));
     }
 
     #[Test]
@@ -98,6 +100,7 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         self::assertTrue($this->subject->isBuiltinType('grid'));
         self::assertTrue($this->subject->isBuiltinType('compact'));
         self::assertTrue($this->subject->isBuiltinType('teaser'));
+        self::assertTrue($this->subject->isBuiltinType('canvas'));
     }
 
     #[Test]
@@ -327,13 +330,52 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
     #[Test]
     public function getAllowedViewTypesReturnsAllWhenNotConfigured(): void
     {
-        // Page 1 has no allowed restriction
+        // Page 1 inherits default allowed = list,grid,compact,teaser (canvas is opt-in)
         $allowed = $this->subject->getAllowedViewTypes(1);
 
         self::assertArrayHasKey('list', $allowed);
         self::assertArrayHasKey('grid', $allowed);
         self::assertArrayHasKey('compact', $allowed);
         self::assertArrayHasKey('teaser', $allowed);
+        self::assertArrayNotHasKey('canvas', $allowed);
+    }
+
+    #[Test]
+    public function canvasBuiltinTypeHasExpectedDefaultsAndCorePageTranslationsFlag(): void
+    {
+        $config = $this->subject->getViewType('canvas', 1);
+        self::assertNotNull($config);
+        self::assertSame('records_list_types.messages:viewMode.canvas', $config['label']);
+        self::assertSame('records_list_types.messages:viewMode.canvas.description', $config['description']);
+        self::assertSame('actions-workflow', $config['icon']);
+
+        $paths = $this->subject->getTemplatePaths('canvas', 1);
+        self::assertSame('CanvasView', $paths['template']);
+        self::assertSame('CanvasCard', $paths['partial']);
+
+        self::assertSame(
+            [
+                'EXT:records_list_types/Resources/Public/Css/base.css',
+                'EXT:records_list_types/Resources/Public/Css/canvas-view.css',
+            ],
+            $this->subject->getCssFiles('canvas', 1),
+        );
+        self::assertSame(
+            [
+                '@webconsulting/records-list-types/GridViewActions.js',
+                '@webconsulting/records-list-types/CanvasView.js',
+            ],
+            $this->subject->getJsModules('canvas', 1),
+        );
+        self::assertSame(
+            ['columns' => ['label', 'datetime', 'teaser'], 'fromTCA' => false],
+            $this->subject->getDisplayColumnsConfig('canvas', 1),
+        );
+
+        self::assertTrue($this->subject->usesCorePageTranslations('canvas', 1));
+        self::assertFalse($this->subject->usesCorePageTranslations('grid', 1));
+        self::assertFalse($this->subject->usesCorePageTranslations('compact', 1));
+        self::assertFalse($this->subject->usesCorePageTranslations('teaser', 1));
     }
 
     #[Test]

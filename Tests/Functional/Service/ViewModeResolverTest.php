@@ -41,6 +41,7 @@ final class ViewModeResolverTest extends FunctionalTestCase
         self::assertArrayHasKey('grid', $modes);
         self::assertArrayHasKey('compact', $modes);
         self::assertArrayHasKey('teaser', $modes);
+        self::assertArrayHasKey('canvas', $modes);
     }
 
     #[Test]
@@ -62,6 +63,7 @@ final class ViewModeResolverTest extends FunctionalTestCase
         self::assertTrue($this->subject->isValidMode('grid'));
         self::assertTrue($this->subject->isValidMode('compact'));
         self::assertTrue($this->subject->isValidMode('teaser'));
+        self::assertTrue($this->subject->isValidMode('canvas'));
     }
 
     #[Test]
@@ -85,13 +87,14 @@ final class ViewModeResolverTest extends FunctionalTestCase
     #[Test]
     public function getAllowedModesReturnsAllModesWhenNotConfigured(): void
     {
-        // Page 1 has no viewMode.allowed set
+        // Page 1 inherits default allowed = list,grid,compact,teaser (canvas is opt-in)
         $allowed = $this->subject->getAllowedModes(1);
 
         self::assertContains('list', $allowed);
         self::assertContains('grid', $allowed);
         self::assertContains('compact', $allowed);
         self::assertContains('teaser', $allowed);
+        self::assertNotContains('canvas', $allowed);
     }
 
     #[Test]

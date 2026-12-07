@@ -1,0 +1,11 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  Webconsulting\RecordsListTypes\Tests\Functional\Canvas\Fixtures\ProbeViewVariablesListener:
+    public: true
+    tags:
+      - name: event.listener
+        identifier: 'test-canvas-fixture/probe-view-variables'
