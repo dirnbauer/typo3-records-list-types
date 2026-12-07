@@ -274,17 +274,21 @@ export function parsePositions(raw) {
  * The positions to send to the server: integers inside the accepted range,
  * in portions the server takes in one request.
  *
- * @param {Object<string, {x: number, y: number}>} positions
+ * They are taken from the committed arrangement, never from what is on
+ * screen: a card that is being moved right now may still go back to where it
+ * was.
+ *
+ * @param {Object<string, [number, number]>} saved The committed arrangement.
  * @param {Iterable<string>} cardIds The cards to save.
  * @returns {Object<string, [number, number]>[]}
  */
-export function savePayloads(positions, cardIds, size = SAVE_CHUNK) {
-    const clamp = value => Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, Math.round(value)));
+export function savePayloads(saved, cardIds, size = SAVE_CHUNK) {
+    const clamp = value => Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, Math.round(value))) + 0;
     const entries = [];
     for (const cardId of new Set(cardIds)) {
-        const position = positions[cardId];
-        if (position && isNumber(position.x) && isNumber(position.y)) {
-            entries.push([cardId, [clamp(position.x), clamp(position.y)]]);
+        const point = saved[cardId];
+        if (Array.isArray(point) && point.length === 2 && isNumber(point[0]) && isNumber(point[1])) {
+            entries.push([cardId, [clamp(point[0]), clamp(point[1])]]);
         }
     }
     const payloads = [];

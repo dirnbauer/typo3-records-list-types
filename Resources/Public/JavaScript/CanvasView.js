@@ -77,7 +77,8 @@ const ZOOM_STEP = 1.2;
 const DRAG_THRESHOLD = 4;
 /** A zoom gesture is over when no step followed for this long. */
 const SETTLE_DELAY = 160;
-const SAVE_DELAY = 500;
+/** A move is saved this long after it was made, and at once when Arrange mode is left. */
+const SAVE_DELAY = 400;
 const VIEW_ANIMATION = 220;
 /** Dragging this close to an edge of the surface scrolls it. */
 const EDGE_ZONE = 40;
@@ -164,11 +165,13 @@ class CanvasView {
         this.move = null;
         this.suppressClick = false;
 
-        /** Cards whose position still has to reach the server. */
+        /** Cards whose committed position (in `saved`) still has to reach the server. */
         this.unsaved = new Set();
         this.saveTimer = 0;
         this.saveRequest = null;
         this.saveQueued = false;
+        /** A reset is being confirmed or is on its way: nothing is moved and nothing is saved until it is decided. */
+        this.resetting = false;
         this.hasSavedLayout = Boolean(this.config.hasSavedLayout) || Object.keys(this.saved).length > 0;
 
         this.zoomTarget = null;
@@ -351,7 +354,7 @@ class CanvasView {
             this.setView(stored.view.zoom, 0, 0);
             this.centreOn(stored.view.x, stored.view.y);
         } else {
-            this.fit({ minZoom: READABLE_ZOOM, animate: false });
+            this.fit({ minZoom: stored.view ? MIN_ZOOM : READABLE_ZOOM, animate: false });
         }
         this.settle({ silent: true });
         this.updateLinks();
@@ -1262,7 +1265,7 @@ class CanvasView {
         };
         const card = this.cardOf(target);
         const header = target.closest('.canvasview-zone__header-inner');
-        const canArrange = this.arranging && this.zoom >= ARRANGE_MIN_ZOOM && this.move === null && event.button === 0;
+        const canArrange = this.arranging && !this.resetting && this.zoom >= ARRANGE_MIN_ZOOM && this.move === null && event.button === 0;
 
         if (event.button === 1) {
             // The middle button scrolls from anywhere.
@@ -1820,6 +1823,10 @@ class CanvasView {
         this.arranging = arranging;
         this.root.classList.toggle('canvasview--arranging', arranging);
         this.updateArrangeControls();
+        if (!arranging) {
+            // Leaving the mode saves at once instead of waiting for the timer.
+            this.flushSave();
+        }
         if (!silent) {
             this.announce(arranging
                 ? this.lang('canvas.arrange.on', 'Arrange mode on. Drag cards and tables, or select one and use Move.')
@@ -1837,8 +1844,8 @@ class CanvasView {
             this.arrangeWanted = false;
         }
         const paused = this.arranging && tooSmall;
-        const usable = this.arranging && !tooSmall;
-        this.root.classList.toggle('canvasview--arrange-paused', paused);
+        const usable = this.arranging && !tooSmall && !this.resetting;
+        this.root.classList.toggle('canvasview--arrange-paused', this.arranging && !usable);
         if (paused) {
             this.endMove(true);
         }
@@ -1862,6 +1869,7 @@ class CanvasView {
         }
         if (this.el.reset) {
             this.el.reset.hidden = !this.arranging || !this.hasSavedLayout;
+            this.el.reset.disabled = this.resetting;
         }
         if (this.el.move) {
             this.el.move.hidden = !usable || this.selectedId === null;
@@ -1932,7 +1940,7 @@ class CanvasView {
      * back; a click on the surface puts it there.
      */
     startMove({ card = null, zone = null }) {
-        if (!this.arranging || this.zoom < ARRANGE_MIN_ZOOM || (card === null && zone === null) || card?.floating) {
+        if (!this.arranging || this.resetting || this.zoom < ARRANGE_MIN_ZOOM || (card === null && zone === null) || card?.floating) {
             return;
         }
         this.endMove(true);
@@ -2105,12 +2113,19 @@ class CanvasView {
     }
 
     /**
-     * Sends the positions that changed. Requests are serialised: while one is
-     * on its way the next waits and then sends the latest state, so an older
-     * answer can never overwrite a newer arrangement on the server.
+     * Sends the positions that changed. What goes out is the committed
+     * arrangement (`saved`), not what is on screen: a card that is being moved
+     * right now may still go back to where it was. Requests are serialised:
+     * while one is on its way the next waits and then sends the latest state,
+     * so an older answer can never overwrite a newer arrangement on the server.
      */
     flushSave({ keepalive = false } = {}) {
         window.clearTimeout(this.saveTimer);
+        this.saveTimer = 0;
+        if (this.resetting) {
+            // What is pending goes out when the reset failed or was called off, and is void when it succeeded.
+            return Promise.resolve();
+        }
         if (this.saveRequest) {
             this.saveQueued = true;
             return this.saveRequest;
@@ -2120,9 +2135,10 @@ class CanvasView {
         }
         const cardIds = Array.from(this.unsaved);
         this.unsaved.clear();
+        const payloads = savePayloads(this.saved, cardIds);
         this.saveRequest = (async () => {
             try {
-                for (const positions of savePayloads(this.positions, cardIds)) {
+                for (const positions of payloads) {
                     const response = await this.post(
                         this.config.saveUrl,
                         { pageId: this.config.pageId, scope: this.config.scope, positions },
@@ -2167,44 +2183,62 @@ class CanvasView {
     }
 
     /**
-     * Discards the saved arrangement after a confirmation. It waits for a save
-     * that is on its way, so the reset is the last word.
+     * Discards the saved arrangement after a confirmation.
+     *
+     * From the click until the server has answered nothing can be moved and
+     * nothing is saved, so the reset is the last word and no move slips in
+     * behind it. A save that is on its way ends first. Positions that have not
+     * reached the server yet stay pending: when the reset is called off or
+     * fails they are sent after all, when it succeeds they are void.
      */
     async resetArrangement() {
-        if (!this.config.resetUrl || !(await this.confirmReset())) {
+        if (!this.config.resetUrl || this.resetting) {
             return;
         }
         this.endMove(false);
-        window.clearTimeout(this.saveTimer);
-        this.unsaved.clear();
-        this.saveQueued = false;
-        await this.saveRequest;
+        this.cancelPress();
+        this.resetting = true;
+        this.updateArrangeControls();
         try {
-            const response = await this.post(this.config.resetUrl, { pageId: this.config.pageId, scope: this.config.scope });
-            const answer = await response.resolve();
-            if (answer?.success !== true) {
-                throw new Error(answer?.message || '');
+            if (!(await this.confirmReset())) {
+                return;
             }
-        } catch (error) {
-            Notification.error(
-                this.lang('canvas.reset.failed', 'The arrangement was not reset'),
-                await this.errorMessage(error) || this.lang('notification.requestFailed', 'Request failed'),
-            );
-            return;
-        }
-        this.saved = {};
-        this.unsaved.clear();
-        this.hasSavedLayout = false;
-        if (this.interactive) {
-            this.positions = layout(this.zones, {}, { aspect: this.viewport.width / Math.max(1, this.viewport.height) }).positions;
-            this.applyGeometry();
-            for (const [index, path] of this.linkPaths) {
-                path.setAttribute('d', this.linkShape(index));
+            window.clearTimeout(this.saveTimer);
+            this.saveTimer = 0;
+            await this.saveRequest;
+            try {
+                const response = await this.post(this.config.resetUrl, { pageId: this.config.pageId, scope: this.config.scope });
+                const answer = await response.resolve();
+                if (answer?.success !== true) {
+                    throw new Error(answer?.message || '');
+                }
+            } catch (error) {
+                Notification.error(
+                    this.lang('canvas.reset.failed', 'The arrangement was not reset'),
+                    await this.errorMessage(error) || this.lang('notification.requestFailed', 'Request failed'),
+                );
+                return;
             }
+            this.saved = {};
+            this.unsaved.clear();
+            this.saveQueued = false;
+            this.hasSavedLayout = false;
+            if (this.interactive) {
+                this.positions = layout(this.zones, {}, { aspect: this.viewport.width / Math.max(1, this.viewport.height) }).positions;
+                this.applyGeometry();
+                for (const [index, path] of this.linkPaths) {
+                    path.setAttribute('d', this.linkShape(index));
+                }
+                this.fit({ minZoom: READABLE_ZOOM });
+            }
+            Notification.success(this.lang('canvas.reset.done', 'Arrangement reset'));
+        } finally {
+            this.resetting = false;
             this.updateArrangeControls();
-            this.fit({ minZoom: READABLE_ZOOM });
+            if (this.unsaved.size > 0) {
+                this.flushSave();
+            }
         }
-        Notification.success(this.lang('canvas.reset.done', 'Arrangement reset'));
     }
 
     /** Asks with the modal of the backend; the reset cannot be undone. */

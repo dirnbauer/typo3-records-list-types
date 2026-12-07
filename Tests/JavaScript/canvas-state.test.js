@@ -258,15 +258,22 @@ describe('arrangement', () => {
 
     it('sends whole numbers inside the range the server accepts', () => {
         const payloads = savePayloads(
-            { 'news:1': { x: 8.4, y: -15.6 }, 'news:2': { x: 9e9, y: -9e9 } },
-            ['news:1', 'news:2', 'news:1', 'news:404'],
+            { 'news:1': [8.4, -15.6], 'news:2': [9e9, -9e9], 'news:3': ['8', 0], 'news:4': [1] },
+            ['news:1', 'news:2', 'news:1', 'news:3', 'news:4', 'news:404'],
         );
         assert.deepEqual(payloads, [{ 'news:1': [8, -16], 'news:2': [COORDINATE_LIMIT, -COORDINATE_LIMIT] }]);
     });
 
+    it('sends whole numbers the server reads as integers', () => {
+        // The endpoint rejects 10.0 and "10"; -0 would be written as 0, but is not sent in the first place.
+        const [payload] = savePayloads({ 'news:1': [-0.2, 16], 'news:2': [24.5, -8.5] }, ['news:1', 'news:2']);
+        assert.equal(JSON.stringify(payload), '{"news:1":[0,16],"news:2":[25,-8]}');
+        assert.ok(Object.is(payload['news:1'][0], 0));
+    });
+
     it('splits a large arrangement into the portions the server takes', () => {
         const positions = Object.fromEntries(
-            Array.from({ length: 1201 }, (_, index) => [`news:${index + 1}`, { x: index * 8, y: 0 }]),
+            Array.from({ length: 1201 }, (_, index) => [`news:${index + 1}`, [index * 8, 0]]),
         );
         const payloads = savePayloads(positions, Object.keys(positions));
         assert.deepEqual(payloads.map(payload => Object.keys(payload).length), [500, 500, 201]);
