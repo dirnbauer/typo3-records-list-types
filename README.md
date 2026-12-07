@@ -83,10 +83,8 @@ It stores arrangements in a table of its own, which `extension:setup` or the
 Database Analyzer creates. See the
 [canvas reference](Documentation/Configuration/Canvas.rst).
 
-Release `2.0.0` restores the classic Grid, Compact and Teaser markup from
-`1.2.0`. The List, Grid, Compact and Teaser choices remain in the module's
-**View** dropdown. Release it together with Records List Examples `2.0.0`;
-the companion package requires the exact matching version.
+The companion package Records List Examples requires the exact version of
+this extension, so both are released together.
 
 ## Use
 

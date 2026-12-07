@@ -2,6 +2,109 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.1.0 — 2026-12-08
+
+A new view for the Records module, and a choice between two filter
+implementations. Both are off until you switch them on. The release contains
+the security fixes of 2.0.6.
+
+### Added
+
+- **Canvas view (Beta, opt-in).** All tables of a page on one zoomable surface:
+  a zone per table, a card per record, lines between related records. It is made
+  for pages that hold several related tables, such as news with their
+  categories. Switch it on with
+  `mod.web_list.viewMode.allowed := addToList(canvas)`.
+  - Relations come from TYPO3's reference index: a record and its categories,
+    a user and their groups, a record and its parent. Only relations between
+    cards on the canvas are drawn, and only through fields the user may read.
+    Three modes: for the selected card, all, off.
+  - Select a card to get its record actions (edit, hide, delete, info, history,
+    copy, cut) in the selection bar.
+  - The quick filter and the state chips (visible, hidden, scheduled, expired,
+    changed in the workspace) dim what does not match; nothing moves.
+  - Arrange mode: move cards and whole tables by mouse or keyboard. The
+    arrangement is saved per user, page and table scope. Records added later
+    are placed next to the arranged ones; saved cards never move on their own.
+  - It works in workspaces and with translations, as the other views do.
+  - Below 768 px, and if the canvas script cannot run, the same markup is a
+    card grid with all actions.
+- **Filter providers.** `mod.web_list.filters.provider` chooses between this
+  extension's filters (`native`, the default) and Georg Ringer's
+  `recordlist_filter` (`recordlist_filter`, or `auto`). It is Page TSconfig, so
+  it can differ per site and page tree, and per user group through User
+  TSconfig. See "Filter providers" in the manual.
+- `ModifyRecordViewVariablesEvent`: listeners can add variables to the template
+  of any view type.
+- `mod.web_list.viewMode.types.<type>.itemsLimitPerTable`: the number of
+  records per table in the all-tables list, per view type.
+
+### Changed
+
+- **New required package: `georgringer/recordlist-filter` ^0.1.** Nothing of it
+  is active or visible until you select its provider: its filters do not run,
+  its two routes answer HTTP 403, and its admin module "Query records" is
+  hidden from the module menu (User TSconfig `options.hideModules`; the manual
+  says how to bring it back).
+- **New database table** `tx_recordslisttypes_canvas_layout` for saved
+  arrangements. Update the database schema after the upgrade (Maintenance →
+  Analyze Database Structure, or `vendor/bin/typo3 extension:setup`). Until
+  then the canvas works without Arrange mode.
+- The filter panel, its menu entry and the view switcher are no longer shown
+  for a page the user cannot access. A page version that belongs to another
+  workspace counts as such a page.
+- A page deleted in the current workspace opens in the List view.
+
+### Known limits of the Beta
+
+- The canvas was checked in Chrome only. Firefox, Safari, touch input and
+  screen readers are untested.
+- With the provider `recordlist_filter`, an editor's saved filter is not
+  applied to a search from the root page, where its editor is not shown either.
+- An arrangement moved shortly before leaving the page is kept in the browser
+  tab and sent on the next visit; it is not tied to the logged-in user.
+
+## 2.0.6 — 2026-12-07
+
+A security release for the Grid, Compact and Teaser views. It matters for
+every installation with backend users who are not administrators. Found by
+independent code reviews.
+
+### Security
+
+- Cards show a field only when the backend user may read it. The Teaser view
+  took the first text field of a table for its teaser line (for pages the
+  abstract), and all three views used the title, description and image fields
+  from Page TSconfig, without checking the user's field permissions. An editor
+  without access to such a field could read its value on the card. The record
+  title now falls back to the title TYPO3 shows everywhere else.
+- Password fields are never shown. A password field used as a display column
+  showed the stored hash.
+- Sorting by a field the user may not read is refused, and such fields are no
+  longer offered in the sorting menu.
+- The alternative views list the page TYPO3 checked access for. A request
+  with a malformed page id (`id=10abc`) passed TYPO3's check for page 10, but
+  the views read the parameter themselves, got 0 and listed the records of the
+  root level for the tables the user may read.
+- The record data handed to custom view templates (`rawRecord`, also through
+  the paginator) no longer contains exclude fields the user has no access to
+  and, for non-admins, fields of type `passthrough`. For every user it no
+  longer contains password fields, FlexForm fields, the stored diff data of
+  translations and the settings of user records. A custom template that prints
+  one of these fields gets nothing for it. Database columns without a TCA
+  entry are passed on as before.
+- A thumbnail is no longer taken from a hidden file reference.
+
+### Fixed
+
+- The hide, delete and history actions follow TYPO3's own rules: access to the
+  table's "hidden" field, `options.showHistory`, `options.disableDelete`,
+  read-only tables, tables without versioning in a workspace, and the user's
+  own account.
+- Search over several page levels: a record found on a sub page shows its
+  translations again. They were looked up on the start page only, so a
+  translated record appeared as untranslated.
+
 ## 2.0.5 — 2026-12-07
 
 ### Fixed
