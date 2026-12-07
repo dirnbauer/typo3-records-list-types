@@ -627,9 +627,12 @@ recordlist-filter-editor:has(+ records-list-types-actions > .recordlist-canvasvi
     line-clamp: 2;
 }
 
+/* The title under the pointer is underlined, like the title of a zone. Not recoloured: the
+   accent colour of the dark scheme has too little contrast on a card for text (3.6 : 1). */
 .canvasview-card__title typo3-backend-contextual-record-edit-trigger:hover {
     background: transparent;
-    color: var(--canvasview-accent);
+    color: inherit;
+    text-decoration: underline;
 }
 
 .canvasview-card[data-state="hidden"] .canvasview-card__title,
