@@ -84,6 +84,8 @@ const SAVE_DELAY = 400;
 const VIEW_ANIMATION = 220;
 /** Dragging this close to an edge of the surface scrolls it. */
 const EDGE_ZONE = 40;
+/** The surface is never lower than this (the stylesheet says the same). */
+const MIN_SURFACE_HEIGHT = 420;
 const CONTROLS = 'a[href], button, input, select, textarea, label, summary, [role="button"], '
     + 'typo3-backend-contextual-record-edit-trigger, typo3-backend-localization-button';
 /** What the browser focuses without a tabindex of its own. */
@@ -513,8 +515,14 @@ class CanvasView {
     }
 
     /**
-     * The surface fills the height that is left in the module body, so both
-     * scrollbars are in view. The stylesheet keeps it at 420 px or more.
+     * The surface fills the height that is left in the view below it, so both
+     * scrollbars are in sight. In the backend the view is the module frame,
+     * whose document scrolls under the module header.
+     *
+     * When less than the minimum is left (page translations, a filter panel
+     * or notices stand above the canvas), the surface is as high as the view
+     * without the module header and the canvas toolbar instead: one scroll
+     * then shows the toolbar and the whole surface together.
      */
     updateSurfaceHeight() {
         let scroller = this.root.parentElement;
@@ -528,8 +536,15 @@ class CanvasView {
         const top = scroller
             ? surfaceTop - scroller.getBoundingClientRect().top + scroller.scrollTop
             : surfaceTop + window.scrollY;
-        const available = (scroller ? scroller.clientHeight : window.innerHeight) - top - 24;
-        this.root.style.setProperty('--canvasview-surface-height', `${Math.floor(available)}px`);
+        const view = scroller ? scroller.clientHeight : window.innerHeight;
+        let height = view - top - 24;
+        if (height < MIN_SURFACE_HEIGHT) {
+            const heightOf = element => element.getBoundingClientRect().height;
+            const header = scroller ? 0 : Array.from(document.querySelectorAll('.module-docheader')).reduce((sum, element) => sum + heightOf(element), 0);
+            const toolbar = this.el.toolbar ? heightOf(this.el.toolbar) + 12 : 0;
+            height = view - header - toolbar - 36;
+        }
+        this.root.style.setProperty('--canvasview-surface-height', `${Math.floor(height)}px`);
     }
 
     /** The frame of a zone as it is drawn: a collapsed zone is as high as its header band. */
