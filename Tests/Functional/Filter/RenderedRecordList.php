@@ -121,6 +121,56 @@ final readonly class RenderedRecordList
     }
 
     /**
+     * Warning callouts rendered inside the filter panel.
+     *
+     * @return list<string>
+     */
+    public function filterWarnings(): array
+    {
+        $warnings = [];
+        foreach ($this->document->querySelectorAll('.recordlist-filters__warning') as $element) {
+            $text = trim((string)preg_replace('/\s+/', ' ', $element->textContent ?? ''));
+            if ($text !== '') {
+                $warnings[] = $text;
+            }
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Decoded payload of the active-filter state marker exposed for browser
+     * scripts (download forwarding), or null when no filter is active.
+     *
+     * @return array{table: string, values: array<string, mixed>}|null
+     */
+    public function activeFiltersState(): ?array
+    {
+        $element = $this->document->querySelector('[data-recordlist-active-filters]');
+        if ($element === null) {
+            return null;
+        }
+        $raw = $element->getAttribute('data-recordlist-active-filters');
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || !is_string($decoded['table'] ?? null) || !is_array($decoded['values'] ?? null)) {
+            return null;
+        }
+
+        $values = [];
+        foreach ($decoded['values'] as $key => $value) {
+            $values[(string)$key] = $value;
+        }
+
+        return [
+            'table' => $decoded['table'],
+            'values' => $values,
+        ];
+    }
+
+    /**
      * Filter ids offered by the filter panel, in display order.
      *
      * @return list<string>

@@ -5,19 +5,12 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 
 /**
- * H3: the options of the category filter, built by
+ * The options of the category filter, built by
  * RecordFilterConfigurationService::getCategoryOptions().
- *
- * The query behind them removes all restrictions and re-adds only the
- * DeletedRestriction (Classes/Service/RecordFilterConfigurationService.php:146-159).
- * sys_category is workspace-aware, so every workspace version, delete
- * placeholder and new workspace record of any workspace is a row of its own
- * for that query, and nothing ties the result to what the user may read.
  */
 #[CoversClass(RecordFilterConfigurationService::class)]
 final class CategoryOptionsTest extends AbstractRecordFilterTestCase
@@ -65,13 +58,7 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         self::assertSame(['title', 'dateRange', 'hidden'], $list->filterIds('tt_content'));
     }
 
-    /**
-     * H3, confirmed: the workspace version of a renamed category is a second
-     * default-language row, so its draft title is offered in LIVE (and in
-     * every other workspace) next to the live title.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function categoryRenamedInAWorkspaceIsOfferedInLiveWithItsLiveTitleOnly(): void
     {
         $this->seedCategoryRenamedInWorkspace();
@@ -79,14 +66,7 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         self::assertSame(['Budget'], $this->categoryOptionLabels(), 'Options in LIVE.');
     }
 
-    /**
-     * H3, confirmed: inside the workspace the category shows up twice, once
-     * with the live title and once with the draft title. The draft option
-     * carries the uid of the version row, which no relation points to, so
-     * selecting it matches nothing.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function categoryRenamedInAWorkspaceIsOfferedOnceWithItsWorkspaceTitleInThatWorkspace(): void
     {
         $category = $this->seedCategoryRenamedInWorkspace();
@@ -99,12 +79,7 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * H3, confirmed: a category that only exists as a new record of another
-     * workspace is offered everywhere by its title.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function categoryCreatedInAnotherWorkspaceIsNotOffered(): void
     {
         $this->add('sys_category', 'live', ['title' => 'Public']);
@@ -124,13 +99,7 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * H3, confirmed: deleting a category in a workspace creates a delete
-     * placeholder, which is offered as a duplicate of the live category in
-     * every workspace including LIVE.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function categoryDeletedInAWorkspaceIsNotOfferedTwice(): void
     {
         $category = $this->add('sys_category', 'category', ['title' => 'Doomed']);
@@ -142,20 +111,18 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         self::assertSame(['Doomed'], $this->categoryOptionLabels(), 'Options in LIVE.');
     }
 
-    /**
-     * H3, confirmed: category mounts (be_groups.category_perms) limit which
-     * categories an editor can pick in a record, but not which ones the
-     * filter lists.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function editorWithCategoryMountIsOnlyOfferedMountedCategories(): void
     {
         $mounted = $this->add('sys_category', 'mounted', ['title' => 'Marketing']);
         $this->add('sys_category', 'child', ['title' => 'Marketing campaigns', 'parent' => $mounted]);
         $this->add('sys_category', 'foreign', ['title' => 'Human resources']);
         $this->add('tt_content', 'content', ['header' => 'Content', 'CType' => 'text']);
-        $this->connection('be_groups')->update('be_groups', ['category_perms' => (string)$mounted], ['uid' => 1]);
+        $this->connection('be_groups')->update(
+            'be_groups',
+            ['category_perms' => (string)$mounted, 'non_exclude_fields' => 'tt_content:categories'],
+            ['uid' => 1],
+        );
         $editor = $this->logIn(self::EDITOR);
         self::assertSame([(string)$mounted], array_values($editor->getCategoryMountPoints()), 'Fixture check: the editor has one category mount.');
 
@@ -166,17 +133,13 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * H3, confirmed: categories stored on a page the editor cannot read are
-     * offered by title.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function editorIsNotOfferedCategoriesFromPagesWithoutReadAccess(): void
     {
         $this->add('sys_category', 'readable', ['title' => 'Readable']);
         $this->add('sys_category', 'restricted', ['title' => 'Restructuring plan'], self::RESTRICTED_STORAGE);
         $this->add('tt_content', 'content', ['header' => 'Content', 'CType' => 'text']);
+        $this->connection('be_groups')->update('be_groups', ['non_exclude_fields' => 'tt_content:categories'], ['uid' => 1]);
         $editor = $this->logIn(self::EDITOR);
         self::assertFalse(
             $editor->doesUserHaveAccess($this->rawRows('pages', 'uid = ' . self::RESTRICTED_STORAGE)[0], 1),
@@ -186,15 +149,54 @@ final class CategoryOptionsTest extends AbstractRecordFilterTestCase
         self::assertSame(['Readable'], $this->categoryOptionLabels());
     }
 
-    /**
-     * H3, confirmed: the option query is capped with setMaxResults(1000)
-     * (Classes/Service/RecordFilterConfigurationService.php:157) after being
-     * ordered by l10n_parent, sys_language_uid, title. From the 1001st
-     * default-language category on, options are missing without any notice;
-     * translations sort last and disappear first.
-     */
     #[Test]
-    #[Group('filter-defect')]
+    public function editorWithoutCategoryFieldPermissionIsNotOfferedTheCategoryFilter(): void
+    {
+        $category = $this->add('sys_category', 'readable', ['title' => 'Readable']);
+        $this->add('tt_content', 'tagged', ['header' => 'Tagged', 'CType' => 'text', 'categories' => (string)$category]);
+        $this->add('tt_content', 'plain', ['header' => 'Plain', 'CType' => 'text']);
+        $this->logIn(self::EDITOR);
+
+        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['categories' => (string)$category]));
+
+        self::assertNotContains('categories', $list->filterIds('tt_content'));
+        self::assertSame([], $list->filterWarnings());
+        $this->assertListedAndCounted(['tagged', 'plain'], $list, 'tt_content');
+    }
+
+    #[Test]
+    public function submittedDisallowedCategoryUidIsIgnored(): void
+    {
+        $mounted = $this->add('sys_category', 'mounted', ['title' => 'Mounted']);
+        $unmounted = $this->add('sys_category', 'unmounted', ['title' => 'Unmounted']);
+        $restricted = $this->add('sys_category', 'restricted', ['title' => 'Restricted'], self::RESTRICTED_STORAGE);
+        $this->switchWorkspace(self::OTHER_WORKSPACE);
+        $otherWsCategory = $this->add('sys_category', 'other-ws', ['title' => 'Other workspace']);
+        $this->switchWorkspace(self::LIVE);
+
+        $this->add('tt_content', 'with-unmounted', ['header' => 'With unmounted', 'CType' => 'text', 'categories' => (string)$unmounted]);
+        $this->add('tt_content', 'with-restricted', ['header' => 'With restricted', 'CType' => 'text', 'categories' => (string)$restricted]);
+        $this->add('tt_content', 'plain', ['header' => 'Plain', 'CType' => 'text']);
+
+        $this->connection('be_groups')->update(
+            'be_groups',
+            ['category_perms' => (string)$mounted, 'non_exclude_fields' => 'tt_content:categories'],
+            ['uid' => 1],
+        );
+        $this->logIn(self::EDITOR);
+
+        foreach (['unmounted' => $unmounted, 'restricted' => $restricted, 'other-ws' => $otherWsCategory] as $label => $disallowedUid) {
+            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['categories' => (string)$disallowedUid]));
+            $this->assertListedAndCounted(
+                ['with-unmounted', 'with-restricted', 'plain'],
+                $list,
+                'tt_content',
+                'Submitting disallowed category "' . $label . '" must not narrow the list.',
+            );
+        }
+    }
+
+    #[Test]
     public function everyCategoryIsOfferedWhenThereAreMoreThanAThousand(): void
     {
         $rows = [];

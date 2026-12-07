@@ -6,19 +6,14 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordTranslationGroupingService;
 
 /**
- * H7: filters and translations.
- *
- * With a language selected, core's record-list query returns default-language
- * records and free-mode translations (l10n_parent = 0); connected
- * translations are rendered nested below their parent. The filters are added
- * to that query, so they only ever look at the rows it returns.
+ * Filters and translations: a record is listed when it, or one of its connected
+ * translations in the selected permitted languages, satisfies the filter.
  *
  * The page is translated to German and both languages are selected. Content:
  *
@@ -81,17 +76,7 @@ final class TranslationFilterTest extends AbstractRecordFilterTestCase
         self::assertNotContains($this->uid('tt_content', 'free'), $nested, 'A free-mode translation is a row of its own, not a nested one.');
     }
 
-    /**
-     * H7, confirmed. The text filter is one more AND condition on the rows of
-     * the default-language query (Classes/Service/RecordFilterQueryService.php:213-234).
-     * A record whose only match is in a connected translation is not part of
-     * that query result, so neither the record nor the matching translation is
-     * shown. Core closed the same gap for its search box with
-     * DatabaseRecordList::makeTranslationSearchConstraint(); see
-     * coreSearchFindsARecordThroughItsTranslation().
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function textFilterFindsARecordWhoseTranslationMatches(string $viewMode): void
     {
@@ -117,13 +102,7 @@ final class TranslationFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted(['both', 'translation-only', 'default-only', 'untranslated', 'free'], $list, 'tt_content');
     }
 
-    /**
-     * H7, confirmed for the visibility filter: "Hidden" lists the hidden
-     * default-language records only. A hidden German translation of a visible
-     * record satisfies the filter but is not shown.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('listAndCompact')]
     public function hiddenFilterFindsAHiddenTranslationOfAVisibleRecord(string $viewMode): void
     {
@@ -139,29 +118,27 @@ final class TranslationFilterTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * What the visibility filter does today, in both directions.
+     * Uniform translation rule for the visibility filter: a record matches
+     * when its default-language row or a selected connected translation
+     * satisfies the filter.
      */
     #[Test]
     #[DataProvider('listAndCompact')]
     public function hiddenFilterLooksAtTheDefaultLanguageRecordOnly(string $viewMode): void
     {
         $this->seedContentWithMixedVisibility();
+        $this->addTranslated('all-hidden', 'Hidden both', 'Beide versteckt', 1, 1);
 
         $hidden = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['hidden' => '1'], self::BOTH_LANGUAGES));
-        $this->assertListedAndCounted(['hidden-default'], $hidden, 'tt_content');
-        self::assertSame(
-            [$this->translations['hidden-default']],
-            $hidden->translationUids('tt_content'),
-            'The visible German translation of the hidden record is shown nested in the "Hidden" list.',
-        );
+        $this->assertListedAndCounted(['all-hidden', 'hidden-default', 'hidden-translation'], $hidden, 'tt_content');
+        self::assertContains($this->translations['hidden-default'], $hidden->translationUids('tt_content'));
+        self::assertContains($this->translations['hidden-translation'], $hidden->translationUids('tt_content'));
+        self::assertContains($this->translations['all-hidden'], $hidden->translationUids('tt_content'));
 
         $visible = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['hidden' => '0'], self::BOTH_LANGUAGES));
-        $this->assertListedAndCounted(['hidden-translation', 'all-visible'], $visible, 'tt_content');
-        self::assertContains(
-            $this->translations['hidden-translation'],
-            $visible->translationUids('tt_content'),
-            'The hidden German translation of the visible record is shown nested in the "Visible" list.',
-        );
+        $this->assertListedAndCounted(['all-visible', 'hidden-default', 'hidden-translation'], $visible, 'tt_content');
+        self::assertNotContains('all-hidden', $this->listed($visible, 'tt_content'));
+        self::assertContains($this->translations['hidden-translation'], $visible->translationUids('tt_content'));
     }
 
     #[Test]
@@ -188,17 +165,7 @@ final class TranslationFilterTest extends AbstractRecordFilterTestCase
         self::assertSame([], $list->translationUids('tt_content'));
     }
 
-    /**
-     * New finding, not specific to filters but visible with them. For "pages"
-     * core's query also returns the translations of the subpages when their
-     * language is selected (DatabaseRecordList::getQueryBuilder() adds
-     * l10n_parent = 0 only for other tables). The alternative views count
-     * these rows, but RecordTranslationGroupingService drops every row that is
-     * a connected translation (Classes/Service/RecordTranslationGroupingService.php:54-62),
-     * so the heading and the pagination count rows that are never shown.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('alternativeViewModes')]
     public function pagesListCountsExactlyTheRowsItShowsWhenSubpagesAreTranslated(string $viewMode): void
     {
@@ -215,6 +182,35 @@ final class TranslationFilterTest extends AbstractRecordFilterTestCase
             $list->headingCount('pages'),
             'Rows shown: ' . implode(', ', $this->listed($list, 'pages')) . '. The heading must count the same rows.',
         );
+    }
+
+    #[Test]
+    #[DataProvider('viewModes')]
+    public function workspaceFilterEvaluatesTranslationsChangedInsideTheWorkspace(string $viewMode): void
+    {
+        $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+        $this->addTranslated('trans-to-match', 'Plain parent one', 'Plain german one');
+        $this->addTranslated('trans-to-miss', 'Plain parent two', 'Needle live german');
+        $this->addTranslated('both-versioned-to-match', 'Plain parent three', 'Plain german three');
+        $this->addTranslated('both-versioned-to-miss', 'Plain parent four', 'Needle live german four');
+        $this->addTranslated('other-ws-trans', 'Plain parent five', 'Plain german five');
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $this->translations['trans-to-match'], ['header' => 'Needle draft german']);
+        $this->modifyRecord('tt_content', $this->translations['trans-to-miss'], ['header' => 'No longer matching german']);
+        // Parents that also carry their own workspace version.
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'both-versioned-to-match'), ['header' => 'Edited parent three']);
+        $this->modifyRecord('tt_content', $this->translations['both-versioned-to-match'], ['header' => 'Needle draft german three']);
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'both-versioned-to-miss'), ['header' => 'Edited parent four']);
+        $this->modifyRecord('tt_content', $this->translations['both-versioned-to-miss'], ['header' => 'Removed term german four']);
+
+        $this->switchWorkspace(self::OTHER_WORKSPACE);
+        $this->modifyRecord('tt_content', $this->translations['other-ws-trans'], ['header' => 'Needle only in other ws']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'needle'], self::BOTH_LANGUAGES));
+
+        $this->assertListedAndCounted(['both-versioned-to-match', 'trans-to-match'], $list, 'tt_content');
     }
 
     // ------------------------------------------------------------------

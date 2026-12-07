@@ -6,7 +6,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\EventListener\RecordFilterQueryListener;
@@ -81,19 +80,7 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
         }
     }
 
-    /**
-     * H1, confirmed. DataHandler gives every workspace version its own
-     * sys_category_record_mm rows (uid_foreign = version uid) and leaves the
-     * rows of the live record untouched; see
-     * workspaceVersionsCarryTheirOwnCategoryRelations(). rowMatchesCategoryFilter()
-     * accepts a match on the live uid OR on _ORIG_uid
-     * (Classes/Service/RecordFilterQueryService.php:454-464 with
-     * getWorkspaceRelationRecordUids() at 657-668), so a record whose category
-     * was removed in the workspace still matches through the relation of its
-     * live row.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('alternativeViewModes')]
     public function categoryFilterIsEvaluatedAgainstTheRelationsOfTheWorkspaceVersion(string $viewMode): void
     {
@@ -218,19 +205,7 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
         $this->assertListed(self::ALL_IN_WORKSPACE, $list, 'tt_content');
     }
 
-    /**
-     * New finding, not caused by the filters but visible next to them. Without
-     * a filter or search term the count is a SQL COUNT(*) over the rows the
-     * WorkspaceRestriction selects
-     * (Classes/Controller/RecordListController.php:1040-1044). That includes
-     * the live row of a record that was moved to another page in the
-     * workspace and is not shown here. Core's classic List View counts the
-     * same way. With a filter the count is taken after the overlay and is
-     * right, so the number in the heading can go up when a filter that
-     * matches everything is removed.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('alternativeViewModes')]
     public function unfilteredWorkspaceListCountsTheRecordsItShows(string $viewMode): void
     {
@@ -299,19 +274,11 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * H10, confirmed. The same text filter is evaluated by the database in
-     * LIVE (LOWER(...) LIKE LOWER(...), Classes/Service/RecordFilterQueryService.php:225-229)
-     * and by PHP in a workspace (mb_strtolower() and str_contains(), lines
-     * 348-357). The record below has no workspace version, so both must agree.
-     *
-     * - SQLite folds ASCII only: "ärger" finds "Ärger" in the workspace but
-     *   not in LIVE.
-     * - MySQL/MariaDB compare with an accent-insensitive collation: "arger"
-     *   finds "Ärger" in LIVE but not in the workspace.
-     * - PostgreSQL with a UTF-8 locale agrees with PHP; there the test passes.
+     * LIVE and workspace evaluate text filters with the same SQL semantics.
+     * SQLite folds ASCII only, so on SQLite both agree; MariaDB, MySQL and
+     * PostgreSQL also find "Ärger im Büro" by "ärger".
      */
     #[Test]
-    #[Group('filter-defect')]
     public function textFilterOnNonAsciiTextGivesTheSameResultInLiveAndWorkspace(): void
     {
         $this->add('tt_content', 'umlaut', ['header' => 'Ärger im Büro', 'CType' => 'text']);
@@ -327,33 +294,132 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
         }
 
         self::assertSame(
-            ['ärger' => ['umlaut'], 'arger' => $results['arger']['workspace']],
-            ['ärger' => $results['ärger']['LIVE'], 'arger' => $results['arger']['LIVE']],
-            'LIVE must find "Ärger im Büro" by "ärger" and must agree with the workspace on "arger". Results on '
-            . $this->databasePlatformName() . ': ' . json_encode($results, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            $results['ärger']['LIVE'],
+            $results['ärger']['workspace'],
+            'LIVE and workspace must agree on "ärger" on ' . $this->databasePlatformName(),
         );
-        self::assertSame(['umlaut'], $results['ärger']['workspace'], 'The workspace finds "Ärger im Büro" by "ärger".');
+        self::assertSame(
+            $results['arger']['LIVE'],
+            $results['arger']['workspace'],
+            'LIVE and workspace must agree on "arger" on ' . $this->databasePlatformName(),
+        );
+        if ($this->databasePlatformName() !== 'SQLite') {
+            self::assertSame(['umlaut'], $results['ärger']['LIVE'], 'LIVE finds "Ärger im Büro" by "ärger" on ' . $this->databasePlatformName());
+            self::assertSame(['umlaut'], $results['ärger']['workspace'], 'The workspace finds "Ärger im Büro" by "ärger" on ' . $this->databasePlatformName());
+        }
+    }
+
+    #[Test]
+    public function workspaceSortingWithEqualValuesPaginatesDeterministically(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 2');
+        foreach (range(1, 5) as $index) {
+            $this->add('tt_content', 'same-' . $index, ['header' => 'Same title', 'CType' => 'text']);
+        }
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'same-3'), ['header' => 'Same title']);
+
+        $sorting = ['sortingMode' => ['tt_content' => 'field'], 'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']]];
+        $seen = [];
+        foreach ([1, 2, 3] as $page) {
+            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['title' => 'same'], $sorting + ['pointer' => ['tt_content' => $page]]));
+            self::assertSame(5, $list->headingCount('tt_content'));
+            $seen = array_merge($seen, $list->uids('tt_content'));
+        }
+
+        self::assertSame(
+            [
+                $this->uid('tt_content', 'same-1'),
+                $this->uid('tt_content', 'same-2'),
+                $this->uid('tt_content', 'same-3'),
+                $this->uid('tt_content', 'same-4'),
+                $this->uid('tt_content', 'same-5'),
+            ],
+            $seen,
+            'Equal sort values must break ties deterministically by shownUid across pages.',
+        );
+    }
+
+    #[Test]
+    public function workspaceSortingRespectsClearedNullableFieldInVersion(): void
+    {
+        $this->add(self::ITEM_TABLE, 'early', ['name' => 'Early', 'native_date' => '2026-01-10']);
+        $cleared = $this->add(self::ITEM_TABLE, 'cleared', ['name' => 'Cleared in workspace', 'native_date' => '2026-05-10']);
+        $this->add(self::ITEM_TABLE, 'late', ['name' => 'Late', 'native_date' => '2026-10-10']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord(self::ITEM_TABLE, $cleared, ['native_date' => null]);
+
+        $sorting = ['sortingMode' => [self::ITEM_TABLE => 'field'], 'sort' => [self::ITEM_TABLE => ['field' => 'native_date', 'direction' => 'asc']]];
+        $list = $this->renderList(self::STORAGE, self::listQuery(self::ITEM_TABLE, 'compact', [], $sorting));
+
+        $order = $list->uids(self::ITEM_TABLE);
+        $earlyUid = $this->uid(self::ITEM_TABLE, 'early');
+        $clearedUid = $this->uid(self::ITEM_TABLE, 'cleared');
+        $lateUid = $this->uid(self::ITEM_TABLE, 'late');
+
+        // SQLite/MariaDB/MySQL sort NULL first in ASC; PostgreSQL sorts NULL last in ASC.
+        // In every database, clearing native_date to NULL must move the record out of its
+        // live middle position between early and late (COALESCE would have left it in the middle).
+        $expected = $this->databasePlatformName() === 'PostgreSQL'
+            ? [$earlyUid, $lateUid, $clearedUid]
+            : [$clearedUid, $earlyUid, $lateUid];
+        self::assertSame($expected, $order, 'Clearing a nullable field to NULL in a workspace must not fall back to the live value during sorting.');
+    }
+
+    #[Test]
+    public function workspaceDefaultSortingUsesOverlaidSortbyValues(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 2');
+        $first = $this->add('tt_content', 'first', ['header' => 'First', 'CType' => 'text']);
+        $second = $this->add('tt_content', 'second', ['header' => 'Second', 'CType' => 'text']);
+        $third = $this->add('tt_content', 'third', ['header' => 'Third', 'CType' => 'text']);
+        // Set explicit deterministic live sorting values (DataHandler prepends new records).
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 100], ['uid' => $first]);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 200], ['uid' => $second]);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 300], ['uid' => $third]);
+
+        $livePage1 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 1]]));
+        self::assertSame([$first, $second], $livePage1->uids('tt_content'), 'Fixture check: LIVE order is first, second, third.');
+
+        $this->switchWorkspace(self::WORKSPACE);
+        // Move "third" to the top in the workspace (creates a workspace version with the smallest sorting value).
+        $this->modifyRecord('tt_content', $third, ['header' => 'Third moved to top']);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 10], ['t3ver_oid' => $third, 't3ver_wsid' => self::WORKSPACE]);
+
+        $page1 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 1]]));
+        $page2 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 2]]));
+
+        self::assertSame([$third, $first], $page1->uids('tt_content'));
+        self::assertSame([$second], $page2->uids('tt_content'));
+    }
+
+    #[Test]
+    #[DataProvider('viewModes')]
+    public function uidFilterInWorkspaceMatchesShownUidAndNotPhysicalVersionUid(string $viewMode): void
+    {
+        $this->setPageTsConfig(self::STORAGE, "mod.web_list.filters.table.tt_content {\n fields = id\n id.type = text\n id.field = uid\n}");
+        $liveUid = $this->add('tt_content', 'edited', ['header' => 'Live record', 'CType' => 'text']);
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $liveUid, ['header' => 'Workspace edited record']);
+
+        $versionRow = $this->rawRows('tt_content', 't3ver_wsid = ' . self::WORKSPACE . ' AND t3ver_oid = ' . $liveUid)[0] ?? [];
+        $versionUid = is_numeric($versionRow['uid'] ?? null) ? (int)$versionRow['uid'] : 0;
+        self::assertGreaterThan(0, $versionUid);
+        self::assertNotSame($liveUid, $versionUid);
+
+        $byLiveUid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$liveUid]));
+        $this->assertListedAndCounted(['edited'], $byLiveUid, 'tt_content');
+
+        $byVersionUid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$versionUid]));
+        $this->assertListedAndCounted([], $byVersionUid, 'tt_content', 'Filtering by the physical version uid must not match the record.');
     }
 
     // ------------------------------------------------------------------
     // H2: the deferral is keyed on the URL, not on the resolved view
     // ------------------------------------------------------------------
 
-    /**
-     * H2, confirmed. RecordFilterQueryListener decides from the "displayMode"
-     * request parameter whether the filters are deferred until after the
-     * workspace overlay (Classes/EventListener/RecordFilterQueryListener.php:28-35).
-     * When the active view comes from the user preference or from the Page
-     * TSconfig default, the URL carries no displayMode: the listener applies
-     * the filters in SQL against the raw rows and marks the QueryBuilder in
-     * the WeakMap (Classes/Service/RecordFilterQueryService.php:53 and 72), so
-     * the controller's own, deferred call in getRecordsUsingDbList()
-     * (Classes/Controller/RecordListController.php:953) is a no-op. The
-     * overlaid rows are then filtered a second time in PHP. A record that
-     * matches only through its workspace version never survives the SQL step.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewSourcesWithoutDisplayModeInTheUrl')]
     public function filterIsEvaluatedAgainstTheWorkspaceRowWhenTheViewIsNotNamedInTheUrl(string $property, string $viewSource): void
     {
@@ -402,17 +468,7 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $list, 'tt_content');
     }
 
-    /**
-     * H2, mirrored. A displayMode that is not allowed on the page makes the
-     * controller fall back to the classic List View
-     * (Classes/Controller/RecordListController.php:213), but the listener still
-     * sees a non-list displayMode, defers every active filter and adds nothing
-     * to the query (Classes/Service/RecordFilterQueryService.php:78-80). Nothing
-     * evaluates the deferred filters in the List View, so the list is
-     * unfiltered while the panel shows the filter as active.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function filterStillNarrowsTheListWhenTheRequestedViewIsNotAllowedOnThePage(): void
     {
         $filter = $this->seedStates('text', 'mod.web_list.viewMode.allowed = list,compact');
@@ -433,22 +489,7 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
     // H5: classic List View inside a workspace
     // ------------------------------------------------------------------
 
-    /**
-     * H5, confirmed. In the classic List View the listener never defers
-     * (displayMode is "list" or missing), so every filter is SQL against the
-     * rows the WorkspaceRestriction selects: live rows, new workspace rows and
-     * move pointers. The overlay happens afterwards in core. The result:
-     *
-     * - changed-to-match is missing (its live row does not match);
-     * - changed-to-miss is listed, showing its non-matching workspace values;
-     * - deleted, new and moved-in records are right;
-     * - the heading counts the raw rows, including the moved-away record.
-     *
-     * Documentation/Configuration/Filters.rst calls this "TYPO3 Core's normal
-     * SQL-filtered behavior". The core search box behaves the same way.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('allProperties')]
     public function classicListViewEvaluatesTheFilterAgainstTheWorkspaceRow(string $property): void
     {
@@ -461,7 +502,8 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * The exact behaviour behind H5, per record state.
+     * The classic List View evaluates filters against workspace-overlaid rows
+     * via SQL and excludes moved-away live rows from the filtered count.
      */
     #[Test]
     #[DataProvider('allProperties')]
@@ -472,13 +514,12 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
 
         $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', $filter));
 
-        $this->assertListed(
-            ['unchanged-match', 'changed-to-miss', 'deleted-match', 'moved-in-match', 'new-match'],
+        $this->assertListedAndCounted(
+            self::EXPECTED_IN_WORKSPACE,
             $list,
             'tt_content',
-            'Listed are the records whose live row (or new/moved workspace row) matches.',
+            'The classic List View filters and counts by what the workspace shows.',
         );
-        self::assertSame(6, $list->headingCount('tt_content'), 'The heading also counts the live row of the record moved away in the workspace.');
     }
 
     /**

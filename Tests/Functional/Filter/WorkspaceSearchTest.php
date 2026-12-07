@@ -6,22 +6,19 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
-use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
+use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
 
 /**
- * H13: the search box inside a workspace.
+ * The search box inside a workspace for the alternative views.
  *
- * In LIVE the alternative views use core's search (SQL built by
- * DatabaseRecordList::makeSearchConstraints()). In a workspace they switch to
- * RecordFilterQueryService::rowMatchesSearchTerm(), a PHP re-implementation
- * that runs on the overlaid rows. Unless a test says otherwise the records
- * have no workspace version, so LIVE and the workspace show the same data and
- * a search must return the same records in both.
+ * AlternativeDatabaseRecordList evaluates Core's direct search constraints
+ * against overlaid workspace rows in SQL, evaluates connected translations
+ * separately at the outer level, and matches numeric search terms against
+ * shownUid.
  */
-#[CoversClass(RecordFilterQueryService::class)]
+#[CoversClass(AlternativeDatabaseRecordList::class)]
 #[CoversClass(RecordListController::class)]
 final class WorkspaceSearchTest extends AbstractRecordFilterTestCase
 {
@@ -80,17 +77,7 @@ final class WorkspaceSearchTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * H13, confirmed. getSearchFields() reads $GLOBALS['TCA'][table]['ctrl']['searchFields']
-     * and adds the label field (Classes/Service/RecordFilterQueryService.php:589-622).
-     * TYPO3 v14 removes "searchFields" from every ctrl section during TCA
-     * migration (TcaMigration::removeSearchFieldsControlOption()), so the list
-     * is always just the label field. Core searches every searchable column
-     * of the schema. Inside a workspace the search box therefore finds a
-     * record by its label and uid only.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('fieldsCoreSearches')]
     public function searchInWorkspaceLooksAtTheSameFieldsAsInLive(string $table, string $term, string $expected): void
     {
@@ -114,13 +101,7 @@ final class WorkspaceSearchTest extends AbstractRecordFilterTestCase
         yield 'pages.abstract' => ['pages', 'findme-abstract', 'abstract'];
     }
 
-    /**
-     * H13 on a table whose label field is no TCA column. Core cannot search
-     * "internal_code" (it is not part of the schema) and searches "name";
-     * the workspace matcher does the opposite.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function searchInWorkspaceLooksAtTheSameFieldsAsInLiveForATableWithALabelOutsideColumns(): void
     {
         $item = $this->add(self::ITEM_TABLE, 'item', ['name' => 'findme-name']);
@@ -139,13 +120,7 @@ final class WorkspaceSearchTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * H13, confirmed. Core lists a record when one of its translations in a
-     * selected language matches (makeTranslationSearchConstraint()); the
-     * workspace matcher only sees the default-language row.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function searchInWorkspaceFindsARecordThroughItsTranslationLikeInLive(): void
     {
         $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
@@ -159,15 +134,67 @@ final class WorkspaceSearchTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * H13, confirmed. Core treats a search term as a number only when it is
-     * an integer (MathUtility::canBeInterpretedAsInteger()); the matcher uses
-     * is_numeric() and casts to int
-     * (Classes/Service/RecordFilterQueryService.php:186), so "1e1" or "10.0"
-     * hit the record with uid 10.
-     */
     #[Test]
-    #[Group('filter-defect')]
+    #[DataProvider('alternativeViewModes')]
+    public function searchInWorkspaceEvaluatesTranslationsChangedInsideTheWorkspace(string $viewMode): void
+    {
+        $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+
+        $toMatch = $this->add('tt_content', 'trans-to-match', ['header' => 'Plain parent one', 'CType' => 'text']);
+        $toMatchDe = $this->localizeRecord('tt_content', $toMatch, self::GERMAN);
+        $this->modifyRecord('tt_content', $toMatchDe, ['header' => 'Plain german one']);
+
+        $toMiss = $this->add('tt_content', 'trans-to-miss', ['header' => 'Plain parent two', 'CType' => 'text']);
+        $toMissDe = $this->localizeRecord('tt_content', $toMiss, self::GERMAN);
+        $this->modifyRecord('tt_content', $toMissDe, ['header' => 'Draftterm live german']);
+
+        $parentVersionedMatch = $this->add('tt_content', 'parent-versioned-match', ['header' => 'Plain parent three', 'CType' => 'text']);
+        $parentVersionedMatchDe = $this->localizeRecord('tt_content', $parentVersionedMatch, self::GERMAN);
+        $this->modifyRecord('tt_content', $parentVersionedMatchDe, ['header' => 'Plain german three']);
+
+        $parentVersionedMiss = $this->add('tt_content', 'parent-versioned-miss', ['header' => 'Plain parent four', 'CType' => 'text']);
+        $parentVersionedMissDe = $this->localizeRecord('tt_content', $parentVersionedMiss, self::GERMAN);
+        $this->modifyRecord('tt_content', $parentVersionedMissDe, ['header' => 'Draftterm live four']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $toMatchDe, ['header' => 'Draftterm changed in ws']);
+        $this->modifyRecord('tt_content', $toMissDe, ['header' => 'Term removed in ws']);
+        $this->modifyRecord('tt_content', $parentVersionedMatch, ['header' => 'Parent edited in ws']);
+        $this->modifyRecord('tt_content', $parentVersionedMatchDe, ['header' => 'Draftterm changed with edited parent']);
+        $this->modifyRecord('tt_content', $parentVersionedMiss, ['header' => 'Parent edited four']);
+        $this->modifyRecord('tt_content', $parentVersionedMissDe, ['header' => 'Term removed with edited parent']);
+
+        $list = $this->renderList(self::STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => $viewMode,
+            'searchTerm' => 'draftterm',
+            'languages' => ['0', '1'],
+        ]);
+
+        $this->assertListedAndCounted(['parent-versioned-match', 'trans-to-match'], $list, 'tt_content');
+    }
+
+    #[Test]
+    #[DataProvider('alternativeViewModes')]
+    public function numericSearchInWorkspaceMatchesShownUidAndNotPhysicalVersionUid(string $viewMode): void
+    {
+        $liveUid = $this->add('tt_content', 'edited', ['header' => 'Live record', 'CType' => 'text']);
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $liveUid, ['header' => 'Workspace edited record']);
+
+        $versionRow = $this->rawRows('tt_content', 't3ver_wsid = ' . self::WORKSPACE . ' AND t3ver_oid = ' . $liveUid)[0] ?? [];
+        $versionUid = is_numeric($versionRow['uid'] ?? null) ? (int)$versionRow['uid'] : 0;
+        self::assertGreaterThan(0, $versionUid);
+        self::assertNotSame($liveUid, $versionUid);
+
+        $byLiveUid = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode, 'searchTerm' => (string)$liveUid]);
+        $this->assertListedAndCounted(['edited'], $byLiveUid, 'tt_content');
+
+        $byVersionUid = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode, 'searchTerm' => (string)$versionUid]);
+        $this->assertListedAndCounted([], $byVersionUid, 'tt_content', 'Searching by the physical version uid must not match the record.');
+    }
+
+    #[Test]
     public function searchInWorkspaceTreatsOnlyIntegersAsUidLikeInLive(): void
     {
         foreach (range(1, 10) as $number) {

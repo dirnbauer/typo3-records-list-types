@@ -6,7 +6,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Backend\Controller\RecordListDownloadController;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
@@ -115,16 +114,7 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         $this->assertEveryUrlKeepsTheFilter($links);
     }
 
-    /**
-     * H11, confirmed for the classic List View. The page browser is rendered
-     * by core's DatabaseRecordList::renderListNavigation() from listURL(),
-     * which only knows id, table, searchTerm, search_levels, sortField,
-     * sortRev and languages. "recordFilters" exists nowhere but in the
-     * request (RecordFilterStateService::getActiveValuesForTable()), so the
-     * second page of a filtered list is the second page of the unfiltered one.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function paginationLinksOfTheClassicListViewKeepTheFilter(): void
     {
         $this->seedNeedles();
@@ -136,12 +126,7 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         $this->assertEveryUrlKeepsTheFilter($links);
     }
 
-    /**
-     * The visible consequence of the defect above: following the "next page"
-     * link of a filtered classic list.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function followingThePageBrowserOfTheClassicListViewStaysInTheFilteredList(): void
     {
         $this->seedNeedles();
@@ -166,15 +151,7 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         );
     }
 
-    /**
-     * New finding. The pointer is taken as is; a page beyond the last one
-     * yields no rows and the single-table view then renders the empty state
-     * for "the filters match nothing" while the heading reports matches
-     * (Classes/Controller/RecordListController.php:548-559 and 746). It happens
-     * when records leave the result while the editor is on the last page.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('alternativeViewModes')]
     public function pointerBeyondTheLastPageDoesNotClaimThatNothingMatches(string $viewMode): void
     {
@@ -206,12 +183,7 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         $this->assertEveryUrlKeepsTheFilter($links);
     }
 
-    /**
-     * H11, confirmed for the classic List View: the column header sort links
-     * come from core's listURL() and drop "recordFilters".
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function sortingLinksOfTheClassicListViewKeepTheFilter(): void
     {
         $this->seedNeedles();
@@ -255,13 +227,7 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         }
     }
 
-    /**
-     * H11, confirmed for the classic List View: the edit links are rendered
-     * by core with returnUrl = listURL(), so closing the edit form returns to
-     * the unfiltered list.
-     */
     #[Test]
-    #[Group('filter-defect')]
     public function editReturnUrlsOfTheClassicListViewLeadBackToTheFilteredPage(): void
     {
         $this->seedNeedles();
@@ -286,23 +252,16 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
             static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['displayMode'])
                 && !isset(RenderedRecordList::queryOf($href)['sort'])
                 && !isset(RenderedRecordList::queryOf($href)['CB'])
+                && !isset(RenderedRecordList::queryOf($href)['clipBoard'])
+                && !isset(RenderedRecordList::queryOf($href)['searchBox'])
+                && !isset(RenderedRecordList::queryOf($href)['languages'])
                 && (RenderedRecordList::queryOf($href)['filters'] ?? '') !== '0',
         ));
         self::assertCount(4, $links, 'Fixture check: one link per view mode.');
         $this->assertEveryUrlKeepsTheFilter($links);
     }
 
-    /**
-     * New finding (H11). The "View" dropdown in the docheader is filled by
-     * core's getDocHeaderButtons(); its "Show search" and "Show clipboard"
-     * toggles are built by createModuleUri() from id, table and searchTerm
-     * only. The extension reuses that method for the alternative views
-     * (Classes/Controller/RecordListController.php:384) and never adds its
-     * own state, so toggling the clipboard or the search box drops the
-     * active filter (and the displayMode) in every view.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function docHeaderTogglesKeepTheFilter(string $viewMode): void
     {
@@ -319,35 +278,77 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         $this->assertEveryUrlKeepsTheFilter($links);
     }
 
+    #[Test]
+    #[DataProvider('viewModes')]
+    public function docHeaderLanguageSelectorKeepsTheFilter(string $viewMode): void
+    {
+        $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+        $this->seedNeedles();
+
+        $list = $this->renderSecondPage($viewMode);
+
+        $links = array_values(array_filter(
+            $list->hrefs('.module-docheader a.dropdown-item'),
+            static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['languages']),
+        ));
+        self::assertNotSame([], $links, 'Fixture check: language selector links are rendered.');
+        $this->assertEveryUrlKeepsTheFilter($links);
+        foreach ($links as $href) {
+            $query = RenderedRecordList::queryOf($href);
+            self::assertSame($viewMode, $query['displayMode'] ?? null);
+            self::assertArrayNotHasKey('pointer', $query, 'Language switches reset the pointer.');
+        }
+    }
+
     /**
-     * New finding. The download button comes from core's
-     * DatabaseRecordList::createActionButtonDownload(); its arguments are id,
-     * table, searchString, searchLevels, sortField and sortRev. The download
-     * request therefore reaches RecordFilterQueryListener without
-     * "recordFilters" and exports every record of the table, while the
-     * button label announces the filtered number ("Download 7 records").
+     * The rendered list exposes the active filter state for RecordFilters.js,
+     * which appends it to #downloadSettingsForm on submit; core's download
+     * route receives recordFilters in the POST body and exports only the
+     * matching parent records (plus any permitted translations core appends).
      */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function downloadOfAFilteredListContainsTheFilteredRecordsOnly(string $viewMode): void
     {
         $this->seedNeedles();
+        $unfiltered = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
+        self::assertNull($unfiltered->activeFiltersState(), 'Unfiltered lists must not expose an active-filter marker.');
+
         $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER));
         self::assertSame(7, $list->headingCount('tt_content'), 'Fixture check: the list is filtered.');
+        self::assertSame(
+            ['table' => 'tt_content', 'values' => self::FILTER],
+            $list->activeFiltersState(),
+            'The rendered list must expose the active table and filter values for RecordFilters.js.',
+        );
         $settingsUrl = $list->attributeValues('typo3-recordlist-record-download-button', 'url')[0] ?? null;
         self::assertIsString($settingsUrl, 'Fixture check: the download button is rendered.');
         $announced = $list->attributeValues('typo3-recordlist-record-download-button', 'ok')[0] ?? '';
 
-        // The download dialog posts the arguments of its settings URL plus the chosen format.
+        // The download dialog posts the arguments of its settings URL plus the
+        // chosen format and the active recordFilters injected by RecordFilters.js.
         $arguments = RenderedRecordList::queryOf($settingsUrl);
         unset($arguments['token']);
-        $csv = $this->download($arguments + ['format' => 'csv', 'filename' => 'export', 'allColumns' => '1', 'rawValues' => '1']);
+        $csv = $this->download($arguments + [
+            'format' => 'csv',
+            'filename' => 'export',
+            'allColumns' => '1',
+            'rawValues' => '1',
+            'recordFilters' => ['tt_content' => self::FILTER],
+        ]);
+
+        $exportedParentUids = $this->extractCsvParentUids($csv);
+        $expectedParentUids = array_map(
+            fn(int $number): int => $this->uid('tt_content', 'needle-' . $number),
+            range(1, 7),
+        );
+        sort($exportedParentUids);
+        sort($expectedParentUids);
 
         self::assertSame(
-            ['needle records' => 7, 'other records' => 0],
-            ['needle records' => substr_count($csv, 'Needle '), 'other records' => substr_count($csv, 'Other')],
-            'The button says "' . $announced . '"; the export must hold the same seven records.',
+            $expectedParentUids,
+            $exportedParentUids,
+            'The button says "' . $announced . '"; the export must hold the same seven parent records and not "Other".',
         );
     }
 
@@ -479,17 +480,7 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         self::assertSame(8, $overview->headingCount('tt_content'), 'The overview itself counts unfiltered.');
     }
 
-    /**
-     * H6, confirmed in the single-table view. hasActiveValuesForTable() only
-     * looks at the request (Classes/Service/RecordFilterStateService.php:82-99)
-     * and the controller hands its result to buildEmptyState()
-     * (Classes/Controller/RecordListController.php:533 and 746) without asking
-     * whether any of the submitted ids is a configured filter. A value for a
-     * filter that is disabled, removed or unknown is not applied, yet an empty
-     * table then says that "the current filters" match nothing.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('alternativeViewModes')]
     public function emptyTableIsNotReportedAsFilteredWhenNoSubmittedValueBelongsToAFilter(string $viewMode): void
     {
@@ -543,6 +534,43 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
         self::assertInstanceOf(RecordListDownloadController::class, $controller);
 
         return (string)$controller->handleDownloadRequest($request)->getBody();
+    }
+
+    /**
+     * Extracts uids of exported default-language / free-mode parent rows
+     * (l18n_parent = 0) from core's raw CSV export so permitted translations
+     * appended by core do not skew the assertion.
+     *
+     * @return list<int>
+     */
+    private function extractCsvParentUids(string $csv): array
+    {
+        $rawLines = preg_split('/\r\n|\r|\n/', trim($csv));
+        $lines = array_values(array_filter(
+            is_array($rawLines) ? $rawLines : [],
+            static fn(string $line): bool => trim($line) !== '',
+        ));
+        self::assertNotSame([], $lines, 'CSV export must contain a header row.');
+
+        $header = str_getcsv($lines[0], ',', '"', '');
+        $uidColumn = array_search('uid', $header, true);
+        $parentColumn = array_search('l18n_parent', $header, true);
+        self::assertIsInt($uidColumn, 'CSV header must include a uid column.');
+
+        $parentUids = [];
+        foreach (array_slice($lines, 1) as $line) {
+            $columns = str_getcsv($line, ',', '"', '');
+            $parentValue = is_int($parentColumn) ? (int)($columns[$parentColumn] ?? 0) : 0;
+            if ($parentValue !== 0) {
+                continue;
+            }
+            $uidValue = $columns[$uidColumn] ?? null;
+            if (is_numeric($uidValue)) {
+                $parentUids[] = (int)$uidValue;
+            }
+        }
+
+        return $parentUids;
     }
 
     private function seedNeedles(string $additionalTsConfig = ''): void

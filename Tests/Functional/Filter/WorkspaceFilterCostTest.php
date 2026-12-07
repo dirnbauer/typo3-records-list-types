@@ -6,7 +6,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
@@ -92,21 +91,9 @@ final class WorkspaceFilterCostTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * H12, confirmed. With a filter or search term in a workspace
-     * getRecordCountUsingDbList() delegates to getRecordsUsingDbList() without
-     * a limit (Classes/Controller/RecordListController.php:1029-1037). That
-     * method builds the complete view data of every matching record,
-     * thumbnail lookup included (line 973), although only the count is
-     * needed. renderViewContent() runs it for the total count (line 534), for
-     * the search count (line 539) and for the page itself (line 549), and
-     * getSearchableTables() once more per table in the overview (line 842).
-     * A page that displays 20 records looks up a thumbnail for every match,
-     * two to three times.
-     *
      * @param array<string, mixed> $query
      */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('workspaceScenarios')]
     public function workspaceListLooksUpThumbnailsForTheDisplayedRecordsOnly(array $query): void
     {
@@ -128,17 +115,14 @@ final class WorkspaceFilterCostTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * H12, new finding. Every call of getFiltersForTable() rebuilds all
-     * filters, and the category filter loads its options from sys_category
-     * each time (Classes/Service/RecordFilterConfigurationService.php:402-412).
-     * Nothing caches the result. In LIVE that is five identical queries per
-     * request. In a workspace matchesDeferredWorkspaceEvaluation() calls
-     * getFiltersForTable() three times for every candidate row
-     * (Classes/Service/RecordFilterQueryService.php:122, 128 and 133), so the
-     * options are loaded six times per matching record of a filtered list.
+     * Category options are loaded at most once per request via
+     * RecordFilterConfigurationService (cached per request). TYPO3 core's
+     * PageLanguageInformationService::getOrphanedLanguageIds() also runs one
+     * language-check SELECT on sys_category per uncached request, so we count
+     * category-option queries (selecting title) directly as well as asserting
+     * workspace matches LIVE.
      */
     #[Test]
-    #[Group('filter-defect')]
     public function workspaceFilterLoadsTheCategoryOptionsOncePerRequest(): void
     {
         $this->seedContent(self::MANY);
@@ -148,26 +132,30 @@ final class WorkspaceFilterCostTest extends AbstractRecordFilterTestCase
 
         self::assertLessThanOrEqual(
             1,
-            $workspace['perTable']['sys_category'] ?? 0,
+            $live['categoryOptionQueries'],
+            sprintf('Category-option queries in LIVE: %d.', $live['categoryOptionQueries']),
+        );
+        self::assertLessThanOrEqual(
+            1,
+            $workspace['categoryOptionQueries'],
             sprintf(
-                'sys_category queries for one filtered page view: %d in LIVE, %d in the workspace (%d matching records).',
-                $live['perTable']['sys_category'] ?? 0,
-                $workspace['perTable']['sys_category'] ?? 0,
+                'Category-option queries for one filtered page view: %d in LIVE, %d in the workspace (%d matching records).',
+                $live['categoryOptionQueries'],
+                $workspace['categoryOptionQueries'],
                 self::MANY,
             ),
+        );
+        self::assertSame(
+            $live['perTable']['sys_category'] ?? 0,
+            $workspace['perTable']['sys_category'] ?? 0,
+            'Total sys_category queries must not grow in a workspace.',
         );
     }
 
     /**
-     * H12, the sum. Evaluating a filter after the workspace overlay has to
-     * visit every candidate row, and BackendUtility::workspaceOL() costs one
-     * query per row; that much is inherent in the approach. The test allows
-     * two queries per additional candidate record. Measured are 6 to 16.
-     *
      * @param array<string, mixed> $query
      */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('workspaceScenarios')]
     public function costOfAWorkspaceListGrowsByAtMostTwoQueriesPerMatchingRecord(array $query): void
     {
@@ -202,7 +190,7 @@ final class WorkspaceFilterCostTest extends AbstractRecordFilterTestCase
      * Renders one page view and returns what it cost.
      *
      * @param array<string, mixed> $query
-     * @return array{total: int, rows: int, heading: int|null, perTable: array<string, int>}
+     * @return array{total: int, rows: int, heading: int|null, perTable: array<string, int>, categoryOptionQueries: int}
      */
     private function measure(int $workspace, array $query): array
     {
@@ -217,12 +205,17 @@ final class WorkspaceFilterCostTest extends AbstractRecordFilterTestCase
         $this->switchWorkspace(self::LIVE);
 
         $list = new RenderedRecordList((string)$response->getBody());
+        $categoryOptionQueries = count(array_filter(
+            $statements,
+            static fn(string $sql): bool => preg_match('/^\s*SELECT\b.*\btitle\b.*\bFROM\s+[`"]?sys_category\b/is', $sql) === 1,
+        ));
 
         return [
             'total' => count($statements),
             'rows' => count($list->uids('tt_content')),
             'heading' => $list->headingCount('tt_content'),
             'perTable' => QueryLog::selectsPerTable($statements),
+            'categoryOptionQueries' => $categoryOptionQueries,
         ];
     }
 

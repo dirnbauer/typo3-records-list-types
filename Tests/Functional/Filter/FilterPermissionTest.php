@@ -6,7 +6,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
@@ -33,15 +32,7 @@ final class FilterPermissionTest extends AbstractRecordFilterTestCase
         }
         TSCONFIG;
 
-    /**
-     * H8, confirmed. getFiltersForTable() builds the filters from Page
-     * TSconfig and TCA alone (Classes/Service/RecordFilterConfigurationService.php:37-59);
-     * neither it nor fieldExists() (lines 95-117) asks
-     * $backendUser->check('non_exclude_fields', ...). Filters on fields the
-     * editor has no access to are offered with their option labels.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function filtersOnExcludeFieldsWithoutPermissionAreNotOffered(string $viewMode): void
     {
@@ -58,14 +49,9 @@ final class FilterPermissionTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * H8, confirmed: the same filters are also applied, which makes them an
-     * oracle. One request per candidate value tells the editor the stored
-     * value of a field core hides from them.
-     *
      * @param array<string, mixed> $filter
      */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('oracleFilters')]
     public function filtersOnExcludeFieldsWithoutPermissionAreNotApplied(array $filter, string $viewMode): void
     {
@@ -94,13 +80,7 @@ final class FilterPermissionTest extends AbstractRecordFilterTestCase
         }
     }
 
-    /**
-     * The default "title" filter of tt_content searches header, subheader
-     * and bodytext. For an editor without access to "subheader" it still
-     * searches that field.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function defaultTextFilterDoesNotSearchExcludeFieldsTheEditorMayNotRead(string $viewMode): void
     {
@@ -110,6 +90,20 @@ final class FilterPermissionTest extends AbstractRecordFilterTestCase
         $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'takeover']));
 
         $this->assertListed([], $list, 'tt_content', '"takeover" only occurs in the subheader of "secret".');
+    }
+
+    #[Test]
+    #[DataProvider('viewModes')]
+    public function filtersDroppedForMissingPermissionsEmitNoWarningAndNoEmptyPanel(string $viewMode): void
+    {
+        $this->seedSecrets("mod.web_list.filters.table.tt_content {\n fields = layout,sub\n layout.type = select\n layout.field = header_layout\n sub.type = text\n sub.field = subheader\n}");
+        $this->logInEditorWithoutExcludeFields();
+
+        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
+
+        self::assertSame([], $list->filterIds('tt_content'));
+        self::assertSame([], $list->filterWarnings());
+        self::assertFalse($list->hasFilterPanel(), 'Dropping filters for missing permissions must neither show warnings nor render an empty panel.');
     }
 
     /**

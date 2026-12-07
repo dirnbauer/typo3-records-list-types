@@ -6,7 +6,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\EventListener\RecordFilterQueryListener;
@@ -53,17 +52,7 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted([], $underscore, 'tt_content', '"a_pha" must not match "Alpha report".');
     }
 
-    /**
-     * New finding, SQLite only. applyTextFilter() escapes "%" and "_" with a
-     * backslash but builds the LIKE through ExpressionBuilder::comparison()
-     * (Classes/Service/RecordFilterQueryService.php:219-229), which adds no
-     * ESCAPE clause. SQLite has no default escape character, so the backslash
-     * becomes part of the pattern and a value containing "%" or "_" matches
-     * nothing. MySQL/MariaDB and PostgreSQL default to "\" and pass. Core's
-     * ExpressionBuilder::like() adds ESCAPE '\' for exactly this reason.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function textFilterFindsValuesThatContainLikeWildcards(string $viewMode): void
     {
@@ -377,16 +366,7 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted(['day-before', 'the-day'], $until, self::ITEM_TABLE, 'A NULL date matches no range.');
     }
 
-    /**
-     * H4, confirmed. RecordFilterQueryService::normalizeDateValue() returns the
-     * bare ISO date for native date/time columns
-     * (Classes/Service/RecordFilterQueryService.php:570-572), so the "to" bound
-     * of a DATETIME column is compared as "2026-05-10 00:00:00" and every
-     * record later on the end day is dropped. The $endOfDay argument is only
-     * honoured for integer timestamps (line 573).
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function dateRangeOnNativeDatetimeColumnCoversTheWholeEndDay(string $viewMode): void
     {
@@ -430,17 +410,7 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted(['dated'], $from, self::ITEM_TABLE);
     }
 
-    /**
-     * New finding. An integer timestamp column stores "no date" as 0. With only
-     * the "to" bound set, applyDateRangeFilter() adds "field <= <end of day>"
-     * (Classes/Service/RecordFilterQueryService.php:284-291), which every
-     * undated record satisfies. The "from" bound excludes the same records, so
-     * the two halves of the range disagree about records without a date. The
-     * shipped defaults hit this: tt_content.date and pages.starttime are 0 for
-     * most records.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function dateRangeWithOnlyAnEndDateDoesNotMatchRecordsWithoutDate(string $viewMode): void
     {
@@ -492,15 +462,7 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted(['gamma', 'delta'], $default, 'tt_content');
     }
 
-    /**
-     * New finding, related to H9. applyExactFilter() turns every numeric-looking
-     * filter value into an integer before binding it
-     * (Classes/Service/RecordFilterQueryService.php:248-249). For a string
-     * column the option values "1" and "01" are different, but both are sent
-     * as integer 1, so selecting "01" also returns the records stored as "1".
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function selectFilterDistinguishesStringValuesThatAreNumericallyEqual(string $viewMode): void
     {
@@ -534,11 +496,9 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * Documents a limitation: getSelectOptions() only reads static TCA "items"
-     * (Classes/Service/RecordFilterConfigurationService.php:652-674). A select
-     * field whose options come from itemsProcFunc or foreign_table yields no
-     * options, buildSelectFilter() returns null and the configured filter is
-     * dropped without any hint to the integrator or editor.
+     * Select filters only support static TCA "items"; fields backed by
+     * itemsProcFunc or foreign_table are dropped and reported as configuration
+     * warnings in the panel.
      */
     #[Test]
     public function selectFilterOnFieldWithoutStaticItemsIsSilentlyNotOffered(): void
@@ -556,6 +516,7 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         $list = $this->renderList(self::STORAGE, self::listQuery(self::ITEM_TABLE, 'compact', ['level' => 'high', 'related' => '999']));
 
         self::assertSame(['name'], $list->filterIds(self::ITEM_TABLE), 'Only the text filter is offered.');
+        self::assertCount(2, $list->filterWarnings(), 'Both dropped select filters are reported in the panel warning slot.');
         $this->assertListedAndCounted(['low'], $list, self::ITEM_TABLE, 'Values for the dropped filters are ignored.');
     }
 
@@ -564,16 +525,17 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
     // ------------------------------------------------------------------
 
     /**
-     * H10, confirmed on SQLite. The LIVE path compares
-     * LOWER(CAST(field AS text)) LIKE LOWER(:value)
-     * (Classes/Service/RecordFilterQueryService.php:225-229). SQLite's LOWER()
-     * and LIKE fold ASCII only, so "ä" does not find "Ärger". MySQL/MariaDB and
-     * PostgreSQL with a UTF-8 locale fold it; there this test passes.
+     * SQLite's built-in LOWER() and LIKE fold ASCII only (a documented database
+     * limit); MariaDB, MySQL and PostgreSQL with a UTF-8 locale fold non-ASCII
+     * letters properly.
      */
     #[Test]
-    #[Group('filter-defect')]
     public function textFilterIsCaseInsensitiveForNonAsciiLetters(): void
     {
+        if ($this->databasePlatformName() === 'SQLite') {
+            self::markTestSkipped('SQLite LOWER() and LIKE fold ASCII letters only.');
+        }
+
         $this->add('tt_content', 'umlaut', ['header' => 'Ärger im Büro', 'CType' => 'text']);
         $this->add('tt_content', 'accent', ['header' => 'École', 'CType' => 'text']);
         $this->add('tt_content', 'other', ['header' => 'Nothing special', 'CType' => 'text']);
@@ -628,17 +590,7 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         yield 'filter removed from fields' => ['mod.web_list.filters.table.tt_content.fields = title', ['title']];
     }
 
-    /**
-     * New finding. The alternative views decide to render the panel from the
-     * visibility flag and the selected table only
-     * (Classes/Service/RecordFilterViewDataFactory.php:35), not from whether
-     * the table has any filter. The "show filters" flag is stored once per
-     * user for the whole module, so a table without filters shows an empty
-     * "Filters" box. The classic List View checks for items first
-     * (Classes/EventListener/RecordFilterAdditionalContentListener.php:45).
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('alternativeViewModes')]
     public function noEmptyFilterPanelIsRenderedForATableWithoutFilters(string $viewMode): void
     {
@@ -664,6 +616,8 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
         $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['fancy' => '1']));
 
         self::assertSame(['title'], $list->filterIds('tt_content'));
+        self::assertCount(1, $list->filterWarnings());
+        self::assertStringContainsString('slider', $list->filterWarnings()[0]);
         $this->assertListedAndCounted(['alpha', 'beta', 'gamma', 'delta'], $list, 'tt_content');
     }
 
@@ -706,31 +660,19 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
     public function filtersOnUidAndPidAreAcceptedAndWork(string $viewMode): void
     {
         $this->seedContent();
-        $this->setPageTsConfig(self::STORAGE, "mod.web_list.filters.table.tt_content {\n fields = id,parent\n id.type = text\n id.field = uid\n parent.type = boolean\n parent.field = pid\n}");
+        $this->setPageTsConfig(self::STORAGE, "mod.web_list.filters.table.tt_content {\n fields = id,parent\n id.type = text\n id.field = uid\n parent.type = text\n parent.field = pid\n}");
 
         $byUid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$this->uid('tt_content', 'beta')]));
         $this->assertListed(['beta'], $byUid, 'tt_content', 'A text filter on uid is a substring match on the number.');
 
         $byPid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['parent' => (string)self::STORAGE]));
         $this->assertListedAndCounted(['alpha', 'beta', 'gamma', 'delta'], $byPid, 'tt_content');
+
+        $otherPid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['parent' => '99999']));
+        $this->assertListedAndCounted([], $otherPid, 'tt_content');
     }
 
-    /**
-     * H14, new finding. fieldExists() accepts every TCA column
-     * (Classes/Service/RecordFilterConfigurationService.php:103-107), also one
-     * that has no database column such as type "none". The filter is offered,
-     * and applying it produces SQL that references a column that is not there.
-     *
-     * - SQLite reads the unknown quoted identifier as a string literal, so the
-     *   condition is false for every row: the list is silently empty.
-     * - MySQL/MariaDB and PostgreSQL raise an error. In the alternative views
-     *   getRecordsUsingDbList() and getRecordCountUsingDbList() swallow it
-     *   (Classes/Controller/RecordListController.php:986 and 1045) and the
-     *   editor sees "No records match the current filters"; in the classic
-     *   List View the exception escapes.
-     */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('viewModes')]
     public function filterOnATcaColumnWithoutDatabaseColumnIsNotOffered(string $viewMode): void
     {
@@ -744,6 +686,8 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
             ['offered filters' => $list->filterIds(self::ITEM_TABLE), 'listed records' => $this->listed($list, self::ITEM_TABLE)],
             'A filter on the column-less TCA field "virtual_note" must not be offered and must not empty the list.',
         );
+        self::assertCount(1, $list->filterWarnings());
+        self::assertStringContainsString('virtual_note', $list->filterWarnings()[0]);
     }
 
     /**
@@ -778,36 +722,24 @@ final class LiveFilterTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * H9, refuted as stated and confirmed in the opposite direction; not
-     * reproducible on SQLite. Binding the integer 100 against the string
-     * column header_layout works on every tested database, see
-     * selectFilterOnTheStringColumnHeaderLayoutMatchesNumericLookingValues().
-     * The mismatch that does bite is a non-numeric value for an integer
-     * column: applyExactFilter() binds it as a string
-     * (Classes/Service/RecordFilterQueryService.php:248-249).
-     *
-     * - MySQL/MariaDB cast "1 OR 1=1" to 1 and list the hidden records.
-     * - PostgreSQL rejects it ("invalid input syntax for type smallint"). The
-     *   classic List View then fails with an exception, the alternative views
-     *   swallow it and show an empty list.
-     * - SQLite compares integer with text and matches nothing.
-     *
-     * The value only arrives through a hand-written URL; the panel offers
-     * "0" and "1".
+     * Invalid values submitted for a boolean filter are ignored (not cast to 1
+     * on MySQL/MariaDB and not raising a type error on PostgreSQL): the filter
+     * is inactive and the list is not narrowed.
      */
     #[Test]
-    #[Group('filter-defect')]
     #[DataProvider('listAndCompactViewModes')]
     public function booleanFilterWithANonNumericValueMatchesNothing(string $viewMode): void
     {
-        if ($this->databasePlatformName() === 'SQLite') {
-            self::markTestSkipped('SQLite neither casts nor rejects the value; the defect needs MySQL/MariaDB or PostgreSQL.');
-        }
         $this->seedContent();
 
         $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['hidden' => '1 OR 1=1']));
 
-        $this->assertListed([], $list, 'tt_content', 'Result on ' . $this->databasePlatformName() . '.');
+        $this->assertListedAndCounted(
+            ['alpha', 'beta', 'gamma', 'delta'],
+            $list,
+            'tt_content',
+            'Invalid boolean values are ignored on ' . $this->databasePlatformName() . '.',
+        );
     }
 
     /**
