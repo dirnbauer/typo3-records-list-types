@@ -876,8 +876,17 @@
     font-weight: 600;
 }
 
+/* A card is 280 px wide: the heading gives way before the badge wraps ("Alle Sprachen übersetzt"). */
+.canvasview .gridview-card__translations-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .canvasview .gridview-card__translations-summary {
     display: inline-flex;
+    flex: none;
     margin-inline-start: auto;
 }
 
@@ -885,6 +894,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+    white-space: nowrap;
     padding: 0.0625rem 0.375rem;
     border-radius: 999px;
     background: var(--typo3-surface-container-default);

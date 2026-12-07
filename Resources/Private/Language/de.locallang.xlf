@@ -1015,7 +1015,7 @@
       </notes>
       <segment state="final">
         <source>Press Enter to edit the record. Press Space to select it and reach its actions.</source>
-        <target>Eingabetaste drücken, um den Datensatz zu bearbeiten. Leertaste drücken, um ihn auszuwählen und seine Aktionen zu erreichen.</target>
+        <target>Eingabetaste: Datensatz bearbeiten. Leertaste: Datensatz auswählen und zu seinen Aktionen wechseln.</target>
       </segment>
     </unit>
     <unit id="canvas.notice.narrow">
@@ -1096,7 +1096,7 @@
       </notes>
       <segment state="final">
         <source>Fit to screen</source>
-        <target>An Bildschirm anpassen</target>
+        <target>Alles einpassen</target>
       </segment>
     </unit>
     <unit id="canvas.zoom.level">
@@ -1150,7 +1150,7 @@
       </notes>
       <segment state="final">
         <source>{matches} of {total} match</source>
-        <target>{matches} von {total} passen</target>
+        <target>{matches} von {total} gefunden</target>
       </segment>
     </unit>
     <unit id="canvas.filter.current">
@@ -1267,7 +1267,7 @@
       </notes>
       <segment state="final">
         <source>Arrange mode on. Drag cards and tables, or select one and use Move.</source>
-        <target>Anordnen ist an. Karten und Tabellen ziehen oder eine auswählen und „Verschieben“ nutzen.</target>
+        <target>Anordnen eingeschaltet. Karten und Tabellen ziehen, oder eine auswählen und „Verschieben“ verwenden.</target>
       </segment>
     </unit>
     <unit id="canvas.arrange.off">
@@ -1276,7 +1276,7 @@
       </notes>
       <segment state="final">
         <source>Arrange mode off</source>
-        <target>Anordnen ist aus</target>
+        <target>Anordnen ausgeschaltet</target>
       </segment>
     </unit>
     <unit id="canvas.beta">
@@ -1465,7 +1465,7 @@
       </notes>
       <segment state="final">
         <source>Moving {title}. Use the arrow keys, or click a place on the canvas. Press Enter to drop, Escape to cancel.</source>
-        <target>{title} wird verschoben. Pfeiltasten verwenden oder eine Stelle auf dem Canvas anklicken. Eingabetaste zum Ablegen, Escape zum Abbrechen.</target>
+        <target>{title} wird verschoben. Pfeiltasten verwenden oder eine Stelle auf dem Canvas anklicken. Eingabetaste legt ab, Escape bricht ab.</target>
       </segment>
     </unit>
     <unit id="canvas.move.blocked">
@@ -1492,7 +1492,7 @@
       </notes>
       <segment state="final">
         <source>Move cancelled. {title} is back in its place.</source>
-        <target>Verschieben abgebrochen. {title} ist wieder an seinem Platz.</target>
+        <target>Verschieben abgebrochen. {title} ist wieder am alten Platz.</target>
       </segment>
     </unit>
     <unit id="canvas.save.failed">
@@ -1510,7 +1510,7 @@
       </notes>
       <segment state="final">
         <source>It stays on screen as it is and is saved with your next move.</source>
-        <target>Sie bleibt auf dem Bildschirm, wie sie ist, und wird mit der nächsten Verschiebung gespeichert.</target>
+        <target>Sie bleibt auf dem Bildschirm erhalten und wird beim nächsten Verschieben gespeichert.</target>
       </segment>
     </unit>
     <unit id="canvas.reset.confirm">
@@ -1519,7 +1519,7 @@
       </notes>
       <segment state="final">
         <source>All cards and tables return to the automatic layout. This cannot be undone.</source>
-        <target>Alle Karten und Tabellen kehren zur automatischen Anordnung zurück. Das kann nicht rückgängig gemacht werden.</target>
+        <target>Alle Karten und Tabellen kehren zur automatischen Anordnung zurück. Das lässt sich nicht rückgängig machen.</target>
       </segment>
     </unit>
     <unit id="canvas.reset.done">
