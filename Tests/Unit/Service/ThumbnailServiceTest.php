@@ -171,6 +171,48 @@ final class ThumbnailServiceTest extends TestCase
         self::assertNull($this->subject->getFirstImage('tt_content', 1, 'image'));
     }
 
+    #[Test]
+    public function getFirstImageSkipsHiddenFileReferences(): void
+    {
+        $hiddenImg = self::createStub(File::class);
+        $hiddenImg->method('getMimeType')->willReturn('image/png');
+        $hiddenRef = self::createStub(FileReference::class);
+        $hiddenRef->method('getOriginalFile')->willReturn($hiddenImg);
+        $hiddenRef->method('getProperty')->willReturnMap([['hidden', 1]]);
+
+        $visibleImg = self::createStub(File::class);
+        $visibleImg->method('getMimeType')->willReturn('image/jpeg');
+        $visibleRef = self::createStub(FileReference::class);
+        $visibleRef->method('getOriginalFile')->willReturn($visibleImg);
+        $visibleRef->method('getProperty')->willReturnMap([['hidden', 0]]);
+
+        $this->fileRepositoryMock
+            ->method('findByRelation')
+            ->willReturn([$hiddenRef, $visibleRef]);
+
+        self::assertSame($visibleImg, $this->subject->getFirstImage('tt_content', 1, 'image'));
+        self::assertSame($visibleRef, $this->subject->getFirstFileReference('tt_content', 1, 'image'));
+        self::assertSame([$visibleImg], $this->subject->getAllImages('tt_content', 1, 'image'));
+    }
+
+    #[Test]
+    public function getFirstImageReturnsNullWhenAllReferencesAreHidden(): void
+    {
+        $hiddenImg = self::createStub(File::class);
+        $hiddenImg->method('getMimeType')->willReturn('image/png');
+        $hiddenRef = self::createStub(FileReference::class);
+        $hiddenRef->method('getOriginalFile')->willReturn($hiddenImg);
+        $hiddenRef->method('getProperty')->willReturnMap([['hidden', 1]]);
+
+        $this->fileRepositoryMock
+            ->method('findByRelation')
+            ->willReturn([$hiddenRef]);
+
+        self::assertNull($this->subject->getFirstImage('tt_content', 1, 'image'));
+        self::assertNull($this->subject->getFirstFileReference('tt_content', 1, 'image'));
+        self::assertSame([], $this->subject->getAllImages('tt_content', 1, 'image'));
+    }
+
     // ========================================================================
     // getAllImages
     // ========================================================================
