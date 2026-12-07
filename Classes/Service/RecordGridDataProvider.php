@@ -9,6 +9,7 @@ use Doctrine\DBAL\ParameterType;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Database\Platform\PlatformInformation;
 use TYPO3\CMS\Core\Database\Query\Restriction\DeletedRestriction;
 use TYPO3\CMS\Core\Database\Query\Restriction\WorkspaceRestriction;
 use TYPO3\CMS\Core\Imaging\IconFactory;
@@ -18,6 +19,7 @@ use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
+use Webconsulting\RecordsListTypes\Utility\WorkspaceOverlaySqlUtility;
 
 /**
  * RecordGridDataProvider - Fetches and enriches records for alternative view modes.
@@ -30,6 +32,7 @@ use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 final readonly class RecordGridDataProvider implements SingletonInterface
 {
     private const int MAX_SORT_LABEL_LENGTH = 40;
+    private const int TRANSLATION_PARAMETER_SAFETY_MARGIN = 50;
 
     public function __construct(
         private ConnectionPool $connectionPool,
@@ -40,6 +43,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         private Context $context,
         private TcaTableConfigurationService $tcaConfigurationService,
         private RecordFieldPermissionService $fieldPermissionService,
+        private RecordSortingService $recordSortingService,
     ) {}
 
     /**
@@ -466,6 +470,35 @@ final readonly class RecordGridDataProvider implements SingletonInterface
             return [];
         }
 
+        return $this->getTranslationsForRecordsByPage($table, [$pageId => array_values($parentUids)], $pageId);
+    }
+
+    /**
+     * Fetch connected translations for parent records spread across one or more
+     * pages in a constant number of queries (batched only by bind-parameter limit).
+     *
+     * @param string $table The database table name
+     * @param array<int, list<int>> $parentUidsByPage Page UID => list of parent identity UIDs
+     * @param int $configPageId Page UID used to resolve table configuration
+     * @return array<int, array<int, array<string, mixed>>> Parent identity UID => list of enriched translation records
+     */
+    public function getTranslationsForRecordsByPage(string $table, array $parentUidsByPage, int $configPageId): array
+    {
+        $normalizedByPage = [];
+        foreach ($parentUidsByPage as $pid => $uids) {
+            $filtered = array_values(array_unique(array_filter(
+                $uids,
+                static fn(int $uid): bool => $uid > 0,
+            )));
+            if ($filtered !== []) {
+                $normalizedByPage[$pid] = $filtered;
+            }
+        }
+
+        if ($normalizedByPage === []) {
+            return [];
+        }
+
         $tca = $this->getTca($table);
         $ctrl = $tca['ctrl'];
         $transOrigPointerField = is_string($ctrl['transOrigPointerField'] ?? null) ? $ctrl['transOrigPointerField'] : '';
@@ -475,52 +508,133 @@ final readonly class RecordGridDataProvider implements SingletonInterface
             return [];
         }
 
-        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $workspaceId = $this->getCurrentWorkspaceId();
+        $schema = $this->tcaSchemaFactory->has($table) ? $this->tcaSchemaFactory->get($table) : null;
+        $useWorkspaceOverlay = $schema !== null && WorkspaceOverlaySqlUtility::isWorkspaceOverlayActive($schema, $workspaceId);
 
-        $queryBuilder->getRestrictions()
-            ->removeAll()
-            ->add(GeneralUtility::makeInstance(DeletedRestriction::class))
-            ->add(GeneralUtility::makeInstance(WorkspaceRestriction::class, $this->getCurrentWorkspaceId()));
+        $connection = $this->connectionPool->getConnectionForTable($table);
+        $maxParams = max(
+            50,
+            PlatformInformation::getMaxBindParameters($connection->getDatabasePlatform()) - self::TRANSLATION_PARAMETER_SAFETY_MARGIN,
+        );
+        $batches = $this->packTranslationPageBatches($normalizedByPage, $maxParams);
 
-        $queryBuilder
-            ->select('*')
-            ->from($table)
-            ->where(
-                $queryBuilder->expr()->eq(
-                    'pid',
-                    $queryBuilder->createNamedParameter($pageId, ParameterType::INTEGER),
-                ),
-                $queryBuilder->expr()->in(
-                    $transOrigPointerField,
-                    $queryBuilder->createNamedParameter($parentUids, ArrayParameterType::INTEGER),
-                ),
-                $queryBuilder->expr()->gt(
-                    $languageField,
-                    $queryBuilder->createNamedParameter(0, ParameterType::INTEGER),
-                ),
-            )
-            ->orderBy($languageField, 'ASC');
-
-        $result = $queryBuilder->executeQuery();
-        $tableConfig = $this->configurationService->getTableConfig($table, $pageId);
+        $tableConfig = $this->configurationService->getTableConfig($table, $configPageId);
         $grouped = [];
+        $seenIdentitiesByParent = [];
 
-        while ($row = $result->fetchAssociative()) {
-            BackendUtility::workspaceOL($table, $row, -99, true);
-            if (!is_array($row)) {
-                continue;
+        foreach ($batches as $batch) {
+            $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+            $queryBuilder->getRestrictions()
+                ->removeAll()
+                ->add(GeneralUtility::makeInstance(DeletedRestriction::class))
+                ->add(GeneralUtility::makeInstance(WorkspaceRestriction::class, $workspaceId));
+
+            $expr = $queryBuilder->expr();
+            $pagePredicates = [];
+            foreach ($batch as $clause) {
+                $pagePredicates[] = (string)$expr->and(
+                    $expr->eq(
+                        'pid',
+                        $queryBuilder->createNamedParameter($clause['pid'], ParameterType::INTEGER),
+                    ),
+                    $expr->in(
+                        $transOrigPointerField,
+                        $queryBuilder->createNamedParameter($clause['uids'], ArrayParameterType::INTEGER),
+                    ),
+                );
             }
 
-            $parentUidRaw = $row[$transOrigPointerField] ?? 0;
-            $parentUid = is_numeric($parentUidRaw) ? (int)$parentUidRaw : 0;
-            if ($parentUid <= 0) {
-                continue;
+            $queryBuilder
+                ->select('*')
+                ->from($table)
+                ->where(
+                    (string)$expr->or(...$pagePredicates),
+                    $expr->gt(
+                        $languageField,
+                        $queryBuilder->createNamedParameter(0, ParameterType::INTEGER),
+                    ),
+                )
+                ->orderBy($languageField, 'ASC');
+
+            if ($useWorkspaceOverlay) {
+                $queryBuilder->andWhere(
+                    'NOT ' . WorkspaceOverlaySqlUtility::hasMovePointer($queryBuilder, $table, $schema, $workspaceId),
+                );
             }
 
-            $grouped[$parentUid][] = $this->enrichRecord($table, ArrayUtility::stringKeyArray($row), $tableConfig);
+            $result = $queryBuilder->executeQuery();
+            while ($row = $result->fetchAssociative()) {
+                BackendUtility::workspaceOL($table, $row, -99, true);
+                if (!is_array($row)) {
+                    continue;
+                }
+
+                $typedRow = ArrayUtility::stringKeyArray($row);
+                $parentUidRaw = $typedRow[$transOrigPointerField] ?? 0;
+                $parentUid = is_numeric($parentUidRaw) ? (int)$parentUidRaw : 0;
+                if ($parentUid <= 0) {
+                    continue;
+                }
+
+                if ($workspaceId > 0) {
+                    $rowUid = ArrayUtility::intValue($typedRow['uid'] ?? null);
+                    $identity = $this->recordSortingService->getWorkspaceRecordIdentity($typedRow, $rowUid);
+                    if (isset($seenIdentitiesByParent[$parentUid][$identity])) {
+                        continue;
+                    }
+                    $seenIdentitiesByParent[$parentUid][$identity] = true;
+                }
+
+                $grouped[$parentUid][] = $this->enrichRecord($table, $typedRow, $tableConfig);
+            }
         }
 
         return $grouped;
+    }
+
+    /**
+     * @param array<int, list<int>> $parentUidsByPage
+     * @return list<list<array{pid: int, uids: list<int>}>>
+     */
+    private function packTranslationPageBatches(array $parentUidsByPage, int $maxParams): array
+    {
+        $batches = [];
+        $currentBatch = [];
+        $currentCount = 0;
+
+        foreach ($parentUidsByPage as $pid => $uids) {
+            $overhead = 2;
+            $remaining = $uids;
+            while ($remaining !== []) {
+                $available = $maxParams - $currentCount - $overhead;
+                if ($available < 1 && $currentBatch !== []) {
+                    $batches[] = $currentBatch;
+                    $currentBatch = [];
+                    $currentCount = 0;
+                    $available = $maxParams - $overhead;
+                }
+
+                $take = max(1, $available);
+                $chunk = array_slice($remaining, 0, $take);
+                $remaining = array_slice($remaining, $take);
+
+                $currentBatch[] = ['pid' => $pid, 'uids' => $chunk];
+                $currentCount += count($chunk) + $overhead;
+
+                if ($remaining !== []) {
+                    $batches[] = $currentBatch;
+                    $currentBatch = [];
+                    $currentCount = 0;
+                }
+            }
+        }
+
+        if ($currentBatch !== []) {
+            $batches[] = $currentBatch;
+        }
+
+        return $batches;
     }
 
     /**
