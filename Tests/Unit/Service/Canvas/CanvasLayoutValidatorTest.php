@@ -42,6 +42,7 @@ final class CanvasLayoutValidatorTest extends TestCase
         yield 'json string' => ['"hello"', false];
         yield 'json number' => ['42', false];
         yield 'json boolean' => ['true', false];
+        yield 'oversized body' => ['{"pad":"' . str_repeat('a', 66_000) . '"}', false];
     }
 
     #[Test]
@@ -60,6 +61,8 @@ final class CanvasLayoutValidatorTest extends TestCase
     {
         yield 'zero' => [0, 0];
         yield 'positive int' => [42, 42];
+        yield 'max 32-bit int' => [2_147_483_647, 2_147_483_647];
+        yield 'above max 32-bit int' => [2_147_483_648, null];
         yield 'negative int' => [-1, null];
         yield 'numeric string' => ['42', null];
         yield 'float' => [42.0, null];
@@ -103,15 +106,13 @@ final class CanvasLayoutValidatorTest extends TestCase
 
         $boundaryInput = (object)[
             'tt_content:1' => [-100_000, 100_000],
-            'sys_category:2' => [100_000, -100_000],
-            'tt_content:0' => [0, 0],
+            'sys_category:2147483647' => [100_000, -100_000],
         ];
         $boundaryResult = $validator->validatePositions($boundaryInput, '*');
         self::assertTrue($boundaryResult['valid']);
         self::assertSame([
             'tt_content:1' => [-100_000, 100_000],
-            'sys_category:2' => [100_000, -100_000],
-            'tt_content:0' => [0, 0],
+            'sys_category:2147483647' => [100_000, -100_000],
         ], $boundaryResult['positions']);
 
         $maxBatch = [];
@@ -146,6 +147,11 @@ final class CanvasLayoutValidatorTest extends TestCase
         yield 'malformed key without uid' => [(object)['tt_content' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
         yield 'malformed key non-numeric uid' => [(object)['tt_content:abc' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
         yield 'malformed key negative uid' => [(object)['tt_content:-1' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
+        yield 'zero uid' => [(object)['tt_content:0' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
+        yield 'leading zero uid' => [(object)['tt_content:01' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
+        yield 'uid above 32-bit max' => [(object)['tt_content:2147483648' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
+        yield 'arbitrarily long uid' => [(object)['tt_content:' . str_repeat('9', 100) => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
+        yield 'table name exceeding 64 chars' => [(object)[str_repeat('a', 65) . ':1' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
         yield 'malformed key uppercase table' => [(object)['TT_CONTENT:1' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
         yield 'malformed key trailing newline' => [(object)["tt_content:1\n" => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];
         yield 'malformed numeric key' => [(object)['0' => [0, 0]], '*', CanvasLayoutValidator::REASON_INVALID_POSITIONS];

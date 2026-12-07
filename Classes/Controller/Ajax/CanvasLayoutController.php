@@ -160,7 +160,12 @@ final readonly class CanvasLayoutController
             return $this->errorResponse(403, $this->translate('canvasLayout.error.accessDenied'));
         }
 
-        $payload = $this->validator->decodeJsonObject((string)$request->getBody());
+        $rawBody = $this->readBoundedRequestBody($request);
+        if ($rawBody === null) {
+            return $this->errorResponse(413, $this->translate('canvasLayout.error.invalidRequest'));
+        }
+
+        $payload = $this->validator->decodeJsonObject($rawBody);
         if ($payload === null || !property_exists($payload, 'pageId') || !property_exists($payload, 'scope')) {
             return $this->errorResponse(400, $this->translate('canvasLayout.error.invalidRequest'));
         }
@@ -196,6 +201,41 @@ final readonly class CanvasLayoutController
             'scope' => $scope,
             'payload' => $payload,
         ];
+    }
+
+    /**
+     * Read at most `CanvasLayoutValidator::MAX_REQUEST_BODY_BYTES` bytes from
+     * the request body stream; returns `null` when the payload exceeds the limit.
+     */
+    private function readBoundedRequestBody(ServerRequestInterface $request): ?string
+    {
+        $limit = CanvasLayoutValidator::MAX_REQUEST_BODY_BYTES;
+        $body = $request->getBody();
+        if ($body->isSeekable()) {
+            $body->rewind();
+        }
+
+        $declaredSize = $body->getSize();
+        if ($declaredSize !== null && $declaredSize > $limit) {
+            return null;
+        }
+
+        $buffer = '';
+        $remaining = $limit + 1;
+        while (!$body->eof() && $remaining > 0) {
+            $chunk = $body->read($remaining);
+            if ($chunk === '') {
+                break;
+            }
+            $buffer .= $chunk;
+            $remaining = ($limit + 1) - strlen($buffer);
+        }
+
+        if (strlen($buffer) > $limit) {
+            return null;
+        }
+
+        return $buffer;
     }
 
     private function canReadPage(int $pageId, BackendUserAuthentication $backendUser): bool

@@ -302,23 +302,25 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
             return [];
         }
 
-        $decoded = json_decode($rawLayout, true);
+        $decoded = json_decode($rawLayout, true, 16);
         if (!is_array($decoded)) {
             return [];
         }
 
         $positions = [];
         foreach ($decoded as $cardId => $coordinates) {
-            if (!is_string($cardId) || $cardId === '') {
+            if (!is_string($cardId) || CanvasLayoutValidator::parseCardId($cardId) === null) {
                 continue;
             }
-            if (!is_array($coordinates) || !array_is_list($coordinates) || count($coordinates) !== 2) {
+            $validCoordinates = CanvasLayoutValidator::extractValidCoordinates($coordinates);
+            if ($validCoordinates === null) {
                 continue;
             }
-            if (!is_int($coordinates[0]) || !is_int($coordinates[1])) {
-                continue;
-            }
-            $positions[$cardId] = [$coordinates[0], $coordinates[1]];
+            $positions[$cardId] = $validCoordinates;
+        }
+
+        if (count($positions) > self::MAX_STORED_POSITIONS) {
+            $positions = array_slice($positions, -self::MAX_STORED_POSITIONS, null, true);
         }
 
         return $positions;

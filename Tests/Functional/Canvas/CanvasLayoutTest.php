@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Tests\Functional\Canvas;
 
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Http\Message\StreamInterface;
 use TYPO3\CMS\Backend\Routing\Router;
 use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
@@ -466,6 +467,10 @@ TS;
         $invalidPositionBodies = [
             '{"pageId":10,"scope":"*","positions":{"tt_content":[10,20]}}',
             '{"pageId":10,"scope":"*","positions":{"tt_content:abc":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:0":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:01":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:2147483648":[10,20]}}',
+            '{"pageId":10,"scope":"*","positions":{"tt_content:' . str_repeat('9', 200) . '":[10,20]}}',
             '{"pageId":10,"scope":"*","positions":{"TT_CONTENT:1":[10,20]}}',
             '{"pageId":10,"scope":"*","positions":{"tx_nonexistent:1":[10,20]}}',
             '{"pageId":10,"scope":"*","positions":{"tt_content:1":[10.5,20]}}',
@@ -501,6 +506,167 @@ TS;
             ['tt_content:1' => [10, 20]],
             $repository->load(self::ADMIN, self::STORAGE, '*')['positions'],
         );
+    }
+
+    #[Test]
+    public function saveStopsReadingOversizedBodyAndAcceptsFullFiveHundredEntryBatch(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $controller = $this->get(CanvasLayoutController::class);
+        self::assertInstanceOf(CanvasLayoutController::class, $controller);
+
+        // 1. A full 500-position payload with long table names and max-width values fits within the 64 KiB body limit.
+        $fullBatch = [];
+        for ($i = 1; $i <= CanvasLayoutValidator::MAX_POSITIONS_PER_REQUEST; $i++) {
+            $fullBatch[self::ITEM_TABLE . ':' . (1_000_000_000 + $i)] = [-100_000, 100_000];
+        }
+        $fullBatchBody = json_encode([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => $fullBatch,
+        ], JSON_THROW_ON_ERROR);
+        self::assertLessThan(65_536, strlen($fullBatchBody));
+        self::assertSame(200, $this->callRawSave($fullBatchBody)['status']);
+
+        // 2. An oversized streaming body (> 64 KiB) with unknown size is rejected before reading the full stream.
+        $oversizedBody = '{"pageId":' . self::STORAGE . ',"scope":"*","positions":{"tt_content:1":[0,0]},"padding":"' . str_repeat('x', 200_000) . '"}';
+        $spyStream = new class ($oversizedBody) implements StreamInterface {
+            private int $position = 0;
+            public int $bytesRead = 0;
+
+            public function __construct(private readonly string $content) {}
+
+            public function __toString(): string
+            {
+                $this->bytesRead = strlen($this->content);
+                $this->position = strlen($this->content);
+
+                return $this->content;
+            }
+
+            public function close(): void {}
+
+            public function detach()
+            {
+                return null;
+            }
+
+            public function getSize(): ?int
+            {
+                return null;
+            }
+
+            public function tell(): int
+            {
+                return $this->position;
+            }
+
+            public function eof(): bool
+            {
+                return $this->position >= strlen($this->content);
+            }
+
+            public function isSeekable(): bool
+            {
+                return false;
+            }
+
+            public function seek(int $offset, int $whence = SEEK_SET): void {}
+
+            public function rewind(): void
+            {
+                $this->position = 0;
+            }
+
+            public function isWritable(): bool
+            {
+                return false;
+            }
+
+            public function write(string $string): int
+            {
+                return 0;
+            }
+
+            public function isReadable(): bool
+            {
+                return true;
+            }
+
+            public function read(int $length): string
+            {
+                $chunk = substr($this->content, $this->position, $length);
+                $this->position += strlen($chunk);
+                $this->bytesRead += strlen($chunk);
+
+                return $chunk;
+            }
+
+            public function getContents(): string
+            {
+                return $this->read(strlen($this->content) - $this->position);
+            }
+
+            public function getMetadata(?string $key = null): mixed
+            {
+                return $key === null ? [] : null;
+            }
+        };
+
+        $oversizedRequest = (new ServerRequest(
+            'https://example.test/typo3/ajax/records-list-types/canvas-layout/save',
+            'POST',
+            $spyStream,
+            ['Content-Type' => 'application/json'],
+        ))->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE);
+
+        $response = $this->decodeResponse($controller->saveAction($oversizedRequest));
+        $this->assertErrorResponse($response, 413);
+        self::assertLessThanOrEqual(65_537, $spyStream->bytesRead, 'Controller must stop reading the body stream once the byte limit is exceeded.');
+    }
+
+    #[Test]
+    public function repositoryLoadSanitizesMalformedKeysOutOfRangeCoordinatesAndOverCapRows(): void
+    {
+        $repository = $this->get(CanvasLayoutRepository::class);
+
+        $corrupted = [
+            'not-a-card-key' => [10, 20],
+            'tt_content:0' => [10, 20],
+            'tt_content:01' => [10, 20],
+            'tt_content:2147483648' => [10, 20],
+            'tt_content:' . str_repeat('9', 100) => [10, 20],
+            str_repeat('a', 65) . ':1' => [10, 20],
+            'tt_content:1' => [100_001, 0],
+            'tt_content:2' => [0, -100_001],
+        ];
+        for ($i = 10; $i < 2060; $i++) {
+            $corrupted['tt_content:' . $i] = [$i, -$i];
+        }
+
+        $this->connection(CanvasLayoutRepository::TABLE_NAME)->insert(CanvasLayoutRepository::TABLE_NAME, [
+            'be_user' => self::ADMIN,
+            'page_uid' => self::STORAGE,
+            'scope' => '*',
+            'layout' => json_encode($corrupted, JSON_THROW_ON_ERROR),
+            'tstamp' => time(),
+        ]);
+
+        $loaded = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertTrue($loaded['persistent']);
+        self::assertTrue($loaded['hasSavedLayout']);
+        self::assertCount(CanvasLayoutRepository::MAX_STORED_POSITIONS, $loaded['positions']);
+        self::assertArrayNotHasKey('not-a-card-key', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:0', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:01', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:2147483648', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:1', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:2', $loaded['positions']);
+        // 2050 valid entries (10..2059): oldest 50 (10..59) dropped, newest 2000 (60..2059) kept.
+        self::assertArrayNotHasKey('tt_content:10', $loaded['positions']);
+        self::assertArrayNotHasKey('tt_content:59', $loaded['positions']);
+        self::assertSame([60, -60], $loaded['positions']['tt_content:60'] ?? null);
+        self::assertSame([2059, -2059], $loaded['positions']['tt_content:2059'] ?? null);
     }
 
     #[Test]

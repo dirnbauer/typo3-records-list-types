@@ -13,10 +13,12 @@ use TYPO3\CMS\Core\SingletonInterface;
  */
 final readonly class CanvasLayoutValidator implements SingletonInterface
 {
+    public const int MAX_REQUEST_BODY_BYTES = 65_536;
     public const int MAX_POSITIONS_PER_REQUEST = 500;
     public const int MIN_COORDINATE = -100_000;
     public const int MAX_COORDINATE = 100_000;
     public const int MAX_SCOPE_LENGTH = 64;
+    public const int MAX_UID = 2_147_483_647;
 
     public const string REASON_TOO_MANY_POSITIONS = 'too_many_positions';
     public const string REASON_INVALID_POSITIONS = 'invalid_positions';
@@ -30,7 +32,7 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
      */
     public function decodeJsonObject(string $rawBody): ?\stdClass
     {
-        if (trim($rawBody) === '') {
+        if (strlen($rawBody) > self::MAX_REQUEST_BODY_BYTES || trim($rawBody) === '') {
             return null;
         }
 
@@ -44,15 +46,72 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
     }
 
     /**
-     * Validate a page id (non-negative integer).
+     * Validate a page id (non-negative integer within TYPO3 uid range).
      */
     public function validatePageId(mixed $value): ?int
     {
-        if (!is_int($value) || $value < 0) {
+        if (!is_int($value) || $value < 0 || $value > self::MAX_UID) {
             return null;
         }
 
         return $value;
+    }
+
+    /**
+     * Parse a canonical `<table>:<uid>` card key (lowercase table identifier up
+     * to 64 bytes and canonical positive uid in `1..MAX_UID`, no leading zeros).
+     *
+     * @return array{table: string, uid: int}|null
+     */
+    public static function parseCardId(string $cardId): ?array
+    {
+        if (preg_match('/\A([a-z0-9_]+):([1-9][0-9]{0,9})\z/', $cardId, $matches) !== 1) {
+            return null;
+        }
+
+        $tableName = $matches[1];
+        if (strlen($tableName) > self::MAX_SCOPE_LENGTH) {
+            return null;
+        }
+
+        $uid = (int)$matches[2];
+        if ($uid < 1 || $uid > self::MAX_UID) {
+            return null;
+        }
+
+        return [
+            'table' => $tableName,
+            'uid' => $uid,
+        ];
+    }
+
+    /**
+     * Validate a `[x, y]` integer coordinate pair within allowed canvas bounds.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    public static function extractValidCoordinates(mixed $value): ?array
+    {
+        if (!is_array($value) || !array_is_list($value) || count($value) !== 2) {
+            return null;
+        }
+
+        $x = $value[0];
+        $y = $value[1];
+        if (!is_int($x) || !is_int($y)) {
+            return null;
+        }
+
+        if (
+            $x < self::MIN_COORDINATE
+            || $x > self::MAX_COORDINATE
+            || $y < self::MIN_COORDINATE
+            || $y > self::MAX_COORDINATE
+        ) {
+            return null;
+        }
+
+        return [$x, $y];
     }
 
     /**
@@ -105,11 +164,16 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
 
         $validated = [];
         foreach ($entries as $key => $value) {
-            if (!is_string($key) || preg_match('/\A([a-z0-9_]+):(\d+)\z/', $key, $matches) !== 1) {
+            if (!is_string($key)) {
                 return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
             }
 
-            $tableName = $matches[1];
+            $parsedKey = self::parseCardId($key);
+            if ($parsedKey === null) {
+                return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
+            }
+
+            $tableName = $parsedKey['table'];
             if (!$this->tcaSchemaFactory->has($tableName)) {
                 return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
             }
@@ -118,26 +182,12 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
                 return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
             }
 
-            if (!is_array($value) || !array_is_list($value) || count($value) !== 2) {
+            $coordinates = self::extractValidCoordinates($value);
+            if ($coordinates === null) {
                 return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
             }
 
-            $x = $value[0];
-            $y = $value[1];
-            if (!is_int($x) || !is_int($y)) {
-                return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
-            }
-
-            if (
-                $x < self::MIN_COORDINATE
-                || $x > self::MAX_COORDINATE
-                || $y < self::MIN_COORDINATE
-                || $y > self::MAX_COORDINATE
-            ) {
-                return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
-            }
-
-            $validated[$key] = [$x, $y];
+            $validated[$key] = $coordinates;
         }
 
         return [
