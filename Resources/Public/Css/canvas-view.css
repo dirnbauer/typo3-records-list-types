@@ -1229,6 +1229,10 @@
     flex-wrap: nowrap;
 }
 
+.canvasview-zone__new {
+    display: contents;
+}
+
 /* The header is short of room: icons instead of button labels. */
 .canvasview--interactive .canvasview-zone__actions .btn {
     --typo3-btn-padding-x: var(--typo3-input-sm-padding-y);
@@ -1246,7 +1250,7 @@
     transform: rotate(180deg);
 }
 
-/* Narrow zones, or far zoomed out: first the state labels go, then the summary, then the actions. */
+/* Narrow zones, or far zoomed out: first the state labels go, then the summary. */
 @container (max-width: 780px) {
     .canvasview--interactive .canvasview-summary__label {
         display: none;
@@ -1260,17 +1264,13 @@
     }
 }
 
-@container (max-width: 280px) {
-    .canvasview--interactive .canvasview-zone__actions > :not(.canvasview-zone__toggle) {
-        display: none;
-    }
-}
-
-@container (max-width: 150px) {
-    .canvasview--interactive .canvasview-zone__count,
-    .canvasview--interactive .canvasview-zone__actions {
-        display: none;
-    }
+/* Then whatever does not fit beside the title: the script measures and names it (fitHeaders() in CanvasView.js). */
+.canvasview--interactive [data-canvas-hide~="toggle"] .canvasview-zone__toggle,
+.canvasview--interactive [data-canvas-hide~="count"] .canvasview-zone__count,
+.canvasview--interactive [data-canvas-hide~="move"] [data-canvas-action="move-zone"],
+.canvasview--interactive [data-canvas-hide~="filter"] :is(.canvasview-zone__filter, .canvasview-zone__filtered),
+.canvasview--interactive [data-canvas-hide~="new"] .canvasview-zone__new {
+    display: none;
 }
 
 /* A collapsed zone is its header: the cards are gone, the frame is as high as the header band. */

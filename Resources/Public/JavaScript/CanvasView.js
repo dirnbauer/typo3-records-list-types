@@ -252,6 +252,7 @@ class CanvasView {
                 id: element.dataset.zoneId,
                 el: element,
                 title: element.querySelector('.canvasview-zone__name')?.textContent.trim() ?? '',
+                name: element.querySelector('.canvasview-zone__name'),
                 header: element.querySelector('[data-canvas-zone-header]'),
                 cardsEl: element.querySelector('.canvasview-zone__cards'),
                 match: element.querySelector('[data-canvas-zone-match]'),
@@ -410,6 +411,7 @@ class CanvasView {
             zone.frame?.remove();
             zone.frame = null;
             zone.header.removeAttribute('style');
+            delete zone.header.dataset.canvasHide;
             zone.toggles.forEach(button => button.setAttribute('aria-expanded', 'true'));
         }
         for (const card of this.cards.values()) {
@@ -633,6 +635,66 @@ class CanvasView {
         const scrollTop = this.el.surface.scrollTop + (pad.y - this.pad.y) - (next.y - this.world.y) * this.zoom;
         this.world = next;
         this.setView(this.zoom, scrollLeft, scrollTop);
+        this.fitHeaders();
+    }
+
+    /**
+     * What the header of each zone has room for. The title comes first; the
+     * collapse button, the count and the other buttons are shown as far as
+     * they fit beside it, in that order. A header is as wide as its zone on
+     * screen, so this depends on the zoom and is decided when the zoom comes
+     * to rest or a zone changed its size. One pass reads, one writes.
+     */
+    fitHeaders() {
+        if (!this.interactive) {
+            return;
+        }
+        for (const zone of this.zones) {
+            delete zone.header.dataset.canvasHide;
+        }
+        const scale = Math.min(1, this.zoom);
+        const plans = this.zones.map((zone) => {
+            const frame = this.frames[zone.id];
+            if (!frame || !zone.name) {
+                return null;
+            }
+            const widthOf = (selector) => {
+                const element = zone.header.querySelector(selector);
+                return element ? element.offsetWidth : 0;
+            };
+            return {
+                zone,
+                // Icon and gap before the name.
+                room: (frame.w - ZONE_PADDING * 2) * scale - zone.name.scrollWidth - 24,
+                parts: [
+                    ['toggle', widthOf('.canvasview-zone__toggle'), 12],
+                    ['count', widthOf('.canvasview-zone__count'), 12],
+                    ['move', widthOf('[data-canvas-action="move-zone"]'), 4],
+                    ['filter', widthOf('.canvasview-zone__filter') + widthOf('.canvasview-zone__filtered'), 4],
+                    ['new', widthOf('.canvasview-zone__new > *'), 4],
+                ],
+            };
+        });
+        for (const plan of plans) {
+            if (plan === null) {
+                continue;
+            }
+            const hidden = [];
+            let room = plan.room;
+            for (const [name, width, gap] of plan.parts) {
+                if (width === 0) {
+                    continue;
+                }
+                if (hidden.length === 0 && room >= width + gap) {
+                    room -= width + gap;
+                } else {
+                    hidden.push(name);
+                }
+            }
+            if (hidden.length > 0) {
+                plan.zone.header.dataset.canvasHide = hidden.join(' ');
+            }
+        }
     }
 
     /**
@@ -780,6 +842,7 @@ class CanvasView {
             this.el.zoomLevel.textContent = this.lang('canvas.zoom.percent', '{percent}%', { percent });
         }
         this.updateArrangeControls();
+        this.fitHeaders();
         if (!silent) {
             if (percent !== this.announcedZoom) {
                 this.announce(this.lang('canvas.zoom.level', 'Zoom {percent}%', { percent }));
@@ -1921,6 +1984,7 @@ class CanvasView {
         this.arranging = arranging;
         this.root.classList.toggle('canvasview--arranging', arranging);
         this.updateArrangeControls();
+        this.fitHeaders();
         if (!arranging) {
             // Leaving the mode saves at once instead of waiting for the timer.
             this.flushSave();

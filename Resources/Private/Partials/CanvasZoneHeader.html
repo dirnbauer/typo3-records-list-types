@@ -75,8 +75,9 @@
         </ul>
 
         <div class="canvasview-zone__actions">
+            <f:comment>Core's button, as the other views show it: a link to the form, or the page wizard for pages.</f:comment>
             <f:if condition="{zone.table.actionButtons.newRecordButton}">
-                <f:sanitize.html build="records-list-types-backend-fragments">{zone.table.actionButtons.newRecordButton}</f:sanitize.html>
+                <span class="canvasview-zone__new"><f:sanitize.html build="records-list-types-backend-fragments">{zone.table.actionButtons.newRecordButton}</f:sanitize.html></span>
             </f:if>
 
             <f:comment>Record filters are scoped to one table: the button opens the single-table canvas with the filter panel.</f:comment>
