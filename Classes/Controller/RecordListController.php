@@ -40,11 +40,13 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
+use Webconsulting\RecordsListTypes\Integration\RecordlistFilter\RecordlistFilterState;
 use Webconsulting\RecordsListTypes\Pagination\DatabasePaginator;
 use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
 use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
 use Webconsulting\RecordsListTypes\Service\ListSortingViewFactory;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
+use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterViewDataFactory;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
@@ -129,6 +131,8 @@ final class RecordListController extends CoreRecordListController
         private readonly ViewFactoryInterface $viewFactory,
         private readonly ConnectionPool $connectionPool,
         private readonly Context $context,
+        private readonly RecordFilterProviderResolver $filterProviderResolver,
+        private readonly RecordlistFilterState $recordlistFilterState,
     ) {
         parent::__construct(
             $componentFactory,
@@ -837,7 +841,12 @@ final class RecordListController extends CoreRecordListController
                 'recordCount' => $recordCount,
                 'hasMore' => $hasMore,
                 'hasActiveFilters' => $hasActiveFilters,
-                'emptyState' => $this->buildEmptyState($hasActiveFilters, $searchTerm, $filterViewData),
+                'emptyState' => $this->buildEmptyState(
+                    $hasActiveFilters,
+                    $searchTerm,
+                    $filterViewData,
+                    $this->hasSavedExternalFilter($tableName, $pageId),
+                ),
                 'multiSelectEnabled' => true,
                 'lastRecordUid' => $lastRecordUid,
                 'actionButtons' => $actionButtons,
@@ -1438,23 +1447,34 @@ final class RecordListController extends CoreRecordListController
      * @param array<string, mixed> $filterViewData
      * @return array{message: string, resetUrl: string, resetLabel: string}
      */
-    private function buildEmptyState(bool $hasActiveFilters, string $searchTerm, array $filterViewData): array
-    {
+    private function buildEmptyState(
+        bool $hasActiveFilters,
+        string $searchTerm,
+        array $filterViewData,
+        bool $hasSavedExternalFilter = false,
+    ): array {
         $lang = $this->getLanguageService();
+        $isFiltered = $hasActiveFilters || $hasSavedExternalFilter;
         $key = match (true) {
-            $hasActiveFilters && $searchTerm !== '' => 'noRecords.filteredAndSearch',
-            $hasActiveFilters => 'noRecords.filtered',
+            $isFiltered && $searchTerm !== '' => 'noRecords.filteredAndSearch',
+            $isFiltered => 'noRecords.filtered',
             $searchTerm !== '' => 'noRecords.search',
             default => 'noRecords',
         };
-        $narrowedDown = $hasActiveFilters || $searchTerm !== '';
+        $canResetViaUrl = $hasActiveFilters || ($searchTerm !== '' && !$hasSavedExternalFilter);
         $clearUrl = ArrayUtility::stringValue($filterViewData['clearUrl'] ?? null);
 
         return [
             'message' => $lang->sL('records_list_types.messages:' . $key),
-            'resetUrl' => $narrowedDown ? $clearUrl : '',
-            'resetLabel' => $narrowedDown ? $lang->sL('records_list_types.messages:noRecords.resetAll') : '',
+            'resetUrl' => $canResetViaUrl ? $clearUrl : '',
+            'resetLabel' => $canResetViaUrl ? $lang->sL('records_list_types.messages:noRecords.resetAll') : '',
         ];
+    }
+
+    private function hasSavedExternalFilter(string $tableName, int $pageId): bool
+    {
+        return $this->filterProviderResolver->isRecordlistFilterActive($pageId)
+            && $this->recordlistFilterState->hasSavedFilter($tableName);
     }
 
     /**

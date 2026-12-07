@@ -877,6 +877,42 @@
         <target>Le filtre « {filter} » a été ignoré car le champ « {field} » n’a pas de colonne en base de données.</target>
       </segment>
     </unit>
+    <unit id="filter.provider.recordlistFilter.overviewNotice.title">
+      <notes>
+        <note>Title of the notice above multi-table alternative views when recordlist_filter has saved overview filters.</note>
+      </notes>
+      <segment state="translated">
+        <source>Saved table filters</source>
+        <target>Filtres de table enregistrés</target>
+      </segment>
+    </unit>
+    <unit id="filter.provider.recordlistFilter.overviewNotice.body">
+      <notes>
+        <note>Body of the notice above multi-table alternative views when recordlist_filter has saved overview filters; {count} is the number of affected tables (ICU plural).</note>
+      </notes>
+      <segment state="translated">
+        <source>{count, plural, one {One table on this page has a saved filter. Open its single-table view to edit or clear it:} other {# tables on this page have a saved filter. Open a single-table view to edit or clear its filter:}}</source>
+        <target>{count, plural, one {Une table de cette page dispose d’un filtre enregistré. Ouvrez sa vue en table unique pour le modifier ou l’effacer :} other {# tables de cette page disposent d’un filtre enregistré. Ouvrez une vue en table unique pour modifier ou effacer son filtre :}}</target>
+      </segment>
+    </unit>
+    <unit id="filter.provider.recordlistFilter.workspaceNotice.title">
+      <notes>
+        <note>Title of the warning notice shown in a workspace when the recordlist_filter provider does not support workspace overlays.</note>
+      </notes>
+      <segment state="translated">
+        <source>Workspace filter notice</source>
+        <target>Avis sur le filtre d’espace de travail</target>
+      </segment>
+    </unit>
+    <unit id="filter.provider.recordlistFilter.workspaceNotice.body">
+      <notes>
+        <note>Body of the warning notice shown in a workspace when the recordlist_filter provider evaluates rules against live record values.</note>
+      </notes>
+      <segment state="translated">
+        <source>Changed records in this workspace are filtered by their live values.</source>
+        <target>Les enregistrements modifiés dans cet espace de travail sont filtrés selon leurs valeurs publiées.</target>
+      </segment>
+    </unit>
     <unit id="canvas.surface">
       <notes>
         <note>Accessible name of the scrollable canvas region that holds the tables and cards.</note>

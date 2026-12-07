@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Webconsulting\RecordsListTypes\Integration\RecordlistFilter;
+
+use Psr\Container\ContainerInterface;
+use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
+use TYPO3\CMS\Core\Attribute\AsEventListener;
+use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
+use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
+use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
+
+/**
+ * Replaces georgringer/recordlist-filter's `recordlist-filter/render` listener
+ * registration and gates it by the resolved filter provider and active view mode.
+ *
+ * In classic List View or any single-table view, delegates to recordlist_filter's
+ * own render listener. In multi-table alternative views, skips its script (which
+ * relies on Core's table markup) and renders a saved-filter notice instead.
+ * Adds the workspace notice whenever applicable.
+ */
+#[AsEventListener(
+    identifier: 'recordlist-filter/render',
+    event: RenderAdditionalContentToRecordListEvent::class,
+)]
+final readonly class RecordlistFilterRenderGate
+{
+    private const string DELEGATE_SERVICE = 'GeorgRinger\\RecordlistFilter\\EventListener\\RenderFilter';
+
+    public function __construct(
+        private RecordFilterProviderResolver $providerResolver,
+        private ViewModeResolver $viewModeResolver,
+        private RecordlistFilterNoticeRenderer $noticeRenderer,
+        private ContainerInterface $container,
+    ) {}
+
+    public function __invoke(RenderAdditionalContentToRecordListEvent $event): void
+    {
+        $request = $event->getRequest();
+        $params = ArrayUtility::mergedRequestParameters($request);
+        $pageId = ArrayUtility::intValue($params['id'] ?? null);
+        if (!$this->providerResolver->isRecordlistFilterActive($pageId)) {
+            return;
+        }
+
+        $table = trim(ArrayUtility::stringValue($params['table'] ?? null));
+        $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $table);
+        $isAlternativeView = $viewMode !== 'list' && $this->viewModeResolver->isModeAllowed($viewMode, $pageId);
+
+        if ($table !== '' || !$isAlternativeView) {
+            if ($this->container->has(self::DELEGATE_SERVICE)) {
+                $delegate = $this->container->get(self::DELEGATE_SERVICE);
+                if (is_callable($delegate)) {
+                    $delegate($event);
+                }
+            }
+        } else {
+            $overviewNotice = $this->noticeRenderer->renderOverviewSavedFilterNotice($pageId, $viewMode);
+            if ($overviewNotice !== '') {
+                $event->addContentAbove($overviewNotice);
+            }
+        }
+
+        $workspaceNotice = $this->noticeRenderer->renderWorkspaceNotice($pageId, $table);
+        if ($workspaceNotice !== '') {
+            $event->addContentAbove($workspaceNotice);
+        }
+    }
+}

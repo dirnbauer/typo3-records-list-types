@@ -874,6 +874,42 @@
         <target>Der Filter „{filter}“ wurde übersprungen, da das Feld „{field}“ keine Datenbankspalte hat.</target>
       </segment>
     </unit>
+    <unit id="filter.provider.recordlistFilter.overviewNotice.title">
+      <notes>
+        <note>Title of the notice above multi-table alternative views when recordlist_filter has saved overview filters.</note>
+      </notes>
+      <segment state="final">
+        <source>Saved table filters</source>
+        <target>Gespeicherte Tabellenfilter</target>
+      </segment>
+    </unit>
+    <unit id="filter.provider.recordlistFilter.overviewNotice.body">
+      <notes>
+        <note>Body of the notice above multi-table alternative views when recordlist_filter has saved overview filters; {count} is the number of affected tables (ICU plural).</note>
+      </notes>
+      <segment state="final">
+        <source>{count, plural, one {One table on this page has a saved filter. Open its single-table view to edit or clear it:} other {# tables on this page have a saved filter. Open a single-table view to edit or clear its filter:}}</source>
+        <target>{count, plural, one {Eine Tabelle auf dieser Seite hat einen gespeicherten Filter. Öffnen Sie die Einzeltabellenansicht, um ihn zu bearbeiten oder zu löschen:} other {# Tabellen auf dieser Seite haben einen gespeicherten Filter. Öffnen Sie eine Einzeltabellenansicht, um den jeweiligen Filter zu bearbeiten oder zu löschen:}}</target>
+      </segment>
+    </unit>
+    <unit id="filter.provider.recordlistFilter.workspaceNotice.title">
+      <notes>
+        <note>Title of the warning notice shown in a workspace when the recordlist_filter provider does not support workspace overlays.</note>
+      </notes>
+      <segment state="final">
+        <source>Workspace filter notice</source>
+        <target>Hinweis zum Workspace-Filter</target>
+      </segment>
+    </unit>
+    <unit id="filter.provider.recordlistFilter.workspaceNotice.body">
+      <notes>
+        <note>Body of the warning notice shown in a workspace when the recordlist_filter provider evaluates rules against live record values.</note>
+      </notes>
+      <segment state="final">
+        <source>Changed records in this workspace are filtered by their live values.</source>
+        <target>Geänderte Datensätze in diesem Workspace werden anhand ihrer Live-Werte gefiltert.</target>
+      </segment>
+    </unit>
     <unit id="canvas.surface">
       <notes>
         <note>Accessible name of the scrollable canvas region that holds the tables and cards.</note>
