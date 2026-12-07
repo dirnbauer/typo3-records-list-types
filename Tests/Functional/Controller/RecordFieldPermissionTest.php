@@ -6,9 +6,15 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Controller;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\DependencyInjection\Container;
 use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\EventDispatcher\ListenerProvider;
+use TYPO3\CMS\Core\Pagination\PaginatorInterface;
+use TYPO3\CMS\Core\Pagination\SlidingWindowPagination;
+use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
+use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 
 /**
@@ -293,5 +299,197 @@ final class RecordFieldPermissionTest extends AbstractRecordFilterTestCase
         self::assertStringContainsString('pw_user', $rendered->html);
         self::assertStringNotContainsString($hash, $rendered->html);
         self::assertStringNotContainsString('secretpasswordhashvalue', $rendered->html);
+    }
+
+    #[Test]
+    public function paginatorAndEventListenersReceiveOnlySanitizedRecordsWhileKeepingComputedFlags(): void
+    {
+        $hash = '$argon2i$v=19$m=65536,t=16,p=1$c2VjcmV0c2FsdA$paginatorleakedhash';
+        $this->add('fe_users', 'secretUser', [
+            'username' => 'public_user',
+            'name' => 'Secret Exclude Realname',
+            'password' => $hash,
+            'disable' => 1,
+        ], self::STORAGE);
+
+        $translatedStorageUid = $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+        $this->modifyRecord('pages', $translatedStorageUid, [
+            'title' => 'German Storage Title',
+            'abstract' => 'Secret Translated Page Abstract',
+        ]);
+
+        $parentUid = $this->add('tt_content', 'parentItem', [
+            'header' => 'Public Parent',
+            'subheader' => 'Secret Parent Subheader',
+            'hidden' => 1,
+            'CType' => 'text',
+        ], self::STORAGE);
+        $translatedParentUid = $this->localizeRecord('tt_content', $parentUid, self::GERMAN);
+        $this->modifyRecord('tt_content', $translatedParentUid, [
+            'header' => 'Public German Translation',
+            'subheader' => 'Secret Translation Subheader',
+        ]);
+
+        // Install a custom template that reads records through every reachable
+        // path: table.records, table.paginator.paginatedItems,
+        // table.pagination.paginator.paginatedItems, and a listener-copied variable.
+        $templateDir = $this->instancePath . '/fileadmin/custom_permission_probe/';
+        if (!is_dir($templateDir)) {
+            mkdir($templateDir, 0775, true);
+        }
+        file_put_contents($templateDir . 'ProbeView.html', <<<'FLUID'
+<div id="probe-output">
+    <f:for each="{tableData}" as="table">
+        <f:for each="{table.records}" as="rec">
+            <span class="rec-raw">{rec.rawRecord.name}|{rec.rawRecord.password}|{rec.rawRecord.subheader}|{rec.rawRecord.abstract}|{rec.hidden}|{rec.permissions.canToggleVisibility}</span>
+            <f:for each="{rec.translations}" as="tr">
+                <span class="tr-raw">{tr.rawRecord.subheader}</span>
+            </f:for>
+        </f:for>
+        <f:for each="{table.paginator.paginatedItems}" as="pRec">
+            <span class="paginator-raw">{pRec.rawRecord.name}|{pRec.rawRecord.password}|{pRec.rawRecord.subheader}</span>
+        </f:for>
+        <f:for each="{table.pagination.paginator.paginatedItems}" as="pgRec">
+            <span class="pagination-raw">{pgRec.rawRecord.name}|{pgRec.rawRecord.password}|{pgRec.rawRecord.subheader}</span>
+        </f:for>
+    </f:for>
+    <f:for each="{copiedRecords}" as="cRec">
+        <span class="copied-raw">{cRec.rawRecord.name}|{cRec.rawRecord.password}|{cRec.rawRecord.subheader}</span>
+    </f:for>
+</div>
+FLUID);
+
+        $this->setPageTsConfig(
+            self::STORAGE,
+            "mod.web_list.viewMode.types.grid.template = ProbeView\n"
+            . 'mod.web_list.viewMode.types.grid.templateRootPath = ' . $templateDir,
+        );
+        $this->get(ViewTypeRegistry::class)->clearCache();
+
+        /** @var list<array<string, mixed>> $capturedEventRecords */
+        $capturedEventRecords = [];
+        /** @var list<array<string, mixed>> $capturedPaginatorRecords */
+        $capturedPaginatorRecords = [];
+        /** @var list<array<string, mixed>> $capturedPaginationRecords */
+        $capturedPaginationRecords = [];
+
+        $listener = static function (ModifyRecordViewVariablesEvent $event) use (
+            &$capturedEventRecords,
+            &$capturedPaginatorRecords,
+            &$capturedPaginationRecords,
+        ): void {
+            $tableData = $event->getVariable('tableData');
+            if (!is_array($tableData)) {
+                return;
+            }
+            $copied = [];
+            foreach ($tableData as $entry) {
+                if (!is_array($entry)) {
+                    continue;
+                }
+                if (is_array($entry['records'] ?? null)) {
+                    foreach ($entry['records'] as $rec) {
+                        if (is_array($rec)) {
+                            $capturedEventRecords[] = $rec;
+                            $copied[] = $rec;
+                        }
+                    }
+                }
+                $paginator = $entry['paginator'] ?? null;
+                if ($paginator instanceof PaginatorInterface) {
+                    foreach ($paginator->getPaginatedItems() as $item) {
+                        if (is_array($item)) {
+                            $capturedPaginatorRecords[] = $item;
+                        }
+                    }
+                }
+                $pagination = $entry['pagination'] ?? null;
+                if ($pagination instanceof SlidingWindowPagination) {
+                    foreach ($pagination->getPaginator()->getPaginatedItems() as $item) {
+                        if (is_array($item)) {
+                            $capturedPaginationRecords[] = $item;
+                        }
+                    }
+                }
+            }
+            $event->setVariable('copiedRecords', $copied);
+        };
+
+        $container = $this->get('service_container');
+        self::assertInstanceOf(Container::class, $container);
+        $serviceId = 'test.permission.probe.listener.' . bin2hex(random_bytes(4));
+        $container->set($serviceId, $listener);
+        $this->get(ListenerProvider::class)->addListener(ModifyRecordViewVariablesEvent::class, $serviceId);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,fe_users,tt_content';
+        $editor->groupData['tables_modify'] = 'fe_users,tt_content';
+        $editor->groupData['explicit_allowdeny'] = 'tt_content:CType:text';
+        $editor->groupData['non_exclude_fields'] = '';
+        $editor->pushModuleData('records', ['languages' => [0, self::GERMAN]]);
+
+        $rendered = $this->renderList(self::STORAGE, [
+            'displayMode' => 'grid',
+        ]);
+
+        // Template output must not leak exclude fields or password hashes via any path.
+        self::assertStringNotContainsString('Secret Exclude Realname', $rendered->html);
+        self::assertStringNotContainsString('paginatorleakedhash', $rendered->html);
+        self::assertStringNotContainsString('Secret Parent Subheader', $rendered->html);
+        self::assertStringNotContainsString('Secret Translation Subheader', $rendered->html);
+        self::assertStringNotContainsString('Secret Translated Page Abstract', $rendered->html);
+
+        // Event listener itself must have received sanitized records everywhere.
+        self::assertNotEmpty($capturedEventRecords);
+        self::assertNotEmpty($capturedPaginatorRecords);
+        self::assertNotEmpty($capturedPaginationRecords);
+
+        $checkedTranslationSlots = 0;
+        foreach ([$capturedEventRecords, $capturedPaginatorRecords, $capturedPaginationRecords] as $sourceRecords) {
+            foreach ($sourceRecords as $rec) {
+                $raw = is_array($rec['rawRecord'] ?? null) ? $rec['rawRecord'] : [];
+                self::assertArrayNotHasKey('password', $raw);
+                self::assertArrayNotHasKey('name', $raw);
+                self::assertArrayNotHasKey('subheader', $raw);
+                self::assertArrayNotHasKey('hidden', $raw);
+                self::assertArrayNotHasKey('disable', $raw);
+
+                if (is_array($rec['translations'] ?? null)) {
+                    foreach ($rec['translations'] as $slot) {
+                        if (is_array($slot) && is_array($slot['rawRecord'] ?? null)) {
+                            $checkedTranslationSlots++;
+                            self::assertArrayNotHasKey('subheader', $slot['rawRecord']);
+                            self::assertArrayNotHasKey('hidden', $slot['rawRecord']);
+                        }
+                    }
+                }
+            }
+        }
+        self::assertGreaterThan(0, $checkedTranslationSlots);
+
+        // Visibility and permission flags were computed from the full row before sanitation.
+        $ttContentEventRecords = array_values(array_filter(
+            $capturedEventRecords,
+            static fn(array $rec): bool => ($rec['tableName'] ?? null) === 'tt_content',
+        ));
+        self::assertCount(1, $ttContentEventRecords);
+        self::assertTrue($ttContentEventRecords[0]['hidden'] ?? false);
+        self::assertIsArray($ttContentEventRecords[0]['permissions'] ?? null);
+        self::assertTrue($ttContentEventRecords[0]['permissions']['canEdit'] ?? false);
+        self::assertFalse($ttContentEventRecords[0]['permissions']['canToggleVisibility'] ?? true);
+
+        // Granting tt_content:hidden enables canToggleVisibility while still hiding subheader.
+        $capturedEventRecords = [];
+        $editor->groupData['non_exclude_fields'] = 'tt_content:hidden';
+        $this->renderList(self::STORAGE, [
+            'displayMode' => 'grid',
+            'table' => 'tt_content',
+        ]);
+        self::assertCount(1, $capturedEventRecords);
+        self::assertTrue($capturedEventRecords[0]['hidden'] ?? false);
+        self::assertIsArray($capturedEventRecords[0]['permissions'] ?? null);
+        self::assertTrue($capturedEventRecords[0]['permissions']['canEdit'] ?? false);
+        self::assertTrue($capturedEventRecords[0]['permissions']['canToggleVisibility'] ?? false);
+        self::assertArrayNotHasKey('subheader', is_array($capturedEventRecords[0]['rawRecord'] ?? null) ? $capturedEventRecords[0]['rawRecord'] : []);
     }
 }
