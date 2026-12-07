@@ -244,14 +244,6 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
     }
 
     /**
-     * Strip unreadable exclude fields, password hashes, and composite/internal
-     * fields (diff source, FlexForms, localization state, user MFA/uc blobs)
-     * from a raw database row before handing it to views or event listeners.
-     *
-     * @param array<string, mixed> $row
-     * @return array<string, mixed>
-     */
-    /**
      * The uid, the pid and the creation and change date of a record. Core shows
      * and sorts them for every user, whatever type their TCA column has: tables
      * often declare `crdate` and `tstamp` as `passthrough` only to map them.
@@ -289,6 +281,14 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
         return $this->isNonDisplayableFieldType($table, $field);
     }
 
+    /**
+     * Strip unreadable exclude fields, password hashes, and composite/internal
+     * fields (diff source, FlexForms, localization state, user MFA/uc blobs)
+     * from a raw database row before handing it to views or event listeners.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
     public function filterRawRecordForView(
         string $table,
         array $row,
