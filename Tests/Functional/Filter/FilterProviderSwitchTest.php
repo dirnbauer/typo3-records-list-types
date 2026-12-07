@@ -251,6 +251,96 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
     }
 
     #[Test]
+    public function classicListCompactFilterEditorsSetHasRecordsUsingPermissionAwareCheck(): void
+    {
+        $this->setPageTsConfig(
+            self::SECOND_STORAGE,
+            "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.hideTables = tt_content",
+        );
+
+        // 1. Unreadable child page (owned by admin, no group/everybody perms).
+        $this->add('pages', 'secretChild', [
+            'title' => 'Secret Child Page',
+            'doktype' => 1,
+            'hidden' => 0,
+            'perms_userid' => self::ADMIN,
+            'perms_groupid' => 0,
+            'perms_user' => 31,
+            'perms_group' => 0,
+            'perms_everybody' => 0,
+        ], self::SECOND_STORAGE);
+        // 2. Record on a table hidden via mod.web_list.hideTables.
+        $this->add('tt_content', 'hiddenTableItem', ['header' => 'Hidden table item'], self::SECOND_STORAGE);
+        // 3. Record that exists only in OTHER_WORKSPACE (not visible in LIVE).
+        $this->switchWorkspace(self::OTHER_WORKSPACE);
+        $this->add('sys_category', 'otherWsCategory', ['title' => 'Other workspace category'], self::SECOND_STORAGE);
+        $this->switchWorkspace(self::LIVE);
+
+        $this->logIn(self::EDITOR);
+        $this->saveExternalFilter('pages', 'title', 'contains', 'no-such-match', overview: true);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
+        $this->saveExternalFilter('sys_category', 'title', 'contains', 'no-such-match', overview: true);
+
+        $beforeVisible = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'list']);
+        self::assertSame(1, $beforeVisible->count('recordlist-filter-triggers'));
+
+        $docBefore = \Dom\HTMLDocument::createFromString($beforeVisible->html, LIBXML_NOERROR);
+        foreach (['pages', 'tt_content', 'sys_category'] as $tableName) {
+            $editor = $docBefore->querySelector('recordlist-filter-editor[table="' . $tableName . '"]');
+            self::assertNotNull($editor, 'Expected compact filter editor for ' . $tableName);
+            self::assertTrue($editor->hasAttribute('compact'));
+            self::assertNotSame('', (string)$editor->getAttribute('sheet-url'));
+            self::assertNotSame('', (string)$editor->getAttribute('save-url'));
+            self::assertNotSame('', (string)$editor->getAttribute('fields'));
+            self::assertFalse(
+                $editor->hasAttribute('has-records'),
+                'Compact filter editor for ' . $tableName . ' must not carry has-records when no visible records exist.',
+            );
+        }
+
+        // Now add a readable child page and a live category: pages and sys_category must carry has-records,
+        // while tt_content remains hidden by hideTables and must stay without has-records.
+        $this->logIn(self::ADMIN);
+        $this->add('pages', 'publicChild', [
+            'title' => 'Public Child Page',
+            'doktype' => 1,
+            'hidden' => 0,
+            'perms_everybody' => 31,
+        ], self::SECOND_STORAGE);
+        $this->add('sys_category', 'liveCategory', ['title' => 'Live category'], self::SECOND_STORAGE);
+
+        $this->logIn(self::EDITOR);
+        $this->saveExternalFilter('pages', 'title', 'contains', 'no-such-match', overview: true);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
+        $this->saveExternalFilter('sys_category', 'title', 'contains', 'no-such-match', overview: true);
+
+        $afterVisible = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'list']);
+        self::assertSame(1, $afterVisible->count('recordlist-filter-triggers'));
+        $docAfter = \Dom\HTMLDocument::createFromString($afterVisible->html, LIBXML_NOERROR);
+
+        $pagesEditor = $docAfter->querySelector('recordlist-filter-editor[table="pages"]');
+        self::assertNotNull($pagesEditor);
+        self::assertTrue($pagesEditor->hasAttribute('has-records'));
+
+        $categoryEditor = $docAfter->querySelector('recordlist-filter-editor[table="sys_category"]');
+        self::assertNotNull($categoryEditor);
+        self::assertTrue($categoryEditor->hasAttribute('has-records'));
+
+        $hiddenTableEditor = $docAfter->querySelector('recordlist-filter-editor[table="tt_content"]');
+        self::assertNotNull($hiddenTableEditor);
+        self::assertFalse($hiddenTableEditor->hasAttribute('has-records'));
+
+        // Single-table classic List view keeps the non-compact editor working without has-records.
+        $singleTable = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'list', 'table' => 'pages']);
+        $docSingle = \Dom\HTMLDocument::createFromString($singleTable->html, LIBXML_NOERROR);
+        $singleEditor = $docSingle->querySelector('recordlist-filter-editor[table="pages"]');
+        self::assertNotNull($singleEditor);
+        self::assertFalse($singleEditor->hasAttribute('compact'));
+        self::assertFalse($singleEditor->hasAttribute('has-records'));
+        self::assertNotSame('', (string)$singleEditor->getAttribute('sheet-url'));
+    }
+
+    #[Test]
     public function workspaceNoticeAppearsInWorkspaceOnlyWhenEnabledAndFilterInEffect(): void
     {
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');

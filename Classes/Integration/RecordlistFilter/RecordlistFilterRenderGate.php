@@ -61,15 +61,24 @@ final readonly class RecordlistFilterRenderGate
             if ($this->container->has(self::DELEGATE_SERVICE)) {
                 $delegate = $this->container->get(self::DELEGATE_SERVICE);
                 if (is_callable($delegate)) {
-                    $delegateEvent = new RenderAdditionalContentToRecordListEvent(
-                        $this->withNormalizedPageId($request, $pageId),
-                    );
+                    $normalizedRequest = $this->withNormalizedPageId($request, $pageId);
+                    $delegateEvent = new RenderAdditionalContentToRecordListEvent($normalizedRequest);
                     $delegate($delegateEvent);
-                    if ($delegateEvent->getAdditionalContentAbove() !== '') {
-                        $event->addContentAbove($delegateEvent->getAdditionalContentAbove());
+                    $above = $this->correctHasRecordsAttributes(
+                        $delegateEvent->getAdditionalContentAbove(),
+                        $normalizedRequest,
+                        $pageContext,
+                    );
+                    if ($above !== '') {
+                        $event->addContentAbove($above);
                     }
-                    if ($delegateEvent->getAdditionalContentBelow() !== '') {
-                        $event->addContentBelow($delegateEvent->getAdditionalContentBelow());
+                    $below = $this->correctHasRecordsAttributes(
+                        $delegateEvent->getAdditionalContentBelow(),
+                        $normalizedRequest,
+                        $pageContext,
+                    );
+                    if ($below !== '') {
+                        $event->addContentBelow($below);
                     }
                 }
             }
@@ -84,6 +93,58 @@ final readonly class RecordlistFilterRenderGate
         if ($workspaceNotice !== '') {
             $event->addContentAbove($workspaceNotice);
         }
+    }
+
+    /**
+     * Reconcile the `has-records` attribute on compact `<recordlist-filter-editor>`
+     * elements rendered by georgringer/recordlist-filter with this extension's
+     * permission-aware visibility check so unreadable child pages, hidden tables,
+     * or foreign-workspace rows are never revealed through the "no record matches"
+     * notice in classic List view.
+     */
+    private function correctHasRecordsAttributes(
+        string $html,
+        ServerRequestInterface $request,
+        PageContext $pageContext,
+    ): string {
+        if ($html === '' || !str_contains($html, '<recordlist-filter-editor')) {
+            return $html;
+        }
+
+        $document = \Dom\HTMLDocument::createFromString(
+            '<!DOCTYPE html><html><body>' . $html . '</body></html>',
+            LIBXML_NOERROR,
+        );
+        $editors = [];
+        $tables = [];
+        foreach ($document->querySelectorAll('recordlist-filter-editor[compact], recordlist-filter-editor[has-records]') as $element) {
+            if (!$element instanceof \Dom\Element) {
+                continue;
+            }
+            $editors[] = $element;
+            $tableName = trim((string)$element->getAttribute('table'));
+            if ($tableName !== '') {
+                $tables[] = $tableName;
+            }
+        }
+
+        if ($editors === []) {
+            return $html;
+        }
+
+        $visibleByTable = $this->noticeRenderer->resolveVisibleTablesWithRecords($request, $pageContext, $tables);
+
+        foreach ($editors as $element) {
+            $tableName = trim((string)$element->getAttribute('table'));
+            $hasVisibleRecords = $tableName !== '' && ($visibleByTable[$tableName] ?? false);
+            if ($hasVisibleRecords && $element->hasAttribute('compact')) {
+                $element->setAttribute('has-records', '');
+            } else {
+                $element->removeAttribute('has-records');
+            }
+        }
+
+        return $document->body instanceof \Dom\HTMLElement ? $document->body->innerHTML : $html;
     }
 
     /**

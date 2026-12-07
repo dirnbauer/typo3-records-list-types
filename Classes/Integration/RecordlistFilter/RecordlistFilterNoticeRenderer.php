@@ -69,15 +69,11 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         }
 
         $pageId = $pageContext->pageId;
-        $dbList = $this->createOverviewRecordList($request, $pageContext, $backendUser);
-        $listableTables = array_flip($dbList->getTablesToRender());
+        $visibleByTable = $this->resolveVisibleTablesWithRecords($request, $pageContext, $savedOverviewTables);
 
         $entries = [];
         foreach ($savedOverviewTables as $table) {
-            if (!isset($listableTables[$table]) || !$this->tcaSchemaFactory->has($table)) {
-                continue;
-            }
-            if (!$this->hasVisibleRecordsOnPage($dbList, $table)) {
+            if (!($visibleByTable[$table] ?? false) || !$this->tcaSchemaFactory->has($table)) {
                 continue;
             }
 
@@ -123,6 +119,49 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
             $body,
             'saved-filters',
         );
+    }
+
+    /**
+     * Evaluate for each requested table whether it is listable for the current
+     * user on the page AND has at least one visible record (ignoring saved
+     * `recordlist_filter` rules, while honoring table/page permissions,
+     * `hideTables`, languages and workspace visibility).
+     *
+     * Shared by the alternative views' all-tables notice and the classic List
+     * view's `has-records` attribute correction in {@see RecordlistFilterRenderGate}.
+     *
+     * @param list<string> $tables
+     * @return array<string, bool>
+     */
+    public function resolveVisibleTablesWithRecords(
+        ServerRequestInterface $request,
+        PageContext $pageContext,
+        array $tables,
+    ): array {
+        $uniqueTables = array_values(array_unique(array_filter(
+            $tables,
+            static fn(string $table): bool => $table !== '',
+        )));
+        if ($uniqueTables === []) {
+            return [];
+        }
+
+        $backendUser = $this->getBackendUser();
+        if (!$backendUser instanceof BackendUserAuthentication) {
+            return array_fill_keys($uniqueTables, false);
+        }
+
+        $dbList = $this->createOverviewRecordList($request, $pageContext, $backendUser);
+        $listableTables = array_flip($dbList->getTablesToRender());
+
+        $visibility = [];
+        foreach ($uniqueTables as $table) {
+            $visibility[$table] = isset($listableTables[$table])
+                && $this->tcaSchemaFactory->has($table)
+                && $this->hasVisibleRecordsOnPage($dbList, $table);
+        }
+
+        return $visibility;
     }
 
     /**
