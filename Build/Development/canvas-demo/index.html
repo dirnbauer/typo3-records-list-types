@@ -119,7 +119,6 @@ window.TYPO3 = {
     "canvas.card.relations": "{count, plural, one {# relation here} other {# relations here}}",
     "canvas.card.relations.title": "Show this card together with its related cards",
     "canvas.card.related": "Related records on this canvas:",
-    "canvas.selection.empty": "Select a card to see its actions here.",
     "canvas.selection.actions": "Actions for the selected record",
     "canvas.selection.actionsFor": "Actions for {title}",
     "canvas.selection.clear": "Deselect",
@@ -206,15 +205,17 @@ import '@webconsulting/records-list-types/CanvasView.js';
             <label class="visually-hidden" for="canvasview-filter-input">
                 Filter cards
             </label>
-            <input type="search"
-                   class="form-control form-control-sm canvasview-filter__input"
-                   id="canvasview-filter-input"
-                   placeholder="Filter cards"
-                   autocomplete="off"
-                   spellcheck="false"
-                   aria-describedby="canvasview-filter-count"
-                   data-canvas-filter-input />
-            <span class="canvasview-filter__count" id="canvasview-filter-count" data-canvas-filter-count></span>
+            <span class="canvasview-filter__field">
+                <input type="search"
+                       class="form-control form-control-sm canvasview-filter__input"
+                       id="canvasview-filter-input"
+                       placeholder="Filter cards"
+                       autocomplete="off"
+                       spellcheck="false"
+                       aria-describedby="canvasview-filter-count"
+                       data-canvas-filter-input />
+                <span class="canvasview-filter__count" id="canvasview-filter-count" data-canvas-filter-count></span>
+            </span>
             <button type="button"
                     class="btn btn-default btn-sm"
                     title="Jump to the next match"
@@ -258,30 +259,30 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </button>
         </div>
         <div class="canvasview-toolbar__group canvasview-toolbar__group--end">
-            <div class="canvasview-relations canvasview-enhanced"
-                 role="radiogroup"
-                 aria-labelledby="canvasview-relations-label">
-                <span class="canvasview-toolbar__label" id="canvasview-relations-label">
-                    Relations
-                </span>
-                <div class="btn-group">
-                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
-                            />
-                    <label class="btn btn-default btn-sm" for="canvasview-relations-off">
-                        Off
-                    </label>
-                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
-                           checked />
-                    <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
-                        Selected
-                    </label>
-                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
-                            />
-                    <label class="btn btn-default btn-sm" for="canvasview-relations-all">
-                        All
-                    </label>
+                <div class="canvasview-relations canvasview-enhanced"
+                     role="radiogroup"
+                     aria-labelledby="canvasview-relations-label">
+                    <span class="canvasview-toolbar__label" id="canvasview-relations-label">
+                        Relations
+                    </span>
+                    <div class="btn-group">
+                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
+                                />
+                        <label class="btn btn-default btn-sm" for="canvasview-relations-off">
+                            Off
+                        </label>
+                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
+                               checked />
+                        <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
+                            Selected
+                        </label>
+                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
+                                />
+                        <label class="btn btn-default btn-sm" for="canvasview-relations-all">
+                            All
+                        </label>
+                    </div>
                 </div>
-            </div>
                 <div class="canvasview-arrange canvasview-enhanced">
                     <button type="button"
                             class="btn btn-default btn-sm"
@@ -328,8 +329,8 @@ import '@webconsulting/records-list-types/CanvasView.js';
                 </a>
         </div>
     </div>
-    <div class="canvasview-toolbar__row canvasview-enhanced">
-        <div class="canvasview-tables"
+    <div class="canvasview-toolbar__row canvasview-toolbar__row--context" data-canvas-context>
+        <div class="canvasview-tables canvasview-enhanced"
              role="group"
              aria-label="Tables">
                 <button type="button"
@@ -338,6 +339,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         aria-expanded="true"
                         aria-controls="canvasview-zone-cards-tx_news_domain_model_news"
                         data-canvas-action="collapse"
+                        data-canvas-context-item
                         data-zone="tx_news_domain_model_news">
                     <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-newspaper" data-identifier="actions-newspaper" aria-hidden="true">
 	<span class="icon-markup">
@@ -353,6 +355,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         aria-expanded="true"
                         aria-controls="canvasview-zone-cards-sys_category"
                         data-canvas-action="collapse"
+                        data-canvas-context-item
                         data-zone="sys_category">
                     <span class="t3js-icon icon icon-size-small icon-state-default icon-mimetypes-x-sys_category" data-identifier="mimetypes-x-sys_category" aria-hidden="true">
 	<span class="icon-markup">
@@ -368,6 +371,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         aria-expanded="true"
                         aria-controls="canvasview-zone-cards-tx_news_domain_model_tag"
                         data-canvas-action="collapse"
+                        data-canvas-context-item
                         data-zone="tx_news_domain_model_tag">
                     <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-tag" data-identifier="actions-tag" aria-hidden="true">
 	<span class="icon-markup">
@@ -383,6 +387,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         aria-expanded="true"
                         aria-controls="canvasview-zone-cards-tx_news_domain_model_author"
                         data-canvas-action="collapse"
+                        data-canvas-context-item
                         data-zone="tx_news_domain_model_author">
                     <span class="t3js-icon icon icon-size-small icon-state-default icon-status-user-backend" data-identifier="status-user-backend" aria-hidden="true">
 	<span class="icon-markup">
@@ -398,6 +403,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         aria-expanded="true"
                         aria-controls="canvasview-zone-cards-fe_users"
                         data-canvas-action="collapse"
+                        data-canvas-context-item
                         data-zone="fe_users">
                     <span class="t3js-icon icon icon-size-small icon-state-default icon-status-user-frontend" data-identifier="status-user-frontend" aria-hidden="true">
 	<span class="icon-markup">
@@ -408,11 +414,8 @@ import '@webconsulting/records-list-types/CanvasView.js';
                     <span class="canvasview-chip__count">0</span>
                 </button>
         </div>
-        <div class="canvasview-selection" data-canvas-selection>
-            <p class="canvasview-selection__empty" data-canvas-selection-empty>
-                Select a card to see its actions here.
-            </p>
-                <p class="canvasview-selection__empty" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
+        <div class="canvasview-selection canvasview-enhanced" data-canvas-selection>
+                <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
                     Zoom to 75% or more to move cards and tables.
                 </p>
             <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
@@ -515,8 +518,9 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         <span class="canvasview-zone__name">News</span>
                     </a>
         </h2>
-        <span class="canvasview-zone__count">
-            24 of 46 records
+        <span class="canvasview-zone__count" title="24 of 46 records">
+            <span class="canvasview-zone__count-number" aria-hidden="true">24 / 46</span>
+            <span class="canvasview-zone__count-label">24 of 46 records</span>
         </span>
         <span class="canvasview-zone__match canvasview-enhanced" data-canvas-zone-match hidden="hidden"></span>
         <ul class="canvasview-summary"
@@ -545,11 +549,11 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </li>
         </ul>
         <div class="canvasview-zone__actions">
-                <a href="#new-tx_news_domain_model_news" class="btn btn-sm btn-default" title="Create new News" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
+                <span class="canvasview-zone__new"><a href="#new-tx_news_domain_model_news" class="btn btn-sm btn-default" title="Create new News" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-plus" /></svg>
 	</span>
-</span> Create new News</a>
+</span> Create new News</a></span>
                 <a class="btn btn-default btn-sm canvasview-zone__filter"
                    href="#table-tx_news_domain_model_news-filters"
                    title="Filters">
@@ -5419,8 +5423,9 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         <span class="canvasview-zone__name">Categories</span>
                     </a>
         </h2>
-        <span class="canvasview-zone__count">
-            9 records
+        <span class="canvasview-zone__count" title="9 records">
+            <span class="canvasview-zone__count-number" aria-hidden="true">9</span>
+            <span class="canvasview-zone__count-label">9 records</span>
         </span>
         <span class="canvasview-zone__match canvasview-enhanced" data-canvas-zone-match hidden="hidden"></span>
         <ul class="canvasview-summary"
@@ -5449,11 +5454,11 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </li>
         </ul>
         <div class="canvasview-zone__actions">
-                <a href="#new-sys_category" class="btn btn-sm btn-default" title="Create new Categories" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
+                <span class="canvasview-zone__new"><a href="#new-sys_category" class="btn btn-sm btn-default" title="Create new Categories" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-plus" /></svg>
 	</span>
-</span> Create new Categories</a>
+</span> Create new Categories</a></span>
             <button type="button"
                     class="btn btn-default btn-sm canvasview-enhanced"
                     title="Move this table"
@@ -7008,8 +7013,9 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         <span class="canvasview-zone__name">Tags</span>
                     </a>
         </h2>
-        <span class="canvasview-zone__count">
-            14 records
+        <span class="canvasview-zone__count" title="14 records">
+            <span class="canvasview-zone__count-number" aria-hidden="true">14</span>
+            <span class="canvasview-zone__count-label">14 records</span>
         </span>
         <span class="canvasview-zone__match canvasview-enhanced" data-canvas-zone-match hidden="hidden"></span>
         <ul class="canvasview-summary"
@@ -7038,11 +7044,11 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </li>
         </ul>
         <div class="canvasview-zone__actions">
-                <a href="#new-tx_news_domain_model_tag" class="btn btn-sm btn-default" title="Create new Tags" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
+                <span class="canvasview-zone__new"><a href="#new-tx_news_domain_model_tag" class="btn btn-sm btn-default" title="Create new Tags" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-plus" /></svg>
 	</span>
-</span> Create new Tags</a>
+</span> Create new Tags</a></span>
                         <a class="badge badge-warning canvasview-zone__filtered"
                            href="#table-tx_news_domain_model_tag"
                            title="A saved filter narrows this table. Open the table to see or change it.">
@@ -9462,8 +9468,9 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         <span class="canvasview-zone__name">Authors</span>
                     </a>
         </h2>
-        <span class="canvasview-zone__count">
-            12 records
+        <span class="canvasview-zone__count" title="12 records">
+            <span class="canvasview-zone__count-number" aria-hidden="true">12</span>
+            <span class="canvasview-zone__count-label">12 records</span>
         </span>
         <span class="canvasview-zone__match canvasview-enhanced" data-canvas-zone-match hidden="hidden"></span>
         <ul class="canvasview-summary"
@@ -9492,11 +9499,11 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </li>
         </ul>
         <div class="canvasview-zone__actions">
-                <a href="#new-tx_news_domain_model_author" class="btn btn-sm btn-default" title="Create new Authors" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
+                <span class="canvasview-zone__new"><a href="#new-tx_news_domain_model_author" class="btn btn-sm btn-default" title="Create new Authors" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-plus" /></svg>
 	</span>
-</span> Create new Authors</a>
+</span> Create new Authors</a></span>
             <button type="button"
                     class="btn btn-default btn-sm canvasview-enhanced"
                     title="Move this table"
@@ -11687,8 +11694,9 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         <span class="canvasview-zone__name">Website users</span>
                     </a>
         </h2>
-        <span class="canvasview-zone__count">
-            0 records
+        <span class="canvasview-zone__count" title="0 records">
+            <span class="canvasview-zone__count-number" aria-hidden="true">0</span>
+            <span class="canvasview-zone__count-label">0 records</span>
         </span>
         <span class="canvasview-zone__match canvasview-enhanced" data-canvas-zone-match hidden="hidden"></span>
         <ul class="canvasview-summary"
@@ -11717,11 +11725,11 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </li>
         </ul>
         <div class="canvasview-zone__actions">
-                <a href="#new-fe_users" class="btn btn-sm btn-default" title="Create new Website users" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
+                <span class="canvasview-zone__new"><a href="#new-fe_users" class="btn btn-sm btn-default" title="Create new Website users" data-recordlist-action="new"><span class="t3js-icon icon icon-size-small icon-state-default icon-actions-plus" data-identifier="actions-plus" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-plus" /></svg>
 	</span>
-</span> Create new Website users</a>
+</span> Create new Website users</a></span>
                 <a class="btn btn-default btn-sm canvasview-zone__filter"
                    href="#table-fe_users-filters"
                    title="Filters">
