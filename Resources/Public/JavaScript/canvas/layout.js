@@ -287,25 +287,90 @@ function automaticArrangement(zones, aspect) {
 }
 
 /**
- * Where a block of cards without a saved position goes: directly next to the
- * saved cards of its zone. Below them is preferred; when `fits` rejects that
- * because the zone would grow into another arranged zone, the block goes to
- * their right, then to their left, then above them. Without any free side it
- * stays below: saved cards are never moved to make room.
+ * Places the cards of an arranged zone that have no saved position.
  *
- * @param {{w: number, h: number}} size Size of the block.
- * @param {{x: number, y: number, w: number, h: number}} saved Bounding box of the saved cards.
- * @param {(block: {x: number, y: number, w: number, h: number}) => boolean} fits
+ * In this order: as one block directly below the saved cards; card by card
+ * in the free places between the saved cards, so the zone does not grow; as
+ * one block to the right of the saved cards, to their left, above them; and
+ * when the zone is hemmed in on every side, card by card at the place nearest
+ * to "below" that lies outside the frames of the other zones. A place counts
+ * as free when the cards there keep their gap to every other card and, except
+ * in the last step, the frame of the zone comes no closer to another zone
+ * than it already is. No card is ever put on another card, and no saved card
+ * is moved to make room.
+ *
+ * @param {{id: string, h: number, floating?: boolean}[]} rest The cards to place, in list order.
+ * @param {{x: number, y: number, w: number, h: number}} saved Bounding box of the saved cards of the zone.
+ * @param {{x: number, y: number, w: number, h: number}[]} placed The boxes of every card that has a position; grows.
+ * @param {{x: number, y: number, w: number, h: number}[]} otherFrames The frames of the other arranged zones.
+ * @param {(block: {x: number, y: number, w: number, h: number}) => boolean} keepsZonesApart
+ * @param {Object<string, {x: number, y: number}>} positions Receives the positions.
+ * @returns {{x: number, y: number, w: number, h: number}} Bounding box of the zone's cards afterwards.
  */
-function blockSpot(size, saved, fits) {
-    const below = { x: saved.x, y: snapUp(saved.y + saved.h + CARD_GAP), w: size.w, h: size.h };
-    const sides = [
-        below,
-        { ...below, x: snapUp(saved.x + saved.w + CARD_GAP), y: saved.y },
-        { ...below, x: snapDown(saved.x - size.w - CARD_GAP), y: saved.y },
-        { ...below, y: snapDown(saved.y - size.h - CARD_GAP) },
-    ];
-    return sides.find(fits) ?? below;
+function placeRest(rest, saved, placed, otherFrames, keepsZonesApart, positions) {
+    const clear = block => placed.every(other => apart(block, other, CARD_GAP));
+    const boxAt = (card, at) => ({ x: at.x, y: at.y, w: CARD_WIDTH, h: card.h });
+    const put = (cards, columns, spot) => {
+        placeCards(cards, spot.x, spot.y, columns, positions);
+        cards.forEach(card => placed.push(boxAt(card, positions[card.id])));
+    };
+    const blockOf = (cards) => {
+        const columns = compactColumns(cards.filter(card => !card.floating).length);
+        return { columns, size: placeCards(cards, 0, 0, columns, {}) };
+    };
+    const belowOf = size => ({ x: saved.x, y: snapUp(saved.y + saved.h + CARD_GAP), w: size.w, h: size.h });
+
+    let block = blockOf(rest);
+    const below = belowOf(block.size);
+    if (keepsZonesApart(below) && clear(below)) {
+        put(rest, block.columns, below);
+        return bounds([saved, below]);
+    }
+
+    // The free places between the saved cards, nearest to "below" first.
+    const inside = candidate => candidate.x >= saved.x
+        && candidate.y >= saved.y
+        && candidate.x + candidate.w <= saved.x + saved.w
+        && candidate.y + candidate.h <= saved.y + saved.h;
+    const left = [];
+    for (const card of rest) {
+        const spot = freeSpot(boxAt(card, below), placed, CARD_GAP, inside);
+        if (spot === null) {
+            left.push(card);
+        } else {
+            positions[card.id] = { x: spot.x, y: spot.y };
+            placed.push(spot);
+        }
+    }
+    if (left.length === 0) {
+        return saved;
+    }
+
+    block = blockOf(left);
+    const size = block.size;
+    const side = [
+        { x: snapUp(saved.x + saved.w + CARD_GAP), y: saved.y, w: size.w, h: size.h },
+        { x: snapDown(saved.x - size.w - CARD_GAP), y: saved.y, w: size.w, h: size.h },
+        { x: saved.x, y: snapDown(saved.y - size.h - CARD_GAP), w: size.w, h: size.h },
+    ].find(candidate => keepsZonesApart(candidate) && clear(candidate));
+    if (side) {
+        put(left, block.columns, side);
+        return bounds([saved, side]);
+    }
+
+    // No side is free: the frame of the zone will reach into a neighbour. The cards at least stay
+    // outside the frames of the other zones, so no card looks as if it belonged to another table.
+    const boxes = [saved];
+    for (const card of left) {
+        const wanted = boxAt(card, belowOf(size));
+        const spot = freeSpot(wanted, [...placed, ...otherFrames], CARD_GAP)
+            ?? freeSpot(wanted, placed, CARD_GAP)
+            ?? { ...wanted, y: snapUp(Math.max(...placed.map(other => other.y + other.h)) + CARD_GAP) };
+        positions[card.id] = { x: spot.x, y: spot.y };
+        placed.push(spot);
+        boxes.push(spot);
+    }
+    return bounds(boxes);
 }
 
 /**
@@ -342,9 +407,10 @@ export function layout(zones, saved = {}, options = {}) {
         savedBoxes.set(zone.id, fixed.map(card => ({ ...positions[card.id], w: CARD_WIDTH, h: card.h })));
     }
 
-    // Cards without a saved position join the saved cards of their zone as one block: no saved
-    // card is covered or moved, and the zone does not grow into another arranged zone.
+    // Cards without a saved position join the saved cards of their zone: no saved card is covered or
+    // moved, and the zone does not grow into another arranged zone as long as there is another place.
     const frames = new Map([...savedBoxes].map(([zoneId, boxes]) => [zoneId, frameAround(bounds(boxes))]));
+    const placed = [...savedBoxes.values()].flat();
     let arrangedBottom = null;
     for (const zone of zones) {
         const boxes = savedBoxes.get(zone.id);
@@ -354,15 +420,13 @@ export function layout(zones, saved = {}, options = {}) {
         let box = bounds(boxes);
         const rest = zone.cards.filter(card => !positions[card.id]);
         if (rest.length > 0) {
+            const saved = box;
             const before = frames.get(zone.id);
             const others = [...frames].filter(([zoneId]) => zoneId !== zone.id).map(([, frame]) => frame);
-            const columns = compactColumns(rest.filter(card => !card.floating).length);
-            const spot = blockSpot(placeCards(rest, 0, 0, columns, {}), box, block => {
-                const grown = frameAround(bounds([box, block]));
+            box = placeRest(rest, saved, placed, others, (block) => {
+                const grown = frameAround(bounds([saved, block]));
                 return others.every(other => crowding(grown, other, ZONE_GAP) <= crowding(before, other, ZONE_GAP));
-            });
-            placeCards(rest, spot.x, spot.y, columns, positions);
-            box = bounds([box, spot]);
+            }, positions);
             frames.set(zone.id, frameAround(box));
         }
         arrangedBottom = Math.max(arrangedBottom ?? -Infinity, box.y + box.h + ZONE_PADDING);

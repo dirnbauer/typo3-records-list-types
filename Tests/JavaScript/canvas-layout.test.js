@@ -371,7 +371,38 @@ describe('layout with saved positions', () => {
         assert.deepEqual(positions['news:3'], { x: 592, y: 0 });
     });
 
-    it('still puts new cards below when no side of the zone is free', () => {
+    it('puts a new card into the free place inside its zone when every side is taken', () => {
+        // Two saved cards with room for exactly one card between them, and an arranged zone the zone gap
+        // away on each of the four sides: below, right, left and above would all grow into a neighbour.
+        const hemmed = [zone('news', 3), zone('a', 1), zone('b', 1), zone('c', 1), zone('d', 1)];
+        const saved = {
+            'news:1': [0, 0],
+            'news:2': [0, 272],
+            'a:1': [0, -264],
+            'b:1': [0, 536],
+            'c:1': [-376, 0],
+            'd:1': [376, 0],
+        };
+        const { positions } = layout(hemmed, saved);
+        for (const [id, point] of Object.entries(saved)) {
+            assert.deepEqual(positions[id], { x: point[0], y: point[1] }, `${id} is saved and must not move`);
+        }
+        assert.deepEqual(positions['news:3'], { x: 0, y: 136 });
+        assertNoOverlap(hemmed, positions);
+        assertZonesApart(hemmed, positions);
+    });
+
+    it('never puts a new card on another card, also when its zone has no room at all', () => {
+        // The neighbour below already reaches into the zone: its card lies where "below" would be.
+        const crowded = [zone('news', 2), zone('b', 1)];
+        const saved = { 'news:1': [0, 0], 'b:1': [0, 160] };
+        const { positions } = layout(crowded, saved);
+        assert.deepEqual(positions['news:1'], { x: 0, y: 0 });
+        assert.deepEqual(positions['b:1'], { x: 0, y: 160 });
+        assertNoOverlap(crowded, positions);
+    });
+
+    it('keeps a new card outside the other zones when its zone is hemmed in on every side', () => {
         const side = 1000;
         const hemmed = [zone('news', 2), zone('a', 1), zone('b', 1), zone('c', 1), zone('d', 1)];
         const saved = {
@@ -383,12 +414,21 @@ describe('layout with saved positions', () => {
         };
         // Neighbours that are far away leave every side free: below wins.
         assert.deepEqual(layout(hemmed, saved).positions['news:2'], { x: 0, y: 136 });
-        // Neighbours on all four sides that are too close for another card: below is kept.
+        // Neighbours on all four sides that are too close for another card, and no free place between the
+        // saved cards: wherever the card goes, the frame of its zone reaches into a neighbour.
         const near = 120 + ZONE_PADDING + ZONE_GAP + ZONE_HEADER + ZONE_PADDING;
         const tight = { ...saved, 'a:1': [0, -near], 'b:1': [0, near], 'c:1': [-376, 0], 'd:1': [376, 0] };
         const { positions } = layout(hemmed, tight);
-        assert.deepEqual(positions['news:2'], { x: 0, y: 136 });
-        assert.deepEqual(positions['news:1'], { x: 0, y: 0 });
+        for (const [id, point] of Object.entries(tight)) {
+            assert.deepEqual(positions[id], { x: point[0], y: point[1] }, `${id} is saved and must not move`);
+        }
+        // It keeps its distance to every card ...
+        assertNoOverlap(hemmed, positions);
+        // ... and lies in none of the neighbours' frames.
+        const added = boxOf(hemmed, positions, 'news:2');
+        for (const [id, frame] of Object.entries(zoneFrames(hemmed.slice(1), positions))) {
+            assert.ok(apart(added, frame, CARD_GAP), `the new card keeps out of zone ${id}`);
+        }
     });
 });
 
