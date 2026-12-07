@@ -341,9 +341,15 @@
 }
 
 /* The filter editor of EXT:recordlist_filter. Its own listener renders it above the view; on
-   the canvas the script takes it into this row, where the pagination is. */
+   the canvas the script takes it into this row, where the pagination is. Where the script
+   does not run it stays above and keeps the distance of a toolbar row. */
 .canvasview-toolbar__row--context > recordlist-filter-editor {
     display: inline-flex;
+}
+
+recordlist-filter-editor:has(+ records-list-types-actions > .recordlist-canvasview-container) {
+    display: block;
+    margin-bottom: 0.5rem;
 }
 
 /* Selection bar. It lies over the end of the row, so selecting a card never moves the
