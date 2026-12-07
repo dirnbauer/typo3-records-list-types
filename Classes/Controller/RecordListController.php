@@ -39,6 +39,7 @@ use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
+use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Pagination\DatabasePaginator;
 use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
 use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
@@ -891,7 +892,7 @@ final class RecordListController extends CoreRecordListController
         );
 
         $view = $this->viewFactory->create($viewFactoryData);
-        $view->assignMultiple([
+        $variables = [
             'pageId' => $pageId,
             'tableData' => $tableData,
             'currentTable' => $table,
@@ -899,7 +900,16 @@ final class RecordListController extends CoreRecordListController
             'viewMode' => $viewMode,
             'viewConfig' => $viewConfig,
             'clipboardEnabled' => $this->clipboardEnabled,
-        ]);
+        ];
+        $variablesEvent = new ModifyRecordViewVariablesEvent(
+            $viewMode,
+            $pageId,
+            $table,
+            $request,
+            $variables,
+        );
+        $this->eventDispatcher->dispatch($variablesEvent);
+        $view->assignMultiple($variablesEvent->getVariables());
 
         return $view->render($templatePaths['template']);
     }
