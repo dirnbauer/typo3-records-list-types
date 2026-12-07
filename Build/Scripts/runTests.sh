@@ -9,7 +9,7 @@
 # Usage:
 #   Build/Scripts/runTests.sh -s <suite> [-p <php>]
 #
-#   Suites: lint | unit | unit-coverage | functional | functional-coverage | architecture | phpstan | cgl | composer | audit | ci
+#   Suites: lint | unit | unit-coverage | functional | functional-coverage | architecture | phpstan | cgl | js | composer | audit | ci
 
 set -euo pipefail
 
@@ -35,9 +35,10 @@ Suites:
   architecture         PHPat architecture rules.
   phpstan              Static analysis at PHPStan level 8 with strict rules and PHPat.
   cgl                  PHP-CS-Fixer dry run.
+  js                   JavaScript unit tests with the test runner of Node.js (no dependencies to install).
   composer             composer validate --strict (no lock file is committed).
   audit                composer audit; fail on advisories or abandoned dependencies.
-  ci                   composer, lint, cgl, phpstan and unit (functional needs a DB, audit is required).
+  ci                   composer, lint, cgl, phpstan, unit and js (functional needs a DB, audit is required).
 
 Options:
   -p <php>       Require the selected PHP runtime (e.g. 8.4 or 8.5).
@@ -148,6 +149,17 @@ run_cgl() {
     vendor/bin/php-cs-fixer fix --dry-run --diff
 }
 
+run_js() {
+    # The canvas modules under test are plain ES modules without imports, so
+    # Node.js runs them as they are: no package.json, no node_modules.
+    if ! command -v node >/dev/null 2>&1; then
+        echo "The js suite needs Node.js 20 or newer in PATH." >&2
+        exit 66
+    fi
+    # The files and not the directory: "node --test <directory>" fails on Node.js 22 and 24.
+    node --test Tests/JavaScript/*.test.js
+}
+
 run_composer() {
     composer validate --strict --no-check-lock
 }
@@ -165,6 +177,7 @@ case "${SUITE}" in
     architecture)        run_architecture ;;
     phpstan)             run_phpstan ;;
     cgl)                 run_cgl ;;
+    js)                  run_js ;;
     composer)            run_composer ;;
     audit)               run_audit ;;
     ci)
@@ -174,6 +187,7 @@ case "${SUITE}" in
         # run_phpstan also evaluates the PHPat architecture rules.
         run_phpstan
         run_unit
+        run_js
         ;;
     *)
         echo "Unknown suite: ${SUITE}" >&2
