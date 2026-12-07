@@ -12,6 +12,7 @@ import {
     ZONE_PADDING,
     apart,
     bounds,
+    centring,
     clampZoom,
     detailLevel,
     fitView,
@@ -24,6 +25,8 @@ import {
     snap,
     snapDown,
     snapUp,
+    stepCard,
+    stepZone,
     worldBox,
     zoneFrames,
     zoomAt,
@@ -400,6 +403,56 @@ describe('moving a zone', () => {
     });
 });
 
+describe('moving with the keyboard', () => {
+    // news: 2 x 2 cards at x 24 / 320 and y 72 / 208; category: one card to the right of them.
+    const zones = [zone('news', 4), zone('category', 1)];
+    const { positions } = layout(zones, {}, { aspect: 4 });
+
+    it('moves a card by the step when the place is free', () => {
+        assert.deepEqual(stepCard('news:3', { dx: 0, dy: 16 }, zones, positions), {
+            x: positions['news:3'].x,
+            y: positions['news:3'].y + 16,
+        });
+        assert.deepEqual(stepCard('news:1', { dx: -64, dy: 0 }, zones, positions), {
+            x: positions['news:1'].x - 64,
+            y: positions['news:1'].y,
+        });
+    });
+
+    it('carries a card past the neighbour that is in the way', () => {
+        const alone = [zone('news', 4)];
+        const at = layout(alone).positions;
+        // news:2 sits 16 px to the right of news:1: the next free place is beyond it.
+        const spot = stepCard('news:1', { dx: 16, dy: 0 }, alone, at);
+        assert.deepEqual(spot, { x: at['news:2'].x + CARD_WIDTH + CARD_GAP, y: at['news:1'].y });
+        assertNoOverlap(alone, { ...at, 'news:1': spot });
+        // The nearest free place would be where the card came from; a step never answers with that.
+        assert.deepEqual(placeCard('news:1', { x: at['news:1'].x + 16, y: at['news:1'].y }, alone, at), at['news:1']);
+    });
+
+    it('does not carry a card into another zone', () => {
+        // To the right of the news cards lies the category zone: a card would take its frame along into it.
+        assert.equal(stepCard('news:2', { dx: 16, dy: 0 }, zones, positions, 400), null);
+        assert.equal(stepCard('news:1', { dx: 16, dy: 0 }, zones, positions, 400), null);
+        assert.equal(stepCard('nope:1', { dx: 16, dy: 0 }, zones, positions), null);
+        assert.equal(stepCard('news:1', { dx: 0, dy: 0 }, zones, positions), null);
+    });
+
+    it('moves a zone by the step and past the zone that is in the way', () => {
+        assert.deepEqual(stepZone('news', { dx: 0, dy: 64 }, zones, positions), { dx: 0, dy: 64 });
+        const frames = zoneFrames(zones, positions);
+        const delta = stepZone('news', { dx: 16, dy: 0 }, zones, positions);
+        // The news zone ends up on the other side of the category zone, the zone gap apart.
+        assert.deepEqual(delta, { dx: frames.category.x + frames.category.w + ZONE_GAP - frames.news.x, dy: 0 });
+        const moved = { ...positions };
+        for (const c of zones[0].cards) {
+            moved[c.id] = { x: positions[c.id].x + delta.dx, y: positions[c.id].y + delta.dy };
+        }
+        assertZonesApart(zones, moved);
+        assert.equal(stepZone('nope', { dx: 16, dy: 0 }, zones, positions), null);
+    });
+});
+
 describe('view', () => {
     it('clamps the zoom', () => {
         assert.equal(clampZoom(0.1), MIN_ZOOM);
@@ -441,6 +494,28 @@ describe('view', () => {
         // World point under the pointer before: (400, 250). After: (scroll + point) / zoom must be the same.
         assert.equal((next.scrollLeft + 100) / next.zoom, 400);
         assert.equal((next.scrollTop + 50) / next.zoom, 250);
+    });
+
+    it('centres a world that is smaller than the viewport', () => {
+        const world = { x: -160, y: -160, w: 800, h: 600 };
+        assert.deepEqual(centring(world, 1, { width: 1200, height: 700 }), { x: 200, y: 50 });
+        assert.deepEqual(centring(world, 0.5, { width: 1200, height: 700 }), { x: 400, y: 200 });
+        // Larger than the viewport: it scrolls, nothing to centre.
+        assert.deepEqual(centring(world, 1.5, { width: 1000, height: 700 }), { x: 0, y: 0 });
+    });
+
+    it('keeps the point under the pointer when a centred world is zoomed until it scrolls', () => {
+        const world = { x: 0, y: 0, w: 1000, h: 800 };
+        const viewport = { width: 1200, height: 700 };
+        const point = { x: 900, y: 300 };
+        // At 100 % the world is 1000 px wide and centred with 100 px on each side; it is higher than the viewport.
+        const view = { zoom: 1, scrollLeft: 0, scrollTop: 50 };
+        const worldX = (view.scrollLeft + point.x - 100) / view.zoom;
+        const worldY = (view.scrollTop + point.y) / view.zoom;
+        const next = zoomAt(view, 1.5, point, world, viewport);
+        // At 150 % it is 1500 px wide: no centring any more.
+        assert.equal((next.scrollLeft + point.x) / next.zoom, worldX);
+        assert.equal((next.scrollTop + point.y) / next.zoom, worldY);
     });
 
     it('surrounds the content with a margin', () => {

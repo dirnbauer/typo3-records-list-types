@@ -360,17 +360,13 @@ export function zoneFrames(zones, positions) {
 // ---------------------------------------------------------------------------
 
 /**
- * Where a card may be put when the user wants it at `wanted`.
- *
- * The card keeps CARD_GAP to every other card, and the frame of its zone,
- * which grows and shrinks with the card, does not come closer to another
- * zone than ZONE_GAP. Frames that are already too close (after records were
- * added, for example) do not lock the card: it may move as long as it does
- * not make things worse.
- *
- * @returns {{x: number, y: number}|null} null when there is no free place nearby.
+ * What limits a card: the boxes of all other cards, and the rule for the frame
+ * of its zone. The frame grows and shrinks with the card and must not come
+ * closer to another zone than ZONE_GAP. Frames that are already too close
+ * (after records were added, for example) do not lock the card: it may move
+ * as long as it does not make things worse.
  */
-export function placeCard(cardId, wanted, zones, positions) {
+function cardRules(cardId, zones, positions) {
     const own = zones.find(zone => zone.cards.some(card => card.id === cardId));
     const card = own?.cards.find(candidate => candidate.id === cardId);
     if (!card || !positions[cardId]) {
@@ -384,21 +380,39 @@ export function placeCard(cardId, wanted, zones, positions) {
     const mates = own.cards
         .filter(candidate => candidate.id !== cardId && positions[candidate.id])
         .map(candidate => boxOf(candidate));
-    const frames = zoneFrames(zones, positions);
-    const otherFrames = Object.entries(frames)
+    const otherFrames = Object.entries(zoneFrames(zones, positions))
         .filter(([zoneId]) => zoneId !== own.id)
         .map(([, frame]) => frame);
     const ownFrame = box => frameAround(bounds([...mates, box]));
     const before = ownFrame(boxOf(card));
-    const fits = box => {
-        const frame = ownFrame(box);
-        return otherFrames.every(other => crowding(frame, other, ZONE_GAP) <= crowding(before, other, ZONE_GAP));
-    };
-    const spot = freeSpot(
-        { x: snap(wanted.x), y: snap(wanted.y), w: CARD_WIDTH, h: card.h },
+    return {
+        card,
         others,
+        fits: box => {
+            const frame = ownFrame(box);
+            return otherFrames.every(other => crowding(frame, other, ZONE_GAP) <= crowding(before, other, ZONE_GAP));
+        },
+    };
+}
+
+/**
+ * Where a card may be put when the user wants it at `wanted`.
+ *
+ * The card keeps CARD_GAP to every other card, and the frame of its zone does
+ * not come closer to another zone than ZONE_GAP (see `cardRules()`).
+ *
+ * @returns {{x: number, y: number}|null} null when there is no free place nearby.
+ */
+export function placeCard(cardId, wanted, zones, positions) {
+    const rules = cardRules(cardId, zones, positions);
+    if (rules === null) {
+        return null;
+    }
+    const spot = freeSpot(
+        { x: snap(wanted.x), y: snap(wanted.y), w: CARD_WIDTH, h: rules.card.h },
+        rules.others,
         CARD_GAP,
-        fits,
+        rules.fits,
     );
     return spot === null ? null : { x: spot.x, y: spot.y };
 }
@@ -422,6 +436,71 @@ export function placeZone(zoneId, delta, zones, positions) {
     const dy = snap(delta.dy);
     const spot = freeSpot({ ...frame, x: frame.x + dx, y: frame.y + dy }, others, ZONE_GAP);
     return spot === null ? null : { dx: spot.x - frame.x, dy: spot.y - frame.y };
+}
+
+/** The distances to try for a keyboard step: the step itself, then further on in grid steps. */
+function* reaches(step, reach) {
+    const length = Math.hypot(step.dx, step.dy);
+    if (length === 0) {
+        return;
+    }
+    for (let distance = length; distance <= reach; distance += GRID) {
+        yield { dx: (step.dx / length) * distance, dy: (step.dy / length) * distance };
+    }
+}
+
+/**
+ * Where a card ends up when it is moved by `step` with the keyboard.
+ *
+ * `placeCard()` answers with the nearest free place, which for a small step
+ * against a neighbour is the place the card came from. A keyboard step is
+ * therefore strict about its direction: when the place is taken, the card
+ * carries on in the same direction to the next free one, so it can pass its
+ * neighbours without a pointer.
+ *
+ * @param {{dx: number, dy: number}} step
+ * @returns {{x: number, y: number}|null} null when no place is free within `reach`.
+ */
+export function stepCard(cardId, step, zones, positions, reach = 2400) {
+    const rules = cardRules(cardId, zones, positions);
+    if (rules === null) {
+        return null;
+    }
+    const from = positions[cardId];
+    for (const offset of reaches(step, reach)) {
+        const box = { x: snap(from.x + offset.dx), y: snap(from.y + offset.dy), w: CARD_WIDTH, h: rules.card.h };
+        if (rules.others.every(other => apart(box, other, CARD_GAP)) && rules.fits(box)) {
+            return { x: box.x, y: box.y };
+        }
+    }
+    return null;
+}
+
+/**
+ * How far a zone moves when it is moved by `step` with the keyboard: like
+ * `stepCard()`, past the zones in its way.
+ *
+ * @param {{dx: number, dy: number}} step
+ * @returns {{dx: number, dy: number}|null} null when no place is free within `reach`.
+ */
+export function stepZone(zoneId, step, zones, positions, reach = 4800) {
+    const frames = zoneFrames(zones, positions);
+    const frame = frames[zoneId];
+    if (!frame) {
+        return null;
+    }
+    const others = Object.entries(frames)
+        .filter(([otherId]) => otherId !== zoneId)
+        .map(([, other]) => other);
+    for (const offset of reaches(step, reach)) {
+        const dx = snap(offset.dx);
+        const dy = snap(offset.dy);
+        const moved = { ...frame, x: frame.x + dx, y: frame.y + dy };
+        if (others.every(other => apart(moved, other, ZONE_GAP))) {
+            return { dx, dy };
+        }
+    }
+    return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -466,19 +545,40 @@ export function fitView(content, viewport, origin, options = {}) {
 }
 
 /**
+ * The free space before the world when it is smaller than the viewport at
+ * this zoom: a small canvas sits in the middle of the surface instead of in
+ * its top-left corner.
+ *
+ * @param {{w: number, h: number}} world
+ * @param {{width: number, height: number}} viewport Size of the scroll container.
+ * @returns {{x: number, y: number}}
+ */
+export function centring(world, zoom, viewport) {
+    return {
+        x: Math.max(0, (viewport.width - world.w * zoom) / 2),
+        y: Math.max(0, (viewport.height - world.h * zoom) / 2),
+    };
+}
+
+/**
  * The scroll position that keeps the point under the pointer in place when
  * the zoom changes.
  *
  * @param {{zoom: number, scrollLeft: number, scrollTop: number}} view Current view.
  * @param {number} zoom New zoom factor (already clamped).
  * @param {{x: number, y: number}} point Pointer position inside the viewport.
+ * @param {{w: number, h: number}} [world] With `viewport`: takes the centring of a small world into account.
+ * @param {{width: number, height: number}} [viewport]
  */
-export function zoomAt(view, zoom, point) {
+export function zoomAt(view, zoom, point, world = null, viewport = null) {
     const ratio = zoom / view.zoom;
+    const none = { x: 0, y: 0 };
+    const before = world && viewport ? centring(world, view.zoom, viewport) : none;
+    const after = world && viewport ? centring(world, zoom, viewport) : none;
     return {
         zoom,
-        scrollLeft: Math.max(0, (view.scrollLeft + point.x) * ratio - point.x),
-        scrollTop: Math.max(0, (view.scrollTop + point.y) * ratio - point.y),
+        scrollLeft: Math.max(0, (view.scrollLeft + point.x - before.x) * ratio + after.x - point.x),
+        scrollTop: Math.max(0, (view.scrollTop + point.y - before.y) * ratio + after.y - point.y),
     };
 }
 
