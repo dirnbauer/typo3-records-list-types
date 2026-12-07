@@ -141,6 +141,8 @@ class CanvasView {
         this.hoveredId = null;
         this.focusedId = null;
         this.relationsMode = RELATION_MODES.includes(this.config.relationsMode) ? this.config.relationsMode : 'selected';
+        /** Whether the user picked the relations mode; only then it is remembered instead of the configured default. */
+        this.relationsChosen = false;
         this.linkIndex = { links: [], byCard: new Map() };
         /** @type {Map<number, SVGPathElement>} The lines that are drawn, by link index. */
         this.linkPaths = new Map();
@@ -149,6 +151,8 @@ class CanvasView {
         this.matchIds = [];
 
         this.arranging = false;
+        /** The user asked for Arrange mode while the canvas was zoomed out too far. */
+        this.arrangeWanted = false;
         /** A press that may become a pan or a drag. */
         this.press = null;
         /** A card or zone picked up with its Move button. */
@@ -303,6 +307,7 @@ class CanvasView {
         const stored = parseViewState(this.readStorage(), { minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM });
         if (stored.relations !== null) {
             this.relationsMode = stored.relations;
+            this.relationsChosen = true;
         }
 
         this.measure();
@@ -844,7 +849,7 @@ class CanvasView {
             ClientStorage.set(this.storageKey(), serializeViewState({
                 view: { zoom: this.zoom, ...this.centre() },
                 collapsed: this.zones.filter(zone => zone.collapsed).map(zone => zone.id),
-                relations: this.relationsMode,
+                relations: this.relationsChosen ? this.relationsMode : null,
             }));
         } catch {
             // Storage is full or blocked: the view is simply not remembered.
@@ -1011,6 +1016,7 @@ class CanvasView {
         const input = event.target;
         if (input instanceof HTMLInputElement && input.name === 'canvasview-relations' && input.checked) {
             this.relationsMode = RELATION_MODES.includes(input.value) ? input.value : 'selected';
+            this.relationsChosen = true;
             this.updateLinks();
             this.persistSoon();
         }
@@ -1169,7 +1175,12 @@ class CanvasView {
                 break;
             }
             case 'arrange':
-                if (control.getAttribute('aria-disabled') !== 'true') {
+                if (control.getAttribute('aria-disabled') === 'true') {
+                    // Not available at this zoom: say why, where the hint is also shown.
+                    this.arrangeWanted = true;
+                    this.updateArrangeControls();
+                    this.announce(this.lang('canvas.arrange.hint', 'Zoom to 75% or more to move cards and tables.'));
+                } else {
                     this.setArranging(!this.arranging);
                 }
                 break;
@@ -1805,6 +1816,9 @@ class CanvasView {
      */
     updateArrangeControls() {
         const tooSmall = this.zoom < ARRANGE_MIN_ZOOM;
+        if (!tooSmall) {
+            this.arrangeWanted = false;
+        }
         const paused = this.arranging && tooSmall;
         const usable = this.arranging && !tooSmall;
         this.root.classList.toggle('canvasview--arrange-paused', paused);
@@ -1821,8 +1835,8 @@ class CanvasView {
                 this.el.arrange.removeAttribute('title');
             }
         }
-        // While paused the hint takes the place of the "select a card" text in the selection bar.
-        const hinting = paused && this.selectedId === null;
+        // While paused, or asked for in vain, the hint takes the place of the "select a card" text in the selection bar.
+        const hinting = (paused || this.arrangeWanted) && this.selectedId === null;
         if (this.el.arrangeHint) {
             this.el.arrangeHint.hidden = !hinting;
         }
