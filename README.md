@@ -9,10 +9,13 @@ pagination share one record pipeline across all views.
 
 - **List view** stays the Core table; **Grid**, **Compact** and **Teaser** are
   alternatives with thumbnails, dense rows or teaser cards.
+- **Canvas** (Beta, opt-in) shows all tables of a page on one zoomable
+  surface: a zone per table, a card per record, lines between related records.
 - **Custom views** are registered with Page TSconfig plus a Fluid template, or
   through the `RegisterViewModesEvent` PSR-14 event.
 - **Record filters** for text, date range, visibility, select and category
-  fields, configured per table.
+  fields, configured per table. Georg Ringer's `recordlist_filter` can be used
+  instead, per page tree or user group.
 - Labels ship as XLIFF 2.0 (English source, German reviewed, French, Spanish
   and Italian machine drafts) and follow one terminology across all views.
 
@@ -63,11 +66,22 @@ pre-1.0 releases still works as a compatibility alias; use `viewMode.allowed`
 for new configuration. Filters are documented in the
 [filter reference](Documentation/Configuration/Filters.rst).
 
-Set `mod.web_list.filters.provider` to `native` (default), `recordlist_filter`,
-or `auto` to choose per page or user group between the built-in filter panel
-and the bundled `georgringer/recordlist-filter` rule editor. With the default
-`native` provider, `recordlist_filter`'s listeners are gated off, its routes
-return HTTP 403, and its Query records admin module is hidden from the menu.
+Set `mod.web_list.filters.provider` to `native` (default), `recordlist_filter`
+or `auto` to choose, per page or user group, between the built-in filter panel
+and the rule editor of `georgringer/recordlist-filter`, which is installed as a
+requirement. With the default `native` nothing of it is active: its filters do
+not run, its routes answer HTTP 403 and its admin module "Query records" is
+hidden from the module menu.
+
+The Canvas view is opt-in:
+
+```typoscript
+mod.web_list.viewMode.allowed := addToList(canvas)
+```
+
+It stores arrangements in a table of its own, which `extension:setup` or the
+Database Analyzer creates. See the
+[canvas reference](Documentation/Configuration/Canvas.rst).
 
 Release `2.0.0` restores the classic Grid, Compact and Teaser markup from
 `1.2.0`. The List, Grid, Compact and Teaser choices remain in the module's
@@ -87,13 +101,13 @@ reorder records.
 
 ```bash
 composer install
-Build/Scripts/runTests.sh -s ci                                   # composer, lint, cgl, phpstan, unit
+Build/Scripts/runTests.sh -s ci                                   # composer, lint, cgl, phpstan, unit, js
 typo3DatabaseDriver=pdo_sqlite Build/Scripts/runTests.sh -s functional
 ```
 
 PHPStan runs at level 8 with strict rules and PHPat, PHP-CS-Fixer uses the
-TYPO3 coding standards, and CI covers PHP 8.3 and 8.4 (8.5 as an allowed
-failure) with functional tests on MariaDB 10.11. Labels live in
+TYPO3 coding standards, and CI covers PHP 8.4 and 8.5 with functional tests on
+MariaDB 10.11 and the JavaScript tests on Node.js. Labels live in
 `Resources/Private/Language/locallang.xlf`; reference them as
 `records_list_types.messages:key` in PHP and Fluid. The unit suite checks that
 every referenced key exists and that templates carry no hard-coded English.
@@ -102,6 +116,7 @@ every referenced key exists and that templates carry no hard-coded English.
 
 The RST manual in [Documentation](Documentation/Index.rst) is the canonical
 reference: [configuration](Documentation/Configuration/Index.rst),
+[canvas view](Documentation/Configuration/Canvas.rst),
 [custom view types](Documentation/Developer/CustomViewTypes.rst),
 [extension points](Documentation/Developer/Extending.rst),
 [architecture](Documentation/Developer/Architecture.rst),
