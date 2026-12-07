@@ -14,6 +14,7 @@ import {
     clampZoom,
     detailLevel,
     fitView,
+    headerOverflow,
     layout,
     linkPath,
     placeCard,
@@ -693,8 +694,11 @@ class CanvasView {
             const move = widthOf('[data-canvas-action="move-zone"]');
             return {
                 zone,
-                // Icon and gap before the name; the Move button and the gap before the buttons.
-                room: (frame.w - ZONE_PADDING * 2) * scale - zone.name.scrollWidth - 24 - (move > 0 ? move + 12 : 0),
+                width: (frame.w - ZONE_PADDING * 2) * scale,
+                // The name with the icon and the gap before it.
+                title: zone.name.scrollWidth + 24,
+                // The Move button and the gap before the buttons.
+                reserved: move > 0 ? move + 12 : 0,
                 parts: [
                     ['toggle', widthOf('.canvasview-zone__toggle'), move > 0 ? 4 : 12],
                     ['count', widthOf('.canvasview-zone__count'), 12],
@@ -707,18 +711,7 @@ class CanvasView {
             if (plan === null) {
                 continue;
             }
-            const hidden = [];
-            let room = plan.room;
-            for (const [name, width, gap] of plan.parts) {
-                if (width === 0) {
-                    continue;
-                }
-                if (hidden.length === 0 && room >= width + gap) {
-                    room -= width + gap;
-                } else {
-                    hidden.push(name);
-                }
-            }
+            const hidden = headerOverflow(plan.width, plan.title, plan.parts, plan.reserved);
             if (hidden.length > 0) {
                 plan.zone.header.dataset.canvasHide = hidden.join(' ');
             }

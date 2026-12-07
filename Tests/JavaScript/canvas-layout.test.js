@@ -18,6 +18,7 @@ import {
     fitView,
     frameAround,
     freeSpot,
+    headerOverflow,
     layout,
     linkPath,
     placeCard,
@@ -632,6 +633,38 @@ describe('view', () => {
     it('surrounds the content with a margin', () => {
         assert.deepEqual(worldBox([{ x: 10, y: 20, w: 100, h: 50 }]), { x: -150, y: -140, w: 420, h: 370 });
         assert.deepEqual(worldBox([]), { x: -160, y: -160, w: 320, h: 320 });
+    });
+});
+
+describe('zone header', () => {
+    // Collapse button, count, Filters and New, as the header of a zone offers them.
+    const parts = [['toggle', 28, 12], ['count', 31, 12], ['filter', 28, 4], ['new', 28, 4]];
+
+    it('shows every part that fits beside the title', () => {
+        assert.deepEqual(headerOverflow(576, 185, parts), []);
+        assert.deepEqual(headerOverflow(185 + 40 + 43 + 32 + 32, 185, parts), []);
+    });
+
+    it('leaves out everything from the first part that does not fit', () => {
+        assert.deepEqual(headerOverflow(185 + 40 + 43 + 32 + 31, 185, parts), ['new']);
+        assert.deepEqual(headerOverflow(185 + 40 + 42, 185, parts), ['count', 'filter', 'new']);
+        // Filters would fit into what the count leaves, but the order is kept.
+        assert.deepEqual(headerOverflow(185 + 40 + 36, 185, parts), ['count', 'filter', 'new']);
+        assert.deepEqual(headerOverflow(185, 185, parts), ['toggle', 'count', 'filter', 'new']);
+    });
+
+    it('skips a part that is not there', () => {
+        assert.deepEqual(headerOverflow(185 + 40 + 43, 185, [['toggle', 28, 12], ['count', 31, 12], ['filter', 0, 4], ['new', 28, 4]]), ['new']);
+        assert.deepEqual(headerOverflow(100, 185, [['toggle', 0, 12], ['count', 0, 12]]), []);
+    });
+
+    it('takes the room of the Move button before the title and never names it', () => {
+        // A zone one card wide in Arrange mode: 280 px for a title of 185 px, the Move button and the rest.
+        const arranging = [['toggle', 28, 4], ['count', 31, 12], ['filter', 28, 4], ['new', 28, 4]];
+        assert.deepEqual(headerOverflow(280, 185, arranging, 40), ['count', 'filter', 'new']);
+        // The title alone is wider than the header: everything else goes, the reserved room stays.
+        assert.deepEqual(headerOverflow(280, 399, arranging, 40), ['toggle', 'count', 'filter', 'new']);
+        assert.ok(!headerOverflow(120, 399, arranging, 40).includes('move'));
     });
 });
 

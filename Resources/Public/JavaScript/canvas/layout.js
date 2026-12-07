@@ -631,6 +631,38 @@ export function detailLevel(zoom) {
 }
 
 /**
+ * The parts of a zone header that are left out because the header is short
+ * of room. The title comes first; the parts follow in the order given, as far
+ * as they fit beside it, and from the first one that does not fit the rest
+ * is left out too.
+ *
+ * `reserved` is the room of what must never be left out: the Move button of
+ * Arrange mode, the only way to move a zone without dragging. It is taken
+ * before the title, and a title that is too long for the rest is cut.
+ *
+ * @param {number} width The room of the header between its paddings.
+ * @param {number} title The width of the title in full, with its icon.
+ * @param {Array<[string, number, number]>} parts Name, width and the gap before it. A part of width 0 is not there.
+ * @param {number} [reserved]
+ * @returns {string[]} The names of the parts to hide.
+ */
+export function headerOverflow(width, title, parts, reserved = 0) {
+    const hidden = [];
+    let room = width - title - reserved;
+    for (const [name, size, gap] of parts) {
+        if (size === 0) {
+            continue;
+        }
+        if (hidden.length === 0 && room >= size + gap) {
+            room -= size + gap;
+        } else {
+            hidden.push(name);
+        }
+    }
+    return hidden;
+}
+
+/**
  * The zoom and scroll position that show `content` in a viewport.
  *
  * @param {{x: number, y: number, w: number, h: number}} content World box to show.
