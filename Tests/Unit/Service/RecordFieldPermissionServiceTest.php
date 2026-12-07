@@ -8,7 +8,11 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Schema\Field\FieldCollection;
+use TYPO3\CMS\Core\Schema\Field\FlexFormFieldType;
 use TYPO3\CMS\Core\Schema\Field\InputFieldType;
+use TYPO3\CMS\Core\Schema\Field\LanguageFieldType;
+use TYPO3\CMS\Core\Schema\Field\NoneFieldType;
+use TYPO3\CMS\Core\Schema\Field\PassthroughFieldType;
 use TYPO3\CMS\Core\Schema\Field\PasswordFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
@@ -133,6 +137,62 @@ final class RecordFieldPermissionServiceTest extends TestCase
         self::assertIsArray($sanitized[0]['translations']);
         self::assertSame(['uid' => 2, 'title' => 'Public Translation'], $sanitized[0]['translations'][0]['rawRecord']);
         self::assertSame('untranslated', $sanitized[0]['translations'][1]['state']);
+    }
+
+    #[Test]
+    public function filterRawRecordForViewDropsDiffSourceFlexFormLocalizationStateNoneAndUserSecretBlobs(): void
+    {
+        $schema = new TcaSchema('tx_demo', new FieldCollection([
+            'title' => new InputFieldType('title', ['type' => 'input']),
+            'secret' => new InputFieldType('secret', ['type' => 'input', 'exclude' => true]),
+            'sys_language_uid' => new LanguageFieldType('sys_language_uid', ['type' => 'language']),
+            'l10n_parent' => new InputFieldType('l10n_parent', ['type' => 'input']),
+            'custom_diffsource' => new PassthroughFieldType('custom_diffsource', ['type' => 'passthrough']),
+            'pi_flexform' => new FlexFormFieldType('pi_flexform', ['type' => 'flex']),
+            'virtual_none' => new NoneFieldType('virtual_none', ['type' => 'none']),
+            'internal_pass' => new PassthroughFieldType('internal_pass', ['type' => 'passthrough']),
+        ]), [
+            'languageField' => 'sys_language_uid',
+            'transOrigPointerField' => 'l10n_parent',
+            'transOrigDiffSourceField' => 'custom_diffsource',
+        ]);
+
+        $schemaFactory = self::createStub(TcaSchemaFactory::class);
+        $schemaFactory->method('has')->willReturnCallback(static fn(string $table): bool => $table === 'tx_demo');
+        $schemaFactory->method('get')->willReturn($schema);
+
+        $subject = new RecordFieldPermissionService($schemaFactory, new TcaTableConfigurationService());
+        $editor = $this->createEditor(tablesSelect: ['tx_demo', 'fe_users', 'be_users'], nonExcludeFields: []);
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+
+        $row = [
+            'uid' => 10,
+            'title' => 'Visible',
+            'secret' => 'Confidential',
+            'custom_diffsource' => '{"secret":"Confidential"}',
+            'l10n_state' => '{"secret":"custom"}',
+            'pi_flexform' => '<T3FlexForms/>',
+            'virtual_none' => 'internal-none',
+            'internal_pass' => 'internal-pass',
+        ];
+
+        self::assertSame(
+            ['uid' => 10, 'title' => 'Visible'],
+            $subject->filterRawRecordForView('tx_demo', $row, $editor),
+        );
+        self::assertSame(
+            ['uid' => 10, 'title' => 'Visible', 'secret' => 'Confidential', 'internal_pass' => 'internal-pass'],
+            $subject->filterRawRecordForView('tx_demo', $row, $admin),
+        );
+
+        // User account secret blobs (fe_users / be_users) are always stripped even without TCA column definitions.
+        $feRow = ['uid' => 5, 'username' => 'alice', 'mfa' => '{"totp":"secret"}', 'uc' => 'a:0:{}'];
+        self::assertSame(['uid' => 5, 'username' => 'alice'], $subject->filterRawRecordForView('fe_users', $feRow, $editor));
+        self::assertSame(['uid' => 5, 'username' => 'alice'], $subject->filterRawRecordForView('fe_users', $feRow, $admin));
+
+        $beRow = ['uid' => 1, 'username' => 'admin', 'mfa' => '{"totp":"secret"}', 'uc' => 'a:0:{}', 'user_settings' => '{"email":"a@b.c"}'];
+        self::assertSame(['uid' => 1, 'username' => 'admin'], $subject->filterRawRecordForView('be_users', $beRow, $admin));
     }
 
     private function createSubject(): RecordFieldPermissionService

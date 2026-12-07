@@ -166,6 +166,12 @@ final class RecordFilterConfigurationService implements SingletonInterface
 
     public function canUserReadField(string $table, string $field): bool
     {
+        if ($this->fieldPermissionService->isPasswordField($table, $field)
+            || $this->fieldPermissionService->isCompositeOrInternalField($table, $field)
+        ) {
+            return false;
+        }
+
         return $this->fieldPermissionService->canUserReadField($table, $field);
     }
 

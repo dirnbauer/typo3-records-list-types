@@ -202,8 +202,10 @@ final readonly class RecordGridDataProvider implements SingletonInterface
                 continue;
             }
 
-            // Skip excluded fields
-            if (in_array($fieldName, $excludedFields, true)) {
+            // Skip excluded fields and composite/internal fields
+            if (in_array($fieldName, $excludedFields, true)
+                || $this->fieldPermissionService->isCompositeOrInternalField($table, $fieldName)
+            ) {
                 continue;
             }
 
@@ -271,6 +273,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         if ($descriptionField !== ''
             && isset($row[$descriptionField])
             && !$this->fieldPermissionService->isPasswordField($table, $descriptionField)
+            && !$this->fieldPermissionService->isCompositeOrInternalField($table, $descriptionField)
             && $this->fieldPermissionService->canUserReadField($table, $descriptionField)
         ) {
             $description = $row[$descriptionField];
@@ -363,6 +366,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         if ($configuredTitleField !== ''
             && $configuredTitleField !== $tcaLabelField
             && !$this->fieldPermissionService->isPasswordField($table, $configuredTitleField)
+            && !$this->fieldPermissionService->isCompositeOrInternalField($table, $configuredTitleField)
             && $this->fieldPermissionService->canUserReadField($table, $configuredTitleField)
         ) {
             $configuredValue = $row[$configuredTitleField] ?? '';

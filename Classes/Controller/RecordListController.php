@@ -933,6 +933,7 @@ final class RecordListController extends CoreRecordListController
         }
         if ($this->fieldPermissionService->isPasswordField($tableName, $field)
             || $this->fieldPermissionService->isNonDisplayableFieldType($tableName, $field)
+            || $this->fieldPermissionService->isCompositeOrInternalField($tableName, $field)
         ) {
             return false;
         }

@@ -285,6 +285,10 @@ final readonly class RecordDisplayColumnResolver implements SingletonInterface
 
     private function canDisplayField(string $tableName, string $field, BackendUserAuthentication $backendUser): bool
     {
+        if ($this->fieldPermissionService->isCompositeOrInternalField($tableName, $field)) {
+            return false;
+        }
+
         if (!$this->fieldPermissionService->canUserReadField($tableName, $field, $backendUser)) {
             return false;
         }

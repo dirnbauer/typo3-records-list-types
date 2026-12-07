@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Service;
 
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
+use TYPO3\CMS\Core\Schema\Capability\LanguageAwareSchemaCapability;
+use TYPO3\CMS\Core\Schema\Capability\TcaSchemaCapability;
+use TYPO3\CMS\Core\Schema\Field\FlexFormFieldType;
 use TYPO3\CMS\Core\Schema\Field\NoneFieldType;
 use TYPO3\CMS\Core\Schema\Field\PassthroughFieldType;
 use TYPO3\CMS\Core\Schema\Field\PasswordFieldType;
@@ -122,9 +125,120 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
         return in_array($config['type'] ?? null, ['passthrough', 'none'], true);
     }
 
+    public function isDiffSourceField(string $table, string $field): bool
+    {
+        if ($field === '') {
+            return false;
+        }
+        if ($this->tcaSchemaFactory->has($table)) {
+            try {
+                $schema = $this->tcaSchemaFactory->get($table);
+                if ($schema->isLanguageAware()) {
+                    $languageCapability = $schema->getCapability(TcaSchemaCapability::Language);
+                    if ($languageCapability instanceof LanguageAwareSchemaCapability
+                        && $languageCapability->hasDiffSourceField()
+                        && $languageCapability->getDiffSourceField()?->getName() === $field
+                    ) {
+                        return true;
+                    }
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $ctrl = $this->tcaConfigurationService->getTcaForTable($table)['ctrl'];
+        $diffSourceField = $ctrl['transOrigDiffSourceField'] ?? null;
+
+        return is_string($diffSourceField) && $diffSourceField !== '' && $diffSourceField === $field;
+    }
+
+    public function isLocalizationStateField(string $table, string $field): bool
+    {
+        if ($field !== 'l10n_state') {
+            return false;
+        }
+        if ($this->tcaSchemaFactory->has($table)) {
+            try {
+                if ($this->tcaSchemaFactory->get($table)->isLanguageAware()) {
+                    return true;
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $ctrl = $this->tcaConfigurationService->getTcaForTable($table)['ctrl'];
+        $languageField = $ctrl['languageField'] ?? null;
+
+        return is_string($languageField) && $languageField !== '';
+    }
+
+    public function isFlexFormField(string $table, string $field): bool
+    {
+        if ($this->tcaSchemaFactory->has($table)) {
+            try {
+                $schema = $this->tcaSchemaFactory->get($table);
+                if ($schema->hasField($field)) {
+                    return $schema->getField($field) instanceof FlexFormFieldType;
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $columns = $this->tcaConfigurationService->getTcaForTable($table)['columns'];
+        $column = is_array($columns[$field] ?? null) ? $columns[$field] : [];
+        $config = is_array($column['config'] ?? null) ? $column['config'] : [];
+
+        return ($config['type'] ?? null) === 'flex';
+    }
+
+    public function isNoneField(string $table, string $field): bool
+    {
+        if ($this->tcaSchemaFactory->has($table)) {
+            try {
+                $schema = $this->tcaSchemaFactory->get($table);
+                if ($schema->hasField($field)) {
+                    return $schema->getField($field) instanceof NoneFieldType;
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $columns = $this->tcaConfigurationService->getTcaForTable($table)['columns'];
+        $column = is_array($columns[$field] ?? null) ? $columns[$field] : [];
+        $config = is_array($column['config'] ?? null) ? $column['config'] : [];
+
+        return ($config['type'] ?? null) === 'none';
+    }
+
+    public function isSensitiveUserBlobField(string $table, string $field): bool
+    {
+        if ($table === 'be_users') {
+            return in_array($field, ['mfa', 'uc', 'user_settings'], true);
+        }
+        if ($table === 'fe_users') {
+            return in_array($field, ['mfa', 'uc'], true);
+        }
+
+        return false;
+    }
+
     /**
-     * Strip unreadable exclude fields and password hashes from a raw database row
-     * before handing it to Fluid templates.
+     * Fields that embed serialized snapshots of other fields, nested sub-fields
+     * with independent exclude/password rules, or internal security/state blobs.
+     */
+    public function isCompositeOrInternalField(string $table, string $field): bool
+    {
+        return $this->isDiffSourceField($table, $field)
+            || $this->isLocalizationStateField($table, $field)
+            || $this->isFlexFormField($table, $field)
+            || $this->isSensitiveUserBlobField($table, $field)
+            || $this->isNoneField($table, $field);
+    }
+
+    /**
+     * Strip unreadable exclude fields, password hashes, and composite/internal
+     * fields (diff source, FlexForms, localization state, user MFA/uc blobs)
+     * from a raw database row before handing it to views or event listeners.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
@@ -139,7 +253,12 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
 
         $filtered = [];
         foreach ($row as $field => $value) {
-            if ($this->isPasswordField($table, $field)) {
+            if ($this->isPasswordField($table, $field)
+                || $this->isCompositeOrInternalField($table, $field)
+            ) {
+                continue;
+            }
+            if (!$isAdmin && $this->isNonDisplayableFieldType($table, $field)) {
                 continue;
             }
             if (!$isAdmin && $this->isExcludeField($table, $field) && !$this->canUserReadField($table, $field, $resolvedUser)) {

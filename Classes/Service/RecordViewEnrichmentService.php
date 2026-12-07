@@ -70,7 +70,10 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
                 $field = $column['field'];
                 $type = $column['type'];
                 $isLabelField = $column['isLabelField'] ?? false;
-                if (!$isLabelField && !$this->fieldPermissionService->canUserReadField($tableName, $field)) {
+                if (!$isLabelField && (
+                    $this->fieldPermissionService->isCompositeOrInternalField($tableName, $field)
+                    || !$this->fieldPermissionService->canUserReadField($tableName, $field)
+                )) {
                     continue;
                 }
                 $rawValue = $rawRecord[$field] ?? null;
