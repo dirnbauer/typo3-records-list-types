@@ -326,6 +326,13 @@ class CanvasView {
         this.root.classList.add('canvasview--interactive');
         this.interactive = true;
         this.createLayers();
+        // The toolbar first, in its final form: its height decides how much is left for the surface.
+        this.root.querySelectorAll('input[name="canvasview-relations"]').forEach((input) => {
+            input.checked = input.value === this.relationsMode;
+        });
+        this.updateStateCounts();
+        this.applyFilter({ silent: true });
+        this.updateArrangeControls();
         this.updateSurfaceHeight();
         this.measureViewport();
         this.positions = layout(this.zones, this.saved, { aspect: this.viewport.width / Math.max(1, this.viewport.height) }).positions;
@@ -347,15 +354,16 @@ class CanvasView {
         // The core pseudo-buttons set their own tabindex when they are upgraded: adjust it again afterwards.
         PSEUDO_BUTTONS.forEach(name => customElements.whenDefined(name).then(() => this.syncTabStops()));
 
-        this.root.querySelectorAll('input[name="canvasview-relations"]').forEach((input) => {
-            input.checked = input.value === this.relationsMode;
-        });
-        this.updateStateCounts();
-        this.applyFilter({ silent: true });
-        this.updateArrangeControls();
-
-        if (stored.view) {
+        // The view of the last visit, unless it shows everything smaller than it has to be: then it was
+        // saved for other content (another page of the table, a filter), and the canvas is fitted anew.
+        const whole = bounds(this.zones.map(zone => this.displayFrame(zone)).filter(Boolean));
+        const fitting = whole ? fitView(whole, this.viewport, this.world).zoom : 1;
+        if (stored.view && stored.view.zoom >= fitting - 0.002) {
             this.setView(stored.view.zoom, 0, 0);
+            if (this.measureViewport()) {
+                // A scrollbar appeared with the world: without this the view would drift by half its width on every visit.
+                this.setView(stored.view.zoom, 0, 0);
+            }
             this.centreOn(stored.view.x, stored.view.y);
         } else {
             this.fit({ minZoom: stored.view ? MIN_ZOOM : READABLE_ZOOM, animate: false });
@@ -510,8 +518,19 @@ class CanvasView {
     // Geometry
     // =========================================================================
 
+    /**
+     * What the surface shows of the canvas, without its scrollbars. Where
+     * scrollbars take space they come and go with the size of the world, so
+     * this is measured again after the zoom changed.
+     *
+     * @returns {boolean} Whether the size changed.
+     */
     measureViewport() {
-        this.viewport = { width: this.el.surface.clientWidth, height: this.el.surface.clientHeight };
+        const width = this.el.surface.clientWidth;
+        const height = this.el.surface.clientHeight;
+        const changed = width !== this.viewport.width || height !== this.viewport.height;
+        this.viewport = { width, height };
+        return changed;
     }
 
     /**
@@ -786,6 +805,9 @@ class CanvasView {
         this.stopAnimation();
         const apply = (currentZoom, currentX, currentY, last) => {
             this.setView(currentZoom, 0, 0);
+            if (last && this.measureViewport()) {
+                this.setView(currentZoom, 0, 0);
+            }
             if (last && exact) {
                 this.el.surface.scrollLeft = exact.scrollLeft + this.pad.x;
                 this.el.surface.scrollTop = exact.scrollTop + this.pad.y;
