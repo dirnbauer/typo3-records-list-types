@@ -28,6 +28,7 @@ final class ArchitectureTest
                 Selector::inNamespace('Webconsulting\RecordsListTypes\Service'),
                 Selector::inNamespace('Webconsulting\RecordsListTypes\Controller'),
                 Selector::inNamespace('Webconsulting\RecordsListTypes\EventListener'),
+                Selector::inNamespace('Webconsulting\RecordsListTypes\Integration'),
             );
     }
 
@@ -80,7 +81,46 @@ final class ArchitectureTest
                 Selector::inNamespace('Webconsulting\RecordsListTypes\Controller'),
                 Selector::inNamespace('Webconsulting\RecordsListTypes\Event'),
                 Selector::inNamespace('Webconsulting\RecordsListTypes\EventListener'),
+                Selector::inNamespace('Webconsulting\RecordsListTypes\Integration'),
                 Selector::inNamespace('Webconsulting\RecordsListTypes\ViewHelpers'),
             );
+    }
+
+    /**
+     * Third-party integrations should not depend on controllers.
+     */
+    public function testIntegrationsShouldNotDependOnControllers(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('Webconsulting\RecordsListTypes\Integration'))
+            ->shouldNotDependOn()
+            ->classes(Selector::inNamespace('Webconsulting\RecordsListTypes\Controller'));
+    }
+
+    /**
+     * Core extension services should stay independent of third-party integrations.
+     */
+    public function testServicesShouldNotDependOnIntegrations(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('Webconsulting\RecordsListTypes\Service'))
+            ->shouldNotDependOn()
+            ->classes(Selector::inNamespace('Webconsulting\RecordsListTypes\Integration'));
+    }
+
+    /**
+     * Direct coupling to georgringer/recordlist-filter must stay inside its
+     * dedicated integration namespace.
+     */
+    public function testOnlyRecordlistFilterIntegrationMayDependOnRecordlistFilter(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('Webconsulting\RecordsListTypes'))
+            ->excluding(
+                Selector::inNamespace('Webconsulting\RecordsListTypes\Integration\RecordlistFilter'),
+                Selector::inNamespace('Webconsulting\RecordsListTypes\Tests'),
+            )
+            ->shouldNotDependOn()
+            ->classes(Selector::inNamespace('GeorgRinger\RecordlistFilter'));
     }
 }
