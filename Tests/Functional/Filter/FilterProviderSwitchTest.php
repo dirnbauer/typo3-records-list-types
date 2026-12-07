@@ -16,26 +16,31 @@ use Symfony\Component\Routing\Route as SymfonyRoute;
 use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Backend\Module\ModuleInterface;
 use TYPO3\CMS\Backend\Module\ModuleProvider;
+use TYPO3\CMS\Backend\RecordList\DatabaseRecordList;
 use TYPO3\CMS\Backend\Routing\Route;
 use TYPO3\CMS\Backend\Routing\Router;
 use TYPO3\CMS\Backend\View\Event\ModifyDatabaseQueryForRecordListingEvent;
 use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
+use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\EventDispatcher\ListenerProvider;
 use TYPO3\CMS\Core\Http\MiddlewareStackResolver;
 use TYPO3\CMS\Core\Http\Response;
 use TYPO3\CMS\Core\Http\ServerRequest;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Webconsulting\RecordsListTypes\Integration\RecordlistFilter\RecordlistFilterApplyGate;
 use Webconsulting\RecordsListTypes\Integration\RecordlistFilter\RecordlistFilterEditorAttributesListener;
 use Webconsulting\RecordsListTypes\Integration\RecordlistFilter\RecordlistFilterNoticeRenderer;
 use Webconsulting\RecordsListTypes\Integration\RecordlistFilter\RecordlistFilterRenderGate;
 use Webconsulting\RecordsListTypes\Integration\RecordlistFilter\RecordlistFilterRouteGuardMiddleware;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 
 /**
  * End-to-end verification of the filter provider switch and the integration
  * with georgringer/recordlist-filter.
  */
+#[CoversClass(PageAccessResolver::class)]
 #[CoversClass(RecordFilterProviderResolver::class)]
 #[CoversClass(RecordlistFilterApplyGate::class)]
 #[CoversClass(RecordlistFilterRenderGate::class)]
@@ -502,6 +507,136 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $responseOther = $middleware->process($this->createRouteRequest('records', 'GET', ['id' => self::RESTRICTED_STORAGE]), $passThrough);
         self::assertSame(200, $responseOther->getStatusCode());
         self::assertSame(4, $passThrough->calls);
+    }
+
+    #[Test]
+    public function foreignWorkspacePageVersionIsRejectedAcrossRouteGuardRenderGateAndApplyGate(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
+        $this->add('tt_content', 'alpha', ['header' => 'Alpha story'], self::STORAGE);
+
+        // Create physical workspace page versions of STORAGE in OTHER_WORKSPACE (2) and WORKSPACE (1).
+        $this->switchWorkspace(self::OTHER_WORKSPACE);
+        $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS2']);
+        $ws2Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::OTHER_WORKSPACE);
+        self::assertCount(1, $ws2Rows);
+        $ws2VersionUid = (int)$ws2Rows[0]['uid'];
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS1']);
+        $ws1Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::WORKSPACE);
+        self::assertCount(1, $ws1Rows);
+        $ws1VersionUid = (int)$ws1Rows[0]['uid'];
+
+        $middleware = $this->get(RecordlistFilterRouteGuardMiddleware::class);
+        $applyGate = $this->get(RecordlistFilterApplyGate::class);
+        $connectionPool = $this->get(ConnectionPool::class);
+        $passThrough = new class implements RequestHandlerInterface {
+            public int $calls = 0;
+            public ?string $lastId = null;
+
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                $this->calls++;
+                $id = $request->getQueryParams()['id'] ?? null;
+                $this->lastId = is_scalar($id) ? (string)$id : null;
+                return new Response(statusCode: 200);
+            }
+        };
+
+        $assertApplyGateApplies = function (int $targetPageId, bool $expectedApplied) use ($applyGate, $connectionPool): void {
+            $queryBuilder = $connectionPool->getQueryBuilderForTable('tt_content');
+            $queryBuilder->select('uid')->from('tt_content');
+            $sqlBefore = $queryBuilder->getSQL();
+            $dbList = GeneralUtility::makeInstance(DatabaseRecordList::class);
+            $event = new ModifyDatabaseQueryForRecordListingEvent(
+                $queryBuilder,
+                'tt_content',
+                $targetPageId,
+                ['uid'],
+                0,
+                20,
+                $dbList,
+            );
+            $GLOBALS['TYPO3_REQUEST'] = $this->createListRequest($targetPageId, ['table' => 'tt_content']);
+            $applyGate($event);
+            if ($expectedApplied) {
+                self::assertNotSame($sqlBefore, $queryBuilder->getSQL());
+            } else {
+                self::assertSame($sqlBefore, $queryBuilder->getSQL());
+            }
+        };
+
+        // 1. In LIVE, page version UIDs from ANY workspace must be rejected by the route guard,
+        //    the render gate, and the apply gate for both editor and admin.
+        $this->switchWorkspace(self::LIVE);
+        foreach ([self::EDITOR, self::ADMIN] as $userUid) {
+            $this->logIn($userUid);
+            $this->switchWorkspace(self::LIVE);
+            $this->saveExternalFilter('tt_content', 'header', 'contains', 'Alpha', overview: true);
+
+            foreach ([$ws2VersionUid, $ws1VersionUid] as $foreignVersionUid) {
+                foreach (['recordlist_filter_sheet' => 'GET', 'ajax_recordlist_filter_save' => 'POST'] as $routeId => $method) {
+                    $callsBefore = $passThrough->calls;
+                    $response = $middleware->process(
+                        $this->createRouteRequest($routeId, $method, ['id' => $foreignVersionUid]),
+                        $passThrough,
+                    );
+                    self::assertSame(
+                        403,
+                        $response->getStatusCode(),
+                        sprintf('Route %s must reject foreign page version %d in LIVE for user %d.', $routeId, $foreignVersionUid, $userUid),
+                    );
+                    self::assertSame($callsBefore, $passThrough->calls);
+                }
+
+                // Apply gate must not apply saved filters for a foreign page version.
+                $assertApplyGateApplies($foreignVersionUid, false);
+
+                // Render gate must suppress filter elements/notices in both classic List and Grid views.
+                foreach (['list', 'grid'] as $mode) {
+                    $rendered = $this->renderList($foreignVersionUid, ['table' => 'tt_content', 'displayMode' => $mode]);
+                    self::assertSame(0, $rendered->count('recordlist-filter-editor'));
+                    self::assertSame(0, $rendered->count('recordlist-filter-triggers'));
+                    self::assertNull($rendered->text('[data-records-list-types-notice="saved-filters"]'));
+                    self::assertNull($rendered->text('[data-records-list-types-notice="workspace"]'));
+                }
+            }
+        }
+
+        // 2. In WORKSPACE (1), OTHER_WORKSPACE's page version is still rejected, while WORKSPACE's own
+        //    version resolves to STORAGE and works with the canonical live page id.
+        $this->logIn(self::EDITOR);
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'Alpha', overview: true);
+
+        $callsBefore = $passThrough->calls;
+        $ws2Response = $middleware->process(
+            $this->createRouteRequest('recordlist_filter_sheet', 'GET', ['id' => $ws2VersionUid]),
+            $passThrough,
+        );
+        self::assertSame(403, $ws2Response->getStatusCode());
+        self::assertSame($callsBefore, $passThrough->calls);
+        $assertApplyGateApplies($ws2VersionUid, false);
+
+        $ws2List = $this->renderList($ws2VersionUid, ['table' => 'tt_content', 'displayMode' => 'list']);
+        self::assertSame(0, $ws2List->count('recordlist-filter-editor'));
+        self::assertNull($ws2List->text('[data-records-list-types-notice="workspace"]'));
+
+        $ws1Response = $middleware->process(
+            $this->createRouteRequest('recordlist_filter_sheet', 'GET', ['id' => $ws1VersionUid]),
+            $passThrough,
+        );
+        self::assertSame(200, $ws1Response->getStatusCode());
+        self::assertSame($callsBefore + 1, $passThrough->calls);
+        self::assertSame((string)self::STORAGE, $passThrough->lastId);
+        $assertApplyGateApplies($ws1VersionUid, true);
+
+        $ws1List = $this->renderList($ws1VersionUid, ['table' => 'tt_content', 'displayMode' => 'list']);
+        self::assertSame(1, $ws1List->count('recordlist-filter-editor'));
+        $saveUrls = $ws1List->attributeValues('recordlist-filter-editor', 'save-url');
+        self::assertCount(1, $saveUrls);
+        self::assertSame((string)self::STORAGE, (string)(RenderedRecordList::queryOf($saveUrls[0])['id'] ?? ''));
     }
 
     /**

@@ -25,9 +25,11 @@ use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
+use TYPO3\CMS\Core\Exception\SiteNotFoundException;
 use TYPO3\CMS\Core\Http\NormalizedParams;
 use TYPO3\CMS\Core\Http\ServerRequest;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
+use TYPO3\CMS\Core\Site\Entity\NullSite;
 use TYPO3\CMS\Core\Site\SiteFinder;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
@@ -385,6 +387,12 @@ abstract class AbstractRecordFilterTestCase extends FunctionalTestCase
         // Same conversion as Router::matchResult() applies to the matched route.
         $route = Route::fromSymfonyRoute($symfonyRoute, 'records');
 
+        try {
+            $site = $this->get(SiteFinder::class)->getSiteByPageId($pageId === 0 ? self::ROOT_PAGE : $pageId);
+        } catch (SiteNotFoundException) {
+            $site = new NullSite();
+        }
+
         $backendUser = $this->backendUser();
         $storedModuleData = $backendUser->getModuleData('records');
         $request = (new ServerRequest(
@@ -399,7 +407,7 @@ abstract class AbstractRecordFilterTestCase extends FunctionalTestCase
         ))
             ->withQueryParams(['id' => $pageId] + $query)
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE)
-            ->withAttribute('site', $this->get(SiteFinder::class)->getSiteByPageId($pageId === 0 ? self::ROOT_PAGE : $pageId))
+            ->withAttribute('site', $site)
             ->withAttribute('module', $module)
             ->withAttribute('moduleData', ModuleData::createFromModule($module, is_array($storedModuleData) ? $storedModuleData : []))
             ->withAttribute('route', $route);

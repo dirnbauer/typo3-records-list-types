@@ -1032,6 +1032,60 @@ PHP;
     }
 
     #[Test]
+    public function canvasViewLoadsOwnWorkspaceVersionLayoutUnderLivePageIdAndRejectsOtherWorkspaces(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $contentUid = $this->add('tt_content', 'wsCard', ['header' => 'Workspace Card', 'CType' => 'text'], self::STORAGE);
+
+        $this->switchWorkspace(self::OTHER_WORKSPACE);
+        $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS2']);
+        $ws2Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::OTHER_WORKSPACE);
+        self::assertCount(1, $ws2Rows);
+        $ws2VersionUid = (int)$ws2Rows[0]['uid'];
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS1']);
+        $ws1Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::WORKSPACE);
+        self::assertCount(1, $ws1Rows);
+        $ws1VersionUid = (int)$ws1Rows[0]['uid'];
+
+        // Save an arrangement while opened with the user's own workspace page version id.
+        $this->logIn(self::EDITOR);
+        $this->switchWorkspace(self::WORKSPACE);
+        $saveResponse = $this->callSave([
+            'pageId' => $ws1VersionUid,
+            'scope' => '*',
+            'positions' => ['tt_content:' . $contentUid => [120, 240]],
+        ]);
+        self::assertSame(200, $saveResponse['status']);
+
+        // Reload Canvas opened with the same own-workspace page version id:
+        // canvas.config.pageId must be the live page uid (STORAGE), and the saved arrangement must load.
+        $reloaded = $this->renderList($ws1VersionUid, ['displayMode' => 'canvas']);
+        $payload = $this->extractCanvasPayload($reloaded->html);
+        $config = $this->asAssoc($payload['config'] ?? null);
+        self::assertSame(self::STORAGE, $config['pageId']);
+        self::assertTrue($config['canArrange']);
+        self::assertTrue($config['hasSavedLayout']);
+        $positions = $this->asAssoc($config['positions'] ?? null);
+        self::assertSame([120, 240], $positions['tt_content:' . $contentUid] ?? null);
+
+        // Foreign workspace page version in WS1 and in LIVE must not render Canvas content.
+        $ws2InWs1 = $this->renderList($ws2VersionUid, ['displayMode' => 'canvas']);
+        self::assertNull(
+            \Dom\HTMLDocument::createFromString($ws2InWs1->html, LIBXML_NOERROR)->querySelector('#canvas-payload'),
+            'Foreign workspace page version must not render Canvas view in another workspace.',
+        );
+
+        $this->switchWorkspace(self::LIVE);
+        $ws1InLive = $this->renderList($ws1VersionUid, ['displayMode' => 'canvas']);
+        self::assertNull(
+            \Dom\HTMLDocument::createFromString($ws1InLive->html, LIBXML_NOERROR)->querySelector('#canvas-payload'),
+            'Workspace page version must not render Canvas view in LIVE.',
+        );
+    }
+
+    #[Test]
     public function unknownAndUnreadableTablesProduceIndistinguishableResponsesInScopeAndCardKeys(): void
     {
         $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);

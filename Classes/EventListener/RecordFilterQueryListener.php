@@ -7,6 +7,7 @@ namespace Webconsulting\RecordsListTypes\EventListener;
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\View\Event\ModifyDatabaseQueryForRecordListingEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 
@@ -16,6 +17,7 @@ final readonly class RecordFilterQueryListener
     public function __construct(
         private RecordFilterQueryService $queryService,
         private RecordFilterStateService $stateService,
+        private PageAccessResolver $pageAccessResolver,
     ) {}
 
     public function __invoke(ModifyDatabaseQueryForRecordListingEvent $event): void
@@ -27,7 +29,10 @@ final readonly class RecordFilterQueryListener
 
         $recordList = $event->getDatabaseRecordList();
         $table = $event->getTable();
-        $pageId = $event->getPageId();
+        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageId($event->getPageId());
+        if ($pageId === null) {
+            return;
+        }
 
         $applied = $this->queryService->applyActiveFilters(
             $event->getQueryBuilder(),

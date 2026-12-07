@@ -9,6 +9,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
 use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
@@ -36,6 +37,7 @@ final readonly class RecordlistFilterRenderGate
         private RecordFilterProviderResolver $providerResolver,
         private ViewModeResolver $viewModeResolver,
         private RecordlistFilterNoticeRenderer $noticeRenderer,
+        private PageAccessResolver $pageAccessResolver,
         private ContainerInterface $container,
     ) {}
 
@@ -43,11 +45,13 @@ final readonly class RecordlistFilterRenderGate
     {
         $request = $event->getRequest();
         $pageContext = $request->getAttribute('pageContext');
-        if (!$pageContext instanceof PageContext || !$pageContext->isAccessible()) {
+        if (!$pageContext instanceof PageContext) {
             return;
         }
-
-        $pageId = $pageContext->pageId;
+        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($pageContext);
+        if ($pageId === null) {
+            return;
+        }
         if (!$this->providerResolver->isRecordlistFilterActive($pageId)) {
             return;
         }
@@ -68,6 +72,7 @@ final readonly class RecordlistFilterRenderGate
                         $delegateEvent->getAdditionalContentAbove(),
                         $normalizedRequest,
                         $pageContext,
+                        $pageId,
                     );
                     if ($above !== '') {
                         $event->addContentAbove($above);
@@ -76,6 +81,7 @@ final readonly class RecordlistFilterRenderGate
                         $delegateEvent->getAdditionalContentBelow(),
                         $normalizedRequest,
                         $pageContext,
+                        $pageId,
                     );
                     if ($below !== '') {
                         $event->addContentBelow($below);
@@ -83,7 +89,7 @@ final readonly class RecordlistFilterRenderGate
                 }
             }
         } else {
-            $overviewNotice = $this->noticeRenderer->renderOverviewSavedFilterNotice($request, $pageContext, $viewMode);
+            $overviewNotice = $this->noticeRenderer->renderOverviewSavedFilterNotice($request, $pageContext, $viewMode, $pageId);
             if ($overviewNotice !== '') {
                 $event->addContentAbove($overviewNotice);
             }
@@ -106,6 +112,7 @@ final readonly class RecordlistFilterRenderGate
         string $html,
         ServerRequestInterface $request,
         PageContext $pageContext,
+        int $pageId,
     ): string {
         if ($html === '' || !str_contains($html, '<recordlist-filter-editor')) {
             return $html;
@@ -132,7 +139,7 @@ final readonly class RecordlistFilterRenderGate
             return $html;
         }
 
-        $visibleByTable = $this->noticeRenderer->resolveVisibleTablesWithRecords($request, $pageContext, $tables);
+        $visibleByTable = $this->noticeRenderer->resolveVisibleTablesWithRecords($request, $pageContext, $tables, $pageId);
 
         foreach ($editors as $element) {
             $tableName = trim((string)$element->getAttribute('table'));

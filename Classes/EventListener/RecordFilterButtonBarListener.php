@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\EventListener;
 
 use Psr\Http\Message\ServerRequestInterface;
-use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Module\ModuleInterface;
 use TYPO3\CMS\Backend\Routing\Route;
 use TYPO3\CMS\Backend\Template\Components\ButtonBar;
@@ -17,6 +16,7 @@ use TYPO3\CMS\Core\Imaging\IconFactory;
 use TYPO3\CMS\Core\Localization\LanguageService;
 use TYPO3\CMS\Core\Page\PageRenderer;
 use Webconsulting\RecordsListTypes\Constants;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 
@@ -29,6 +29,7 @@ final readonly class RecordFilterButtonBarListener
         private RecordFilterConfigurationService $configurationService,
         private RecordFilterStateService $stateService,
         private PageRenderer $pageRenderer,
+        private PageAccessResolver $pageAccessResolver,
     ) {}
 
     public function __invoke(ModifyButtonBarEvent $event): void
@@ -38,12 +39,10 @@ final readonly class RecordFilterButtonBarListener
             return;
         }
 
-        $pageContext = $request->getAttribute('pageContext');
-        if (!$pageContext instanceof PageContext || !$pageContext->isAccessible()) {
+        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($request->getAttribute('pageContext'));
+        if ($pageId === null) {
             return;
         }
-
-        $pageId = $pageContext->pageId;
         if (!$this->configurationService->isEnabled($pageId)) {
             return;
         }

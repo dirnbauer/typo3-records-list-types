@@ -10,13 +10,12 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use TYPO3\CMS\Backend\Module\ModuleProvider;
 use TYPO3\CMS\Backend\Routing\Route;
-use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Http\JsonResponse;
 use TYPO3\CMS\Core\Http\Response;
-use TYPO3\CMS\Core\Type\Bitmask\Permission;
 use TYPO3\CMS\Core\Utility\MathUtility;
 use Webconsulting\RecordsListTypes\Constants;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 
 /**
@@ -36,6 +35,7 @@ final readonly class RecordlistFilterRouteGuardMiddleware implements MiddlewareI
     public function __construct(
         private RecordFilterProviderResolver $providerResolver,
         private ModuleProvider $moduleProvider,
+        private PageAccessResolver $pageAccessResolver,
     ) {}
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -64,15 +64,19 @@ final readonly class RecordlistFilterRouteGuardMiddleware implements MiddlewareI
             return $this->forbiddenResponse($route);
         }
 
-        if (BackendUtility::readPageAccess($pageId, $backendUser->getPagePermsClause(Permission::PAGE_SHOW)) === false) {
+        $resolvedPageId = $this->pageAccessResolver->resolveAccessibleLivePageId($pageId, $backendUser);
+        if ($resolvedPageId === null) {
             return $this->forbiddenResponse($route);
         }
 
-        if (!$this->providerResolver->isRecordlistFilterActive($pageId)) {
+        if (!$this->providerResolver->isRecordlistFilterActive($resolvedPageId)) {
             return $this->forbiddenResponse($route);
         }
 
-        return $handler->handle($request);
+        $queryParams = $request->getQueryParams();
+        $queryParams['id'] = (string)$resolvedPageId;
+
+        return $handler->handle($request->withQueryParams($queryParams));
     }
 
     private function extractPageId(ServerRequestInterface $request): ?int

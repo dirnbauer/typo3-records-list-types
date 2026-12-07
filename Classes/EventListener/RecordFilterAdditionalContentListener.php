@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\EventListener;
 
-use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\View\ViewFactoryData;
 use TYPO3\CMS\Core\View\ViewFactoryInterface;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterViewDataFactory;
 use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
@@ -23,13 +23,14 @@ final readonly class RecordFilterAdditionalContentListener
         private ViewModeResolver $viewModeResolver,
         private ViewFactoryInterface $viewFactory,
         private PageRenderer $pageRenderer,
+        private PageAccessResolver $pageAccessResolver,
     ) {}
 
     public function __invoke(RenderAdditionalContentToRecordListEvent $event): void
     {
         $request = $event->getRequest();
-        $pageContext = $request->getAttribute('pageContext');
-        if (!$pageContext instanceof PageContext || !$pageContext->isAccessible()) {
+        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($request->getAttribute('pageContext'));
+        if ($pageId === null) {
             return;
         }
 
@@ -37,8 +38,6 @@ final readonly class RecordFilterAdditionalContentListener
         if ($table === '') {
             return;
         }
-
-        $pageId = $pageContext->pageId;
 
         $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $table);
         if ($viewMode !== 'list') {

@@ -16,6 +16,7 @@ use Webconsulting\RecordsListTypes\Service\Canvas\CanvasConfigurationService;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutRepository;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasZoneBuilder;
 use Webconsulting\RecordsListTypes\Service\Canvas\RecordRelationGraphService;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 use Webconsulting\RecordsListTypes\Service\RecordListRequestParameterService;
@@ -41,6 +42,7 @@ final readonly class CanvasViewVariablesListener
         private RecordListRequestParameterService $requestParameterService,
         private UriBuilder $uriBuilder,
         private LanguageServiceFactory $languageServiceFactory,
+        private PageAccessResolver $pageAccessResolver,
     ) {}
 
     public function __invoke(ModifyRecordViewVariablesEvent $event): void
@@ -49,7 +51,9 @@ final readonly class CanvasViewVariablesListener
             return;
         }
 
-        $pageId = $event->getPageId();
+        $requestedPageId = $event->getPageId();
+        $resolvedPageId = $this->pageAccessResolver->resolveAccessibleLivePageId($requestedPageId);
+        $pageId = $resolvedPageId ?? 0;
         $currentTable = $event->getTable();
         $isSingleTable = $currentTable !== '';
         $request = $event->getRequest();
@@ -94,11 +98,20 @@ final readonly class CanvasViewVariablesListener
         }
 
         $scope = $isSingleTable ? $currentTable : '*';
-        $layoutState = $this->resolveLayoutState($pageId, $scope, $canvasConfig['persistLayout'], $zones);
+        $layoutState = $resolvedPageId !== null
+            ? $this->resolveLayoutState($resolvedPageId, $scope, $canvasConfig['persistLayout'], $zones)
+            : [
+                'canArrange' => false,
+                'hasSavedLayout' => false,
+                'saveUrl' => '',
+                'resetUrl' => '',
+                'positions' => new \stdClass(),
+                'notices' => [],
+            ];
 
         $event->setVariable('canvas', [
             'config' => [
-                'pageId' => $pageId,
+                'pageId' => $resolvedPageId ?? 0,
                 'scope' => $scope,
                 'isSingleTable' => $isSingleTable,
                 'canArrange' => $layoutState['canArrange'],

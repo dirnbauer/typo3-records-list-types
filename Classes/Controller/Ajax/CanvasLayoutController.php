@@ -8,19 +8,17 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Backend\Module\ModuleProvider;
-use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Http\JsonResponse;
 use TYPO3\CMS\Core\Localization\LanguageService;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Schema\Capability\TcaSchemaCapability;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
-use TYPO3\CMS\Core\Type\Bitmask\Permission;
-use TYPO3\CMS\Core\Versioning\VersionState;
 use Webconsulting\RecordsListTypes\Constants;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasConfigurationService;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutRepository;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutValidator;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
 
 /**
@@ -35,6 +33,7 @@ final readonly class CanvasLayoutController
         private CanvasLayoutValidator $validator,
         private CanvasConfigurationService $canvasConfigurationService,
         private ViewModeResolver $viewModeResolver,
+        private PageAccessResolver $pageAccessResolver,
         private ModuleProvider $moduleProvider,
         private TcaSchemaFactory $tcaSchemaFactory,
         private LanguageServiceFactory $languageServiceFactory,
@@ -182,7 +181,7 @@ final readonly class CanvasLayoutController
             return $this->errorResponse(400, $this->translate('canvasLayout.error.invalidRequest'));
         }
 
-        $resolvedPageId = $this->resolveAccessibleLivePageId($pageId, $backendUser);
+        $resolvedPageId = $this->pageAccessResolver->resolveAccessibleLivePageId($pageId, $backendUser);
         if ($resolvedPageId === null) {
             return $this->errorResponse(403, $this->translate('canvasLayout.error.accessDenied'));
         }
@@ -245,60 +244,6 @@ final readonly class CanvasLayoutController
         }
 
         return $buffer;
-    }
-
-    /**
-     * Verify that the user can read `$pageId` in their active workspace and
-     * return the canonical live page uid (or the version uid for a new
-     * workspace-only page without a live counterpart).
-     *
-     * Rejects page version rows belonging to another workspace (which
-     * `BackendUtility::readPageAccess()` would otherwise let pass because it
-     * skips workspace overlay in LIVE and maps the mount check to `t3ver_oid`).
-     */
-    private function resolveAccessibleLivePageId(int $pageId, BackendUserAuthentication $backendUser): ?int
-    {
-        if ($pageId === 0) {
-            return $backendUser->isAdmin() ? 0 : null;
-        }
-
-        $permsClause = $backendUser->getPagePermsClause(Permission::PAGE_SHOW);
-        $pageRecord = BackendUtility::readPageAccess($pageId, $permsClause);
-        if (!is_array($pageRecord)) {
-            return null;
-        }
-
-        if (!(new Permission($backendUser->calcPerms($pageRecord)))->showPagePermissionIsGranted()) {
-            return null;
-        }
-
-        $recordWorkspaceId = (int)($pageRecord['t3ver_wsid'] ?? 0);
-        if ($recordWorkspaceId !== 0 && $recordWorkspaceId !== $backendUser->workspace) {
-            return null;
-        }
-
-        if (VersionState::tryFrom((int)($pageRecord['t3ver_state'] ?? 0)) === VersionState::DELETE_PLACEHOLDER) {
-            return null;
-        }
-
-        $livePageId = (int)($pageRecord['t3ver_oid'] ?? 0);
-        if ($livePageId > 0) {
-            if ($livePageId !== $pageId) {
-                $livePageRecord = BackendUtility::readPageAccess($livePageId, $permsClause);
-                if (
-                    !is_array($livePageRecord)
-                    || !(new Permission($backendUser->calcPerms($livePageRecord)))->showPagePermissionIsGranted()
-                ) {
-                    return null;
-                }
-            }
-
-            return $livePageId;
-        }
-
-        $resolvedUid = (int)($pageRecord['uid'] ?? 0);
-
-        return $resolvedUid > 0 ? $resolvedUid : null;
     }
 
     private function canReadTable(string $tableName, BackendUserAuthentication $backendUser): bool

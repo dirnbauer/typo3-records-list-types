@@ -8,6 +8,7 @@ use Psr\Container\ContainerInterface;
 use TYPO3\CMS\Backend\View\Event\ModifyDatabaseQueryForRecordListingEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\SingletonInterface;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 
 /**
@@ -27,6 +28,7 @@ final class RecordlistFilterApplyGate implements SingletonInterface
 
     public function __construct(
         private readonly RecordFilterProviderResolver $providerResolver,
+        private readonly PageAccessResolver $pageAccessResolver,
         private readonly ContainerInterface $container,
     ) {}
 
@@ -35,7 +37,11 @@ final class RecordlistFilterApplyGate implements SingletonInterface
         if ($this->bypassed) {
             return;
         }
-        if (!$this->providerResolver->isRecordlistFilterActive($event->getPageId())) {
+        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageId($event->getPageId());
+        if ($pageId === null) {
+            return;
+        }
+        if (!$this->providerResolver->isRecordlistFilterActive($pageId)) {
             return;
         }
         if (!$this->container->has(self::DELEGATE_SERVICE)) {

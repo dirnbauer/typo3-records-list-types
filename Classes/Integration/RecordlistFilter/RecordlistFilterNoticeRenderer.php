@@ -56,6 +56,7 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         ServerRequestInterface $request,
         PageContext $pageContext,
         string $viewMode,
+        ?int $resolvedPageId = null,
     ): string {
         $languageService = $this->getLanguageService();
         $backendUser = $this->getBackendUser();
@@ -68,8 +69,8 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
             return '';
         }
 
-        $pageId = $pageContext->pageId;
-        $visibleByTable = $this->resolveVisibleTablesWithRecords($request, $pageContext, $savedOverviewTables);
+        $pageId = $resolvedPageId ?? $pageContext->pageId;
+        $visibleByTable = $this->resolveVisibleTablesWithRecords($request, $pageContext, $savedOverviewTables, $pageId);
 
         $entries = [];
         foreach ($savedOverviewTables as $table) {
@@ -137,6 +138,7 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         ServerRequestInterface $request,
         PageContext $pageContext,
         array $tables,
+        ?int $resolvedPageId = null,
     ): array {
         $uniqueTables = array_values(array_unique(array_filter(
             $tables,
@@ -151,7 +153,7 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
             return array_fill_keys($uniqueTables, false);
         }
 
-        $dbList = $this->createOverviewRecordList($request, $pageContext, $backendUser);
+        $dbList = $this->createOverviewRecordList($request, $pageContext, $backendUser, $resolvedPageId ?? $pageContext->pageId);
         $listableTables = array_flip($dbList->getTablesToRender());
 
         $visibility = [];
@@ -206,6 +208,7 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         ServerRequestInterface $request,
         PageContext $pageContext,
         BackendUserAuthentication $backendUser,
+        int $pageId,
     ): AlternativeDatabaseRecordList {
         $modTSconfig = $pageContext->getModuleTsConfig('web_list');
         $requestParams = ArrayUtility::mergedRequestParameters($request);
@@ -233,14 +236,14 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         $dbList->pageRow = $pageRecord;
         $dbList->modTSconfig = $modTSconfig;
 
-        $siteLanguages = $pageContext->site->getAvailableLanguages($backendUser, false, $pageContext->pageId);
+        $siteLanguages = $pageContext->site->getAvailableLanguages($backendUser, false, $pageId);
         $orphanedLanguageIds = $this->pageLanguageInformationService->getOrphanedLanguageIds(
             $pageContext->languageInformation,
             $backendUser,
         );
         $dbList->setLanguagesAllowedForUser($siteLanguages);
         $dbList->setOrphanedLanguageIds($orphanedLanguageIds);
-        $dbList->start($pageContext->pageId, '', 0, $searchTerm, $searchLevels);
+        $dbList->start($pageId, '', 0, $searchTerm, $searchLevels);
 
         return $dbList;
     }

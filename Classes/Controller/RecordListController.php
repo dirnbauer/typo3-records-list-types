@@ -45,6 +45,7 @@ use Webconsulting\RecordsListTypes\Pagination\DatabasePaginator;
 use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
 use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
 use Webconsulting\RecordsListTypes\Service\ListSortingViewFactory;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
@@ -135,6 +136,7 @@ final class RecordListController extends CoreRecordListController
         private readonly RecordFilterProviderResolver $filterProviderResolver,
         private readonly RecordlistFilterState $recordlistFilterState,
         private readonly RecordFieldPermissionService $fieldPermissionService,
+        private readonly PageAccessResolver $pageAccessResolver,
     ) {
         parent::__construct(
             $componentFactory,
@@ -208,9 +210,13 @@ final class RecordListController extends CoreRecordListController
 
         $requestParams = ArrayUtility::mergedRequestParameters($request);
         $pageContextAttr = $request->getAttribute('pageContext');
-        $pageId = $pageContextAttr instanceof PageContext
+        $rawPageId = $pageContextAttr instanceof PageContext
             ? $pageContextAttr->pageId
             : ArrayUtility::intValue($requestParams['id'] ?? null);
+        $resolvedForMode = $pageContextAttr instanceof PageContext
+            ? $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($pageContextAttr)
+            : $this->pageAccessResolver->resolveAccessibleLivePageId($rawPageId);
+        $pageId = $resolvedForMode ?? 0;
         $requestedTable = ArrayUtility::stringValue($requestParams['table'] ?? null);
 
         // Get the active view mode
@@ -233,12 +239,13 @@ final class RecordListController extends CoreRecordListController
             return parent::mainAction($request);
         }
         $this->pageContext = $pageContextAttr;
-        $pageId = $this->pageContext->pageId;
         $moduleData = $moduleDataAttr;
         $this->moduleData = $moduleData;
 
         $languageService = $this->getLanguageService();
         $backendUser = $this->getBackendUserAuthentication();
+
+        $resolvedPageId = $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($this->pageContext, $backendUser);
 
         $this->pageRenderer->addInlineLanguageLabelFile('EXT:core/Resources/Private/Language/locallang_mod_web_list.xlf');
         // Labels used by GridViewActions.js and CanvasView.js; every prefix must exist in locallang.xlf
@@ -259,17 +266,24 @@ final class RecordListController extends CoreRecordListController
         );
         $cmd = ArrayUtility::stringValue($requestParams['cmd'] ?? null);
 
-        // Ensure default language is included
+        // Ensure default language is included, and normalize own-workspace version
+        // page contexts onto their canonical live page id so record listing,
+        // permissions, TSconfig and saved layouts operate on one consistent id.
         $languagesToDisplay = $this->pageContext->selectedLanguageIds;
-        if (!in_array(LanguageMarker::DEFAULT_LANGUAGE, $languagesToDisplay, true)) {
+        $needsDefaultLanguage = !in_array(LanguageMarker::DEFAULT_LANGUAGE, $languagesToDisplay, true);
+        if ($needsDefaultLanguage) {
             $languagesToDisplay = array_merge([LanguageMarker::DEFAULT_LANGUAGE], $languagesToDisplay);
+        }
+        $targetContextPageId = $resolvedPageId ?? $this->pageContext->pageId;
+        if ($needsDefaultLanguage || $targetContextPageId !== $this->pageContext->pageId) {
             $this->pageContext = $this->pageContextFactory->createWithLanguages(
                 $request,
-                $this->pageContext->pageId,
+                $targetContextPageId,
                 $languagesToDisplay,
                 $backendUser,
             );
             $request = $request->withAttribute('pageContext', $this->pageContext);
+            $this->currentRequest = $request;
         }
         $moduleData->set('languages', $languagesToDisplay);
 
@@ -322,7 +336,7 @@ final class RecordListController extends CoreRecordListController
 
         $additionalContentTop = '';
         $additionalContentBottom = '';
-        if ($this->pageContext->isAccessible()) {
+        if ($resolvedPageId !== null) {
             $additionalRecordListEvent = new RenderAdditionalContentToRecordListEvent($request);
             $this->eventDispatcher->dispatch($additionalRecordListEvent);
             $additionalContentTop = $additionalRecordListEvent->getAdditionalContentAbove();
@@ -330,13 +344,14 @@ final class RecordListController extends CoreRecordListController
         }
 
         $customContent = '';
-        if ($this->pageContext->isAccessible()
+        if ($resolvedPageId !== null
             || ($this->pageContext->pageId === 0 && $searchLevels !== 0 && $this->searchTerm !== '')) {
+            $effectivePageId = $resolvedPageId ?? 0;
             if ($cmd === 'delete' && $request->getMethod() === 'POST') {
                 $this->deleteRecords($request, $clipboard);
             }
-            $dbList->start($this->pageContext->pageId, $this->table, $pointer, $this->searchTerm, $searchLevels);
-            $customContent = $this->renderViewContent($request, $dbList, $this->pageContext->pageId, $this->table, $this->searchTerm, $searchLevels, $viewMode);
+            $dbList->start($effectivePageId, $this->table, $pointer, $this->searchTerm, $searchLevels);
+            $customContent = $this->renderViewContent($request, $dbList, $effectivePageId, $this->table, $this->searchTerm, $searchLevels, $viewMode);
         }
 
         // Page title
@@ -345,13 +360,15 @@ final class RecordListController extends CoreRecordListController
             $sysConfig = is_array($typo3ConfVars['SYS'] ?? null) ? $typo3ConfVars['SYS'] : [];
             $sitenameVal = $sysConfig['sitename'] ?? '';
             $title = is_string($sitenameVal) ? $sitenameVal : '';
-        } else {
+        } elseif ($resolvedPageId !== null) {
             $title = $this->pageContext->getPageTitle();
+        } else {
+            $title = '';
         }
 
         // Page translations
         $pageTranslationsHtml = '';
-        if ($this->pageContext->pageId !== 0 && $this->searchTerm === '' && $cmd === '' && $this->table === '' && $this->showPageTranslations()) {
+        if ($resolvedPageId !== null && $resolvedPageId !== 0 && $this->searchTerm === '' && $cmd === '' && $this->table === '' && $this->showPageTranslations()) {
             $pageTranslationsHtml = $this->renderPageTranslations($dbList, $siteLanguages);
         }
 
@@ -374,7 +391,7 @@ final class RecordListController extends CoreRecordListController
         );
 
         // Add page breadcrumb
-        if ($this->pageContext->pageRecord !== null) {
+        if ($resolvedPageId !== null && $this->pageContext->pageRecord !== null) {
             $view->getDocHeaderComponent()->setPageBreadcrumb($this->pageContext->pageRecord);
         }
 
@@ -398,9 +415,9 @@ final class RecordListController extends CoreRecordListController
 
         // Assign all view variables
         $view->assignMultiple([
-            'pageId' => $this->pageContext->pageId,
+            'pageId' => $resolvedPageId ?? 0,
             'pageTitle' => $title,
-            'isPageEditable' => $this->isPageEditable(),
+            'isPageEditable' => $resolvedPageId !== null && $this->isPageEditable(),
             'additionalContentTop' => $additionalContentTop,
             'pageTranslationsHtml' => $pageTranslationsHtml,
             'searchBoxHtml' => $searchBoxHtml,

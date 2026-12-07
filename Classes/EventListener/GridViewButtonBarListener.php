@@ -19,6 +19,7 @@ use TYPO3\CMS\Core\Imaging\IconSize;
 use TYPO3\CMS\Core\Localization\LanguageService;
 use TYPO3\CMS\Core\Page\PageRenderer;
 use Webconsulting\RecordsListTypes\Constants;
+use Webconsulting\RecordsListTypes\Service\PageAccessResolver;
 use Webconsulting\RecordsListTypes\Service\RecordListRequestParameterService;
 use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
 use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
@@ -40,6 +41,7 @@ final readonly class GridViewButtonBarListener
         private PageRenderer $pageRenderer,
         private ComponentFactory $componentFactory,
         private RecordListRequestParameterService $requestParameterService,
+        private PageAccessResolver $pageAccessResolver,
     ) {}
 
     public function __invoke(ModifyButtonBarEvent $event): void
@@ -51,7 +53,16 @@ final readonly class GridViewButtonBarListener
             return;
         }
 
-        $pageId = $this->getPageIdFromRequest($request);
+        $rawPageId = $this->getPageIdFromRequest($request);
+        if ($rawPageId > 0) {
+            $resolvedPageId = $this->pageAccessResolver->resolveAccessibleLivePageId($rawPageId);
+            if ($resolvedPageId === null) {
+                return;
+            }
+            $pageId = $resolvedPageId;
+        } else {
+            $pageId = 0;
+        }
         $tableName = $this->getTableNameFromRequest($request);
 
         // Always load CSS for button styling
