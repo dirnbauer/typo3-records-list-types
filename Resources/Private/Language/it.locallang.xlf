@@ -828,8 +828,8 @@
         <note>Name of the built-in canvas view in the view switcher.</note>
       </notes>
       <segment state="translated">
-        <source>Canvas</source>
-        <target>Canvas</target>
+        <source>Canvas view</source>
+        <target>Vista canvas</target>
       </segment>
     </unit>
     <unit id="viewMode.canvas.description">
@@ -837,8 +837,8 @@
         <note>Tooltip of the canvas view entry in the view switcher.</note>
       </notes>
       <segment state="translated">
-        <source>All tables of the page on one surface, with the relations between records</source>
-        <target>Tutte le tabelle della pagina su un’unica superficie, con le relazioni tra i record</target>
+        <source>Records as cards on a zoomable surface, with their relations</source>
+        <target>Record come schede su una superficie zoomabile, con le loro relazioni</target>
       </segment>
     </unit>
     <unit id="action.editColumns">
@@ -875,6 +875,555 @@
       <segment state="translated">
         <source>Filter “{filter}” was skipped because field “{field}” has no database column.</source>
         <target>Il filtro «{filter}» è stato ignorato perché il campo «{field}» non ha una colonna nel database.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.surface">
+      <notes>
+        <note>Accessible name of the scrollable canvas region that holds the tables and cards.</note>
+      </notes>
+      <segment state="translated">
+        <source>Record canvas</source>
+        <target>Canvas dei record</target>
+      </segment>
+    </unit>
+    <unit id="canvas.card.hint">
+      <notes>
+        <note>Screen reader description of a canvas card: the two keys that act on a focused card.</note>
+      </notes>
+      <segment state="translated">
+        <source>Press Enter to edit the record. Press Space to select it and reach its actions.</source>
+        <target>Premi Invio per modificare il record. Premi Spazio per selezionarlo e raggiungere le sue azioni.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.notice.narrow">
+      <notes>
+        <note>Notice on screens narrower than 768 px, where the canvas is replaced by a card grid; a link to the list view follows.</note>
+      </notes>
+      <segment state="translated">
+        <source>The canvas needs a wider screen. The records are shown as a card grid instead.</source>
+        <target>Il canvas richiede uno schermo più largo. I record vengono mostrati come griglia di schede.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.more">
+      <notes>
+        <note>Placeholder card at the end of a table on the canvas: the number of records beyond the limit. It links to the single-table view. {count} is that number.</note>
+      </notes>
+      <segment state="translated">
+        <source>{count, plural, one {+# more record} other {+# more records}}</source>
+        <target>{count, plural, one {+# altro record} other {+# altri record}}</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.moreNotFiltered">
+      <notes>
+        <note>Hint on the placeholder card while the quick filter is in use: the records that are not loaded are not searched.</note>
+      </notes>
+      <segment state="translated">
+        <source>The quick filter does not search these records.</source>
+        <target>Il filtro rapido non cerca in questi record.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom">
+      <notes>
+        <note>Accessible name of the group of zoom buttons at the bottom of the canvas.</note>
+      </notes>
+      <segment state="translated">
+        <source>Zoom</source>
+        <target>Zoom</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom.out">
+      <notes>
+        <note>Button that zooms the canvas out by one step.</note>
+      </notes>
+      <segment state="translated">
+        <source>Zoom out</source>
+        <target>Riduci</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom.in">
+      <notes>
+        <note>Button that zooms the canvas in by one step.</note>
+      </notes>
+      <segment state="translated">
+        <source>Zoom in</source>
+        <target>Ingrandisci</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom.reset">
+      <notes>
+        <note>Tooltip and hidden text of the button that shows the current zoom; a click returns to 100 percent.</note>
+      </notes>
+      <segment state="translated">
+        <source>Reset zoom to 100%</source>
+        <target>Reimposta lo zoom al 100%</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom.percent">
+      <notes>
+        <note>Current zoom of the canvas on the zoom button. {percent} is a whole number such as 80.</note>
+      </notes>
+      <segment state="translated">
+        <source>{percent}%</source>
+        <target>{percent}%</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom.fit">
+      <notes>
+        <note>Button that zooms and scrolls so that all tables of the canvas are in view.</note>
+      </notes>
+      <segment state="translated">
+        <source>Fit to screen</source>
+        <target>Adatta allo schermo</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zoom.level">
+      <notes>
+        <note>Screen reader announcement after the zoom changed. {percent} is a whole number such as 80.</note>
+      </notes>
+      <segment state="translated">
+        <source>Zoom {percent}%</source>
+        <target>Zoom {percent}%</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filter">
+      <notes>
+        <note>Accessible name of the quick filter area in the canvas toolbar.</note>
+      </notes>
+      <segment state="translated">
+        <source>Quick filter</source>
+        <target>Filtro rapido</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filter.input">
+      <notes>
+        <note>Label and placeholder of the quick filter input: typing dims the cards that do not contain the text.</note>
+      </notes>
+      <segment state="translated">
+        <source>Filter cards</source>
+        <target>Filtra le schede</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filter.next">
+      <notes>
+        <note>Button next to the quick filter that scrolls to the next matching card (same as Enter in the input).</note>
+      </notes>
+      <segment state="translated">
+        <source>Jump to the next match</source>
+        <target>Vai alla corrispondenza successiva</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filter.states">
+      <notes>
+        <note>Accessible name of the group of state chips of the quick filter.</note>
+      </notes>
+      <segment state="translated">
+        <source>Filter by state</source>
+        <target>Filtra per stato</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filter.match">
+      <notes>
+        <note>Result of the quick filter, next to the input and in every table header. {matches} cards of the {total} loaded cards match.</note>
+      </notes>
+      <segment state="translated">
+        <source>{matches} of {total} match</source>
+        <target>{matches} di {total} corrispondono</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filter.current">
+      <notes>
+        <note>Screen reader announcement after jumping to a matching card. {title} is the record title, {position} its number among the {total} matches.</note>
+      </notes>
+      <segment state="translated">
+        <source>{title}, match {position} of {total}</source>
+        <target>{title}, corrispondenza {position} di {total}</target>
+      </segment>
+    </unit>
+    <unit id="canvas.state.scheduled">
+      <notes>
+        <note>State of a record whose start time lies in the future: badge on the card, state chip and table summary.</note>
+      </notes>
+      <segment state="translated">
+        <source>Scheduled</source>
+        <target>Pianificato</target>
+      </segment>
+    </unit>
+    <unit id="canvas.state.expired">
+      <notes>
+        <note>State of a record whose end time has passed: badge on the card, state chip and table summary.</note>
+      </notes>
+      <segment state="translated">
+        <source>Expired</source>
+        <target>Scaduto</target>
+      </segment>
+    </unit>
+    <unit id="canvas.state.workspace">
+      <notes>
+        <note>State chip and table summary for records that are new, changed, moved or deleted in the current workspace.</note>
+      </notes>
+      <segment state="translated">
+        <source>Changed in workspace</source>
+        <target>Modificato nel workspace</target>
+      </segment>
+    </unit>
+    <unit id="canvas.relations">
+      <notes>
+        <note>Label of the control that decides which relation lines the canvas draws.</note>
+      </notes>
+      <segment state="translated">
+        <source>Relations</source>
+        <target>Relazioni</target>
+      </segment>
+    </unit>
+    <unit id="canvas.relations.off">
+      <notes>
+        <note>Relations control: draw no relation lines.</note>
+      </notes>
+      <segment state="translated">
+        <source>Off</source>
+        <target>Nessuna</target>
+      </segment>
+    </unit>
+    <unit id="canvas.relations.selected">
+      <notes>
+        <note>Relations control: draw only the lines of the selected, hovered or focused card.</note>
+      </notes>
+      <segment state="translated">
+        <source>Selected</source>
+        <target>Selezione</target>
+      </segment>
+    </unit>
+    <unit id="canvas.relations.all">
+      <notes>
+        <note>Relations control: draw every relation line.</note>
+      </notes>
+      <segment state="translated">
+        <source>All</source>
+        <target>Tutte</target>
+      </segment>
+    </unit>
+    <unit id="canvas.arrange">
+      <notes>
+        <note>Toggle button of Arrange mode, in which cards and tables can be moved on the canvas.</note>
+      </notes>
+      <segment state="translated">
+        <source>Arrange</source>
+        <target>Disponi</target>
+      </segment>
+    </unit>
+    <unit id="canvas.arrange.reset">
+      <notes>
+        <note>Button, and title and confirm button of its dialog, that discards the saved arrangement of the canvas.</note>
+      </notes>
+      <segment state="translated">
+        <source>Reset arrangement</source>
+        <target>Reimposta la disposizione</target>
+      </segment>
+    </unit>
+    <unit id="canvas.arrange.hint">
+      <notes>
+        <note>Hint next to the Arrange button while the canvas is zoomed out too far to move anything.</note>
+      </notes>
+      <segment state="translated">
+        <source>Zoom to 75% or more to move cards and tables.</source>
+        <target>Ingrandisci al 75% o più per spostare schede e tabelle.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.arrange.move">
+      <notes>
+        <note>Button in the selection bar, shown in Arrange mode: move the selected card with the arrow keys or by clicking a place.</note>
+      </notes>
+      <segment state="translated">
+        <source>Move</source>
+        <target>Sposta</target>
+      </segment>
+    </unit>
+    <unit id="canvas.arrange.on">
+      <notes>
+        <note>Screen reader announcement when Arrange mode is switched on. "Move" is the label of the move button.</note>
+      </notes>
+      <segment state="translated">
+        <source>Arrange mode on. Drag cards and tables, or select one and use Move.</source>
+        <target>Modalità disposizione attiva. Trascina schede e tabelle, oppure selezionane una e usa «Sposta».</target>
+      </segment>
+    </unit>
+    <unit id="canvas.arrange.off">
+      <notes>
+        <note>Screen reader announcement when Arrange mode is switched off.</note>
+      </notes>
+      <segment state="translated">
+        <source>Arrange mode off</source>
+        <target>Modalità disposizione disattivata</target>
+      </segment>
+    </unit>
+    <unit id="canvas.beta">
+      <notes>
+        <note>Badge in the canvas toolbar: the view is in its first release.</note>
+      </notes>
+      <segment state="translated">
+        <source>Beta</source>
+        <target>Beta</target>
+      </segment>
+    </unit>
+    <unit id="canvas.beta.title">
+      <notes>
+        <note>Tooltip of the Beta badge in the canvas toolbar.</note>
+      </notes>
+      <segment state="translated">
+        <source>The canvas view is new. Details may still change.</source>
+        <target>La vista canvas è nuova. Alcuni dettagli possono ancora cambiare.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.filters.resetAll">
+      <notes>
+        <note>Link in the canvas toolbar that removes the record filters of every table.</note>
+      </notes>
+      <segment state="translated">
+        <source>Reset all filters</source>
+        <target>Reimposta tutti i filtri</target>
+      </segment>
+    </unit>
+    <unit id="canvas.tables">
+      <notes>
+        <note>Accessible name of the row of table chips in the canvas toolbar; each chip collapses one table.</note>
+      </notes>
+      <segment state="translated">
+        <source>Tables</source>
+        <target>Tabelle</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.toggle">
+      <notes>
+        <note>Tooltip of a table chip and of the button in a table header: collapses the table to its header or shows its cards again.</note>
+      </notes>
+      <segment state="translated">
+        <source>Show or collapse this table</source>
+        <target>Mostra o comprimi questa tabella</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.count">
+      <notes>
+        <note>Number of records of a table in its header on the canvas, when all of them are shown.</note>
+      </notes>
+      <segment state="translated">
+        <source>{total, plural, one {# record} other {# records}}</source>
+        <target>{total, plural, one {# record} other {# record}}</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.countPartial">
+      <notes>
+        <note>Count in a table header on the canvas when only part of the records is shown: {shown} cards of {total} matching records.</note>
+      </notes>
+      <segment state="translated">
+        <source>{shown} of {total} records</source>
+        <target>{shown} di {total} record</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.summary">
+      <notes>
+        <note>Accessible name of the list of state counts (hidden, scheduled, ...) in a table header on the canvas.</note>
+      </notes>
+      <segment state="translated">
+        <source>Record states</source>
+        <target>Stati dei record</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.filtersActive">
+      <notes>
+        <note>Screen reader text of the number badge on the Filters button of a table header.</note>
+      </notes>
+      <segment state="translated">
+        <source>{count, plural, one {# active filter} other {# active filters}}</source>
+        <target>{count, plural, one {# filtro attivo} other {# filtri attivi}}</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.filtered">
+      <notes>
+        <note>Badge in a table header on the canvas: a saved filter of the other filter extension narrows this table.</note>
+      </notes>
+      <segment state="translated">
+        <source>Filtered</source>
+        <target>Filtrato</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.filtered.title">
+      <notes>
+        <note>Tooltip of the "Filtered" badge in a table header; the badge links to the table.</note>
+      </notes>
+      <segment state="translated">
+        <source>A saved filter narrows this table. Open the table to see or change it.</source>
+        <target>Un filtro salvato limita questa tabella. Apri la tabella per vederlo o modificarlo.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.zone.move">
+      <notes>
+        <note>Button in a table header, shown in Arrange mode: move the whole table with the arrow keys or by clicking a place.</note>
+      </notes>
+      <segment state="translated">
+        <source>Move this table</source>
+        <target>Sposta questa tabella</target>
+      </segment>
+    </unit>
+    <unit id="canvas.card.relations">
+      <notes>
+        <note>Chip on a card: how many relations the record has to other cards on this canvas. Activating it shows the card with those cards.</note>
+      </notes>
+      <segment state="translated">
+        <source>{count, plural, one {# relation here} other {# relations here}}</source>
+        <target>{count, plural, one {# relazione qui} other {# relazioni qui}}</target>
+      </segment>
+    </unit>
+    <unit id="canvas.card.relations.title">
+      <notes>
+        <note>Tooltip of the relations chip on a card.</note>
+      </notes>
+      <segment state="translated">
+        <source>Show this card together with its related cards</source>
+        <target>Mostra questa scheda insieme alle schede collegate</target>
+      </segment>
+    </unit>
+    <unit id="canvas.card.related">
+      <notes>
+        <note>Screen reader text on a card, followed by a list such as "Categories: Sports, Local". It replaces the lines drawn on the canvas.</note>
+      </notes>
+      <segment state="translated">
+        <source>Related records on this canvas:</source>
+        <target>Record collegati su questo canvas:</target>
+      </segment>
+    </unit>
+    <unit id="canvas.selection.empty">
+      <notes>
+        <note>Text in the selection bar of the canvas toolbar while no card is selected.</note>
+      </notes>
+      <segment state="translated">
+        <source>Select a card to see its actions here.</source>
+        <target>Seleziona una scheda per vedere qui le sue azioni.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.selection.actions">
+      <notes>
+        <note>Accessible name of the group of record actions in the selection bar.</note>
+      </notes>
+      <segment state="translated">
+        <source>Actions for the selected record</source>
+        <target>Azioni per il record selezionato</target>
+      </segment>
+    </unit>
+    <unit id="canvas.selection.actionsFor">
+      <notes>
+        <note>Accessible name of the group of record actions in the selection bar once a card is selected. {title} is the record title.</note>
+      </notes>
+      <segment state="translated">
+        <source>Actions for {title}</source>
+        <target>Azioni per {title}</target>
+      </segment>
+    </unit>
+    <unit id="canvas.selection.clear">
+      <notes>
+        <note>Button at the end of the selection bar that deselects the card.</note>
+      </notes>
+      <segment state="translated">
+        <source>Deselect</source>
+        <target>Deseleziona</target>
+      </segment>
+    </unit>
+    <unit id="canvas.selection.selected">
+      <notes>
+        <note>Screen reader announcement after a card was selected. {title} is the record title.</note>
+      </notes>
+      <segment state="translated">
+        <source>{title} selected. Its actions are in the selection bar.</source>
+        <target>{title} selezionato. Le sue azioni sono nella barra di selezione.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.selection.cleared">
+      <notes>
+        <note>Screen reader announcement after the selected card was deselected.</note>
+      </notes>
+      <segment state="translated">
+        <source>Selection cleared</source>
+        <target>Selezione annullata</target>
+      </segment>
+    </unit>
+    <unit id="canvas.move.start">
+      <notes>
+        <note>Screen reader announcement when a card or table is picked up with the Move button. {title} is the record or table title.</note>
+      </notes>
+      <segment state="translated">
+        <source>Moving {title}. Use the arrow keys, or click a place on the canvas. Press Enter to drop, Escape to cancel.</source>
+        <target>Spostamento di {title}. Usa i tasti freccia o fai clic su un punto del canvas. Invio per rilasciare, Esc per annullare.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.move.blocked">
+      <notes>
+        <note>Screen reader announcement when a card or table cannot be moved further in that direction.</note>
+      </notes>
+      <segment state="translated">
+        <source>No free place there</source>
+        <target>Nessun posto libero lì</target>
+      </segment>
+    </unit>
+    <unit id="canvas.move.dropped">
+      <notes>
+        <note>Screen reader announcement after a card or table was moved. {title} is the record or table title.</note>
+      </notes>
+      <segment state="translated">
+        <source>{title} moved</source>
+        <target>{title} spostato</target>
+      </segment>
+    </unit>
+    <unit id="canvas.move.cancelled">
+      <notes>
+        <note>Screen reader announcement after a move was cancelled with Escape. {title} is the record or table title.</note>
+      </notes>
+      <segment state="translated">
+        <source>Move cancelled. {title} is back in its place.</source>
+        <target>Spostamento annullato. {title} è tornato al suo posto.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.save.failed">
+      <notes>
+        <note>Title of the notification when saving the arrangement of the canvas failed.</note>
+      </notes>
+      <segment state="translated">
+        <source>The arrangement was not saved</source>
+        <target>La disposizione non è stata salvata</target>
+      </segment>
+    </unit>
+    <unit id="canvas.save.failed.message">
+      <notes>
+        <note>Text of the notification when saving the arrangement failed and the server gave no reason.</note>
+      </notes>
+      <segment state="translated">
+        <source>It stays on screen as it is and is saved with your next move.</source>
+        <target>Resta sullo schermo così com’è e verrà salvata al prossimo spostamento.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.reset.confirm">
+      <notes>
+        <note>Text of the dialog that asks before the saved arrangement of the canvas is discarded.</note>
+      </notes>
+      <segment state="translated">
+        <source>All cards and tables return to the automatic layout. This cannot be undone.</source>
+        <target>Tutte le schede e le tabelle tornano alla disposizione automatica. L’operazione non può essere annullata.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.reset.done">
+      <notes>
+        <note>Title of the notification after the saved arrangement of the canvas was discarded.</note>
+      </notes>
+      <segment state="translated">
+        <source>Arrangement reset</source>
+        <target>Disposizione reimpostata</target>
+      </segment>
+    </unit>
+    <unit id="canvas.reset.failed">
+      <notes>
+        <note>Title of the notification when discarding the saved arrangement failed.</note>
+      </notes>
+      <segment state="translated">
+        <source>The arrangement was not reset</source>
+        <target>La disposizione non è stata reimpostata</target>
       </segment>
     </unit>
   </file>

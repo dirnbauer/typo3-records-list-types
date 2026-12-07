@@ -232,8 +232,8 @@ final class RecordListController extends CoreRecordListController
         $backendUser = $this->getBackendUserAuthentication();
 
         $this->pageRenderer->addInlineLanguageLabelFile('EXT:core/Resources/Private/Language/locallang_mod_web_list.xlf');
-        // Labels used by GridViewActions.js; every prefix must exist in locallang.xlf
-        foreach (['drag.', 'action.', 'notification.', 'a11y.', 'pagination.', 'state.'] as $labelPrefix) {
+        // Labels used by GridViewActions.js and CanvasView.js; every prefix must exist in locallang.xlf
+        foreach (['drag.', 'action.', 'notification.', 'a11y.', 'pagination.', 'state.', 'canvas.'] as $labelPrefix) {
             $this->pageRenderer->addInlineLanguageLabelFile('EXT:records_list_types/Resources/Private/Language/locallang.xlf', $labelPrefix);
         }
         $this->pageRenderer->addInlineLanguageLabelFile('EXT:core/Resources/Private/Language/locallang_core.xlf', 'labels.no_title');
