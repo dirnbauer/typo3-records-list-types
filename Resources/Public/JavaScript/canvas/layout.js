@@ -1,0 +1,472 @@
+/**
+ * Canvas view: geometry and layout.
+ *
+ * Pure functions without imports and without DOM access, so they run in the
+ * backend and under `node --test` alike. All values are world pixels at 100 %
+ * zoom; a box is `{ x, y, w, h }`.
+ *
+ * The rules implemented here are the ones the documentation promises:
+ * saved positions are never changed, cards without a saved position get a
+ * predictable slot below the saved cards of their zone, zones are the
+ * bounding boxes of their cards, and nothing is dropped on top of something
+ * else.
+ */
+
+export const CARD_WIDTH = 280;
+/** Minimum distance between two cards. */
+export const CARD_GAP = 16;
+/** Space between a zone frame and its cards (left, right, bottom). */
+export const ZONE_PADDING = 24;
+/** Height of the zone header above the cards. */
+export const ZONE_HEADER = 48;
+/** Minimum distance between two zone frames. */
+export const ZONE_GAP = 48;
+/** Positions snap to this grid. Card width and gaps are multiples of it. */
+export const GRID = 8;
+/** Free space kept around the content inside the scrollable surface. */
+export const WORLD_MARGIN = 160;
+
+export const MIN_ZOOM = 0.25;
+export const MAX_ZOOM = 1.5;
+/** The first view of a canvas never zooms out further than this. */
+export const READABLE_ZOOM = 0.6;
+/** At and above: full cards. */
+export const DETAIL_FULL = 0.75;
+/** At and above: compact cards. Below: overview blocks. */
+export const DETAIL_COMPACT = 0.45;
+
+const MAX_COLUMNS = 4;
+
+// ---------------------------------------------------------------------------
+// Boxes
+// ---------------------------------------------------------------------------
+
+export const snap = (value, grid = GRID) => Math.round(value / grid) * grid;
+
+/** True when the two boxes keep at least `gap` between them. */
+export function apart(a, b, gap = 0) {
+    return a.x >= b.x + b.w + gap
+        || a.x + a.w + gap <= b.x
+        || a.y >= b.y + b.h + gap
+        || a.y + a.h + gap <= b.y;
+}
+
+/** Bounding box of the given boxes, or null without boxes. */
+export function bounds(boxes) {
+    if (boxes.length === 0) {
+        return null;
+    }
+    const x = Math.min(...boxes.map(box => box.x));
+    const y = Math.min(...boxes.map(box => box.y));
+    return {
+        x,
+        y,
+        w: Math.max(...boxes.map(box => box.x + box.w)) - x,
+        h: Math.max(...boxes.map(box => box.y + box.h)) - y,
+    };
+}
+
+/** The frame of a zone around the bounding box of its cards. */
+export function frameAround(box) {
+    return {
+        x: box.x - ZONE_PADDING,
+        y: box.y - ZONE_HEADER - ZONE_PADDING,
+        w: box.w + ZONE_PADDING * 2,
+        h: box.h + ZONE_HEADER + ZONE_PADDING * 2,
+    };
+}
+
+/** Area of `b` that lies closer to `a` than `gap`. 0 when they are apart. */
+function crowding(a, b, gap) {
+    const width = Math.min(a.x + a.w + gap, b.x + b.w) - Math.max(a.x - gap, b.x);
+    const height = Math.min(a.y + a.h + gap, b.y + b.h) - Math.max(a.y - gap, b.y);
+    return width > 0 && height > 0 ? width * height : 0;
+}
+
+/**
+ * The position nearest to `box` that keeps `gap` to every box in `others`
+ * and satisfies `fits`. Candidates are the box itself and the box pushed
+ * against an edge of each obstacle, snapped away from the obstacle.
+ * Returns null when no candidate is free.
+ */
+export function freeSpot(box, others, gap = CARD_GAP, fits = () => true) {
+    const isFree = candidate => fits(candidate) && others.every(other => apart(candidate, other, gap));
+    if (isFree(box)) {
+        return box;
+    }
+    const up = value => Math.ceil(value / GRID) * GRID;
+    const down = value => Math.floor(value / GRID) * GRID;
+    const xs = [box.x, ...others.flatMap(other => [down(other.x - box.w - gap), up(other.x + other.w + gap)])];
+    const ys = [box.y, ...others.flatMap(other => [down(other.y - box.h - gap), up(other.y + other.h + gap)])];
+    let best = null;
+    let bestDistance = Infinity;
+    for (const x of xs) {
+        for (const y of ys) {
+            const distance = Math.hypot(x - box.x, y - box.y);
+            if (distance >= bestDistance) {
+                continue;
+            }
+            const candidate = { ...box, x, y };
+            if (isFree(candidate)) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+    }
+    return best;
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+const isPoint = value => Array.isArray(value)
+    && value.length === 2
+    && Number.isFinite(value[0])
+    && Number.isFinite(value[1]);
+
+const columnsFor = count => Math.min(MAX_COLUMNS, Math.max(1, Math.ceil(Math.sqrt(count))));
+
+/**
+ * Places cards in rows of `columns` below (left, top), in the given order.
+ * A row is as high as its highest card. Returns the size of the block.
+ */
+function placeGrid(cards, left, top, columns, positions) {
+    let y = top;
+    let width = 0;
+    for (let start = 0; start < cards.length; start += columns) {
+        const row = cards.slice(start, start + columns);
+        row.forEach((card, column) => {
+            positions[card.id] = { x: left + column * (CARD_WIDTH + CARD_GAP), y };
+        });
+        width = Math.max(width, row.length * CARD_WIDTH + (row.length - 1) * CARD_GAP);
+        y += Math.max(...row.map(card => card.h)) + CARD_GAP;
+    }
+    return { w: width, h: cards.length > 0 ? y - CARD_GAP - top : 0 };
+}
+
+/** Size of the frame of a zone whose cards are laid out automatically. */
+function automaticFrameSize(zone) {
+    const scratch = {};
+    const inner = placeGrid(zone.cards, 0, 0, columnsFor(zone.cards.length), scratch);
+    return {
+        w: Math.max(inner.w, CARD_WIDTH) + ZONE_PADDING * 2,
+        h: inner.h + ZONE_HEADER + ZONE_PADDING * 2,
+    };
+}
+
+/**
+ * Packs frames into rows from left to right. `breakAfter` frames per row at
+ * most; returns the frames' top-left corners and the size of the whole block.
+ */
+function packRows(sizes, perRow) {
+    const places = [];
+    let x = 0;
+    let y = 0;
+    let rowHeight = 0;
+    let width = 0;
+    sizes.forEach((size, index) => {
+        if (index > 0 && index % perRow === 0) {
+            x = 0;
+            y += rowHeight + ZONE_GAP;
+            rowHeight = 0;
+        }
+        places.push({ x, y });
+        x += size.w + ZONE_GAP;
+        width = Math.max(width, x - ZONE_GAP);
+        rowHeight = Math.max(rowHeight, size.h);
+    });
+    return { places, w: width, h: y + rowHeight };
+}
+
+/**
+ * How many zones go into one row so that the block comes closest to the
+ * aspect ratio of the viewport.
+ */
+function zonesPerRow(sizes, aspect) {
+    let best = 1;
+    let bestError = Infinity;
+    for (let perRow = 1; perRow <= sizes.length; perRow++) {
+        const block = packRows(sizes, perRow);
+        const error = Math.abs(Math.log((block.w / block.h) / aspect));
+        if (error < bestError) {
+            best = perRow;
+            bestError = error;
+        }
+    }
+    return best;
+}
+
+/**
+ * Positions for every card.
+ *
+ * @param {{id: string, cards: {id: string, h: number, floating?: boolean}[]}[]} zones
+ *        Zones in display order with their cards in list order. `floating`
+ *        cards (the "more" and "empty" placeholders) never use a saved position.
+ * @param {Object<string, [number, number]>} saved Saved positions by card id.
+ * @param {{aspect?: number}} options `aspect` is width / height of the viewport.
+ * @returns {{positions: Object<string, {x: number, y: number}>, arranged: string[]}}
+ *          `arranged` lists the zones that contain at least one saved card.
+ */
+export function layout(zones, saved = {}, options = {}) {
+    const aspect = options.aspect > 0 ? options.aspect : 16 / 9;
+    const positions = {};
+    const arranged = [];
+    const fresh = [];
+    let arrangedBottom = null;
+
+    for (const zone of zones) {
+        const fixed = zone.cards.filter(card => !card.floating && isPoint(saved[card.id]));
+        if (fixed.length === 0) {
+            if (zone.cards.length > 0) {
+                fresh.push(zone);
+            }
+            continue;
+        }
+        arranged.push(zone.id);
+        for (const card of fixed) {
+            positions[card.id] = { x: saved[card.id][0], y: saved[card.id][1] };
+        }
+        const fixedBox = bounds(fixed.map(card => ({ ...positions[card.id], w: CARD_WIDTH, h: card.h })));
+        // Cards without a saved position: a grid below the saved ones, so no saved card is covered or moved.
+        const rest = zone.cards.filter(card => !positions[card.id]);
+        const block = placeGrid(rest, fixedBox.x, snap(fixedBox.y + fixedBox.h + CARD_GAP + GRID / 2), columnsFor(rest.length), positions);
+        const bottom = rest.length > 0
+            ? snap(fixedBox.y + fixedBox.h + CARD_GAP + GRID / 2) + block.h
+            : fixedBox.y + fixedBox.h;
+        arrangedBottom = Math.max(arrangedBottom ?? -Infinity, bottom + ZONE_PADDING);
+    }
+
+    if (fresh.length > 0) {
+        const sizes = fresh.map(automaticFrameSize);
+        const block = packRows(sizes, zonesPerRow(sizes, aspect));
+        // Zones without any saved card go below everything that was arranged by hand.
+        const top = arrangedBottom === null ? 0 : snap(arrangedBottom + ZONE_GAP + GRID / 2);
+        const left = arrangedBottom === null
+            ? 0
+            : Math.min(...Object.values(positions).map(position => position.x)) - ZONE_PADDING;
+        fresh.forEach((zone, index) => {
+            const place = block.places[index];
+            placeGrid(
+                zone.cards,
+                left + place.x + ZONE_PADDING,
+                top + place.y + ZONE_HEADER + ZONE_PADDING,
+                columnsFor(zone.cards.length),
+                positions,
+            );
+        });
+    }
+
+    return { positions, arranged };
+}
+
+/**
+ * The frame of every zone that has cards: the bounding box of its cards plus
+ * header and padding.
+ *
+ * @param {{id: string, cards: {id: string, h: number}[]}[]} zones
+ * @param {Object<string, {x: number, y: number}>} positions
+ * @returns {Object<string, {x: number, y: number, w: number, h: number}>}
+ */
+export function zoneFrames(zones, positions) {
+    const frames = {};
+    for (const zone of zones) {
+        const boxes = zone.cards
+            .filter(card => positions[card.id])
+            .map(card => ({ ...positions[card.id], w: CARD_WIDTH, h: card.h }));
+        const box = bounds(boxes);
+        if (box !== null) {
+            frames[zone.id] = frameAround(box);
+        }
+    }
+    return frames;
+}
+
+// ---------------------------------------------------------------------------
+// Moving
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a card may be put when the user wants it at `wanted`.
+ *
+ * The card keeps CARD_GAP to every other card, and the frame of its zone,
+ * which grows and shrinks with the card, does not come closer to another
+ * zone than ZONE_GAP. Frames that are already too close (after records were
+ * added, for example) do not lock the card: it may move as long as it does
+ * not make things worse.
+ *
+ * @returns {{x: number, y: number}|null} null when there is no free place nearby.
+ */
+export function placeCard(cardId, wanted, zones, positions) {
+    const own = zones.find(zone => zone.cards.some(card => card.id === cardId));
+    const card = own?.cards.find(candidate => candidate.id === cardId);
+    if (!card || !positions[cardId]) {
+        return null;
+    }
+    const boxOf = (candidate, at = positions[candidate.id]) => ({ x: at.x, y: at.y, w: CARD_WIDTH, h: candidate.h });
+    const others = zones
+        .flatMap(zone => zone.cards)
+        .filter(candidate => candidate.id !== cardId && positions[candidate.id])
+        .map(candidate => boxOf(candidate));
+    const mates = own.cards
+        .filter(candidate => candidate.id !== cardId && positions[candidate.id])
+        .map(candidate => boxOf(candidate));
+    const frames = zoneFrames(zones, positions);
+    const otherFrames = Object.entries(frames)
+        .filter(([zoneId]) => zoneId !== own.id)
+        .map(([, frame]) => frame);
+    const ownFrame = box => frameAround(bounds([...mates, box]));
+    const before = ownFrame(boxOf(card));
+    const fits = box => {
+        const frame = ownFrame(box);
+        return otherFrames.every(other => crowding(frame, other, ZONE_GAP) <= crowding(before, other, ZONE_GAP));
+    };
+    const spot = freeSpot(
+        { x: snap(wanted.x), y: snap(wanted.y), w: CARD_WIDTH, h: card.h },
+        others,
+        CARD_GAP,
+        fits,
+    );
+    return spot === null ? null : { x: spot.x, y: spot.y };
+}
+
+/**
+ * How far a whole zone may be moved when the user wants to move it by `delta`.
+ * The zone keeps ZONE_GAP to every other zone.
+ *
+ * @returns {{dx: number, dy: number}|null} null when there is no free place nearby.
+ */
+export function placeZone(zoneId, delta, zones, positions) {
+    const frames = zoneFrames(zones, positions);
+    const frame = frames[zoneId];
+    if (!frame) {
+        return null;
+    }
+    const others = Object.entries(frames)
+        .filter(([otherId]) => otherId !== zoneId)
+        .map(([, other]) => other);
+    const dx = snap(delta.dx);
+    const dy = snap(delta.dy);
+    const spot = freeSpot({ ...frame, x: frame.x + dx, y: frame.y + dy }, others, ZONE_GAP);
+    return spot === null ? null : { dx: spot.x - frame.x, dy: spot.y - frame.y };
+}
+
+// ---------------------------------------------------------------------------
+// View
+// ---------------------------------------------------------------------------
+
+export const clampZoom = zoom => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+/** 'full', 'compact' or 'overview' for a zoom factor. */
+export function detailLevel(zoom) {
+    if (zoom >= DETAIL_FULL) {
+        return 'full';
+    }
+    return zoom >= DETAIL_COMPACT ? 'compact' : 'overview';
+}
+
+/**
+ * The zoom and scroll position that show `content` in a viewport.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} content World box to show.
+ * @param {{width: number, height: number}} viewport Size of the scroll container.
+ * @param {{x: number, y: number}} origin World position of the surface's top-left corner.
+ * @param {{minZoom?: number, maxZoom?: number, padding?: number}} options
+ * @returns {{zoom: number, scrollLeft: number, scrollTop: number}}
+ */
+export function fitView(content, viewport, origin, options = {}) {
+    const padding = options.padding ?? 32;
+    const minZoom = options.minZoom ?? MIN_ZOOM;
+    const maxZoom = options.maxZoom ?? 1;
+    const whole = Math.min(
+        (viewport.width - padding * 2) / Math.max(1, content.w),
+        (viewport.height - padding * 2) / Math.max(1, content.h),
+    );
+    const zoom = Math.min(maxZoom, Math.max(minZoom, whole));
+    // Content that fits is centred; content that does not fit starts at its top-left corner.
+    const offset = (available, size) => (size * zoom <= available - padding * 2 ? (available - size * zoom) / 2 : padding);
+    return {
+        zoom,
+        scrollLeft: Math.max(0, (content.x - origin.x) * zoom - offset(viewport.width, content.w)),
+        scrollTop: Math.max(0, (content.y - origin.y) * zoom - offset(viewport.height, content.h)),
+    };
+}
+
+/**
+ * The scroll position that keeps the point under the pointer in place when
+ * the zoom changes.
+ *
+ * @param {{zoom: number, scrollLeft: number, scrollTop: number}} view Current view.
+ * @param {number} zoom New zoom factor (already clamped).
+ * @param {{x: number, y: number}} point Pointer position inside the viewport.
+ */
+export function zoomAt(view, zoom, point) {
+    const ratio = zoom / view.zoom;
+    return {
+        zoom,
+        scrollLeft: Math.max(0, (view.scrollLeft + point.x) * ratio - point.x),
+        scrollTop: Math.max(0, (view.scrollTop + point.y) * ratio - point.y),
+    };
+}
+
+/**
+ * The world box that holds everything, with a margin, and at least as large
+ * as the viewport at the smallest zoom so the surface never collapses.
+ */
+export function worldBox(boxes) {
+    const content = bounds(boxes) ?? { x: 0, y: 0, w: 0, h: 0 };
+    return {
+        x: content.x - WORLD_MARGIN,
+        y: content.y - WORLD_MARGIN,
+        w: content.w + WORLD_MARGIN * 2,
+        h: content.h + WORLD_MARGIN * 2,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Relations
+// ---------------------------------------------------------------------------
+
+/**
+ * A curve between two cards. It leaves and enters at the sides when the
+ * cards are next to each other, and at top and bottom when they are stacked.
+ *
+ * @returns {{d: string, from: {x: number, y: number}, to: {x: number, y: number}}}
+ */
+export function linkPath(a, b) {
+    let from;
+    let to;
+    let horizontal = true;
+    if (b.x >= a.x + a.w) {
+        from = { x: a.x + a.w, y: a.y + a.h / 2 };
+        to = { x: b.x, y: b.y + b.h / 2 };
+    } else if (b.x + b.w <= a.x) {
+        from = { x: a.x, y: a.y + a.h / 2 };
+        to = { x: b.x + b.w, y: b.y + b.h / 2 };
+    } else if (b.y + b.h / 2 >= a.y + a.h / 2) {
+        horizontal = false;
+        from = { x: a.x + a.w / 2, y: a.y + a.h };
+        to = { x: b.x + b.w / 2, y: b.y };
+    } else {
+        horizontal = false;
+        from = { x: a.x + a.w / 2, y: a.y };
+        to = { x: b.x + b.w / 2, y: b.y + b.h };
+    }
+    const round = value => Math.round(value * 10) / 10;
+    let c1;
+    let c2;
+    if (horizontal) {
+        const reach = Math.max(40, Math.abs(to.x - from.x) / 2) * Math.sign(to.x - from.x || 1);
+        c1 = { x: from.x + reach, y: from.y };
+        c2 = { x: to.x - reach, y: to.y };
+    } else {
+        const reach = Math.max(40, Math.abs(to.y - from.y) / 2) * Math.sign(to.y - from.y || 1);
+        c1 = { x: from.x, y: from.y + reach };
+        c2 = { x: to.x, y: to.y - reach };
+    }
+    return {
+        d: `M ${round(from.x)} ${round(from.y)} C ${round(c1.x)} ${round(c1.y)}, ${round(c2.x)} ${round(c2.y)}, ${round(to.x)} ${round(to.y)}`,
+        from,
+        to,
+    };
+}
