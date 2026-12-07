@@ -15,9 +15,11 @@ import {
     normalizeText,
     nudge,
     parsePositions,
+    parseSession,
     parseViewState,
     resolveRelationsMode,
     savePayloads,
+    serializeSession,
     serializeViewState,
     stateAfterToggle,
     wheelZoomFactor,
@@ -287,6 +289,22 @@ describe('arrangement', () => {
         assert.deepEqual(nudge('ArrowUp', true), { dx: 0, dy: -64 });
         assert.deepEqual(nudge('ArrowDown', true), { dx: 0, dy: 64 });
         assert.equal(nudge('Enter'), null);
+    });
+});
+
+describe('session', () => {
+    it('keeps the selected card and Arrange mode across a reload', () => {
+        const raw = serializeSession({ selected: 'tt_content:11', arranging: true });
+        assert.deepEqual(parseSession(raw), { selected: 'tt_content:11', arranging: true });
+        assert.deepEqual(parseSession(serializeSession({ selected: null, arranging: false })), { selected: null, arranging: false });
+    });
+
+    it('starts empty when nothing usable is stored', () => {
+        const empty = { selected: null, arranging: false };
+        assert.deepEqual(parseSession(null), empty);
+        assert.deepEqual(parseSession('not json'), empty);
+        assert.deepEqual(parseSession('"text"'), empty);
+        assert.deepEqual(parseSession('{"selected": 7, "arranging": "yes"}'), empty);
     });
 });
 

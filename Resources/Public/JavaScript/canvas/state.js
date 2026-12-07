@@ -249,6 +249,41 @@ export function serializeViewState(state) {
     return JSON.stringify(data);
 }
 
+/**
+ * What a canvas keeps while the module reloads itself after an action on a
+ * record: the selected card and whether Arrange mode was on.
+ *
+ * @param {{selected: string|null, arranging: boolean}} session
+ */
+export function serializeSession(session) {
+    return JSON.stringify({
+        selected: typeof session.selected === 'string' ? session.selected : null,
+        arranging: session.arranging === true,
+    });
+}
+
+/**
+ * @param {string|null|undefined} raw
+ * @returns {{selected: string|null, arranging: boolean}}
+ */
+export function parseSession(raw) {
+    const session = { selected: null, arranging: false };
+    let data;
+    try {
+        data = JSON.parse(raw ?? '');
+    } catch {
+        return session;
+    }
+    if (data === null || typeof data !== 'object') {
+        return session;
+    }
+    if (typeof data.selected === 'string' && data.selected !== '') {
+        session.selected = data.selected;
+    }
+    session.arranging = data.arranging === true;
+    return session;
+}
+
 // ---------------------------------------------------------------------------
 // Arrangement
 // ---------------------------------------------------------------------------

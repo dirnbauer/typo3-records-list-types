@@ -39,9 +39,11 @@ import {
     normalizeText,
     nudge,
     parsePositions,
+    parseSession,
     parseViewState,
     resolveRelationsMode,
     savePayloads,
+    serializeSession,
     serializeViewState,
     stateAfterToggle,
     wheelZoomFactor,
@@ -357,6 +359,7 @@ class CanvasView {
             this.fit({ minZoom: stored.view ? MIN_ZOOM : READABLE_ZOOM, animate: false });
         }
         this.settle({ silent: true });
+        this.restoreSession();
         this.updateLinks();
         // For measuring: how long the step from card grid to canvas took.
         performance.measure('canvasview:interactive', 'canvasview:enhance');
@@ -843,6 +846,53 @@ class CanvasView {
         }
     }
 
+    sessionKey() {
+        return `recordsListTypes.canvas.session.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
+    }
+
+    /**
+     * When the module reloads itself (a record was saved in the editor,
+     * copied, cut or deleted), the canvas comes back as it was left: the same
+     * card selected and focused, Arrange mode still on. Zoom and scroll
+     * position come from the view state. On any other visit nothing is
+     * selected.
+     */
+    restoreSession() {
+        let raw = null;
+        let reloaded = false;
+        try {
+            raw = window.sessionStorage.getItem(this.sessionKey());
+            window.sessionStorage.removeItem(this.sessionKey());
+            reloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+        } catch {
+            // No session storage: the canvas simply starts without a selection.
+        }
+        const session = parseSession(raw);
+        if (!reloaded) {
+            return;
+        }
+        if (session.arranging && this.el.arrange) {
+            this.setArranging(true, { silent: true });
+        }
+        const card = session.selected !== null ? this.cards.get(session.selected) : null;
+        if (card && !card.floating) {
+            this.select(card, { silent: true });
+            card.el.focus({ preventScroll: true });
+        }
+    }
+
+    rememberSession() {
+        try {
+            if (this.interactive && (this.selectedId !== null || this.arranging)) {
+                window.sessionStorage.setItem(this.sessionKey(), serializeSession({ selected: this.selectedId, arranging: this.arranging }));
+            } else {
+                window.sessionStorage.removeItem(this.sessionKey());
+            }
+        } catch {
+            // Storage is blocked: the selection is not remembered.
+        }
+    }
+
     persistSoon() {
         window.clearTimeout(this.persistTimer);
         this.persistTimer = window.setTimeout(() => this.persist(), 250);
@@ -931,6 +981,7 @@ class CanvasView {
         window.addEventListener('pointercancel', () => this.cancelPress());
         window.addEventListener('pagehide', () => {
             this.persist();
+            this.rememberSession();
             this.flushSave({ keepalive: true });
         });
 
