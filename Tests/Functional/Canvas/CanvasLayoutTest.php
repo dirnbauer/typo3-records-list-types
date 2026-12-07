@@ -681,6 +681,93 @@ TS;
     }
 
     #[Test]
+    public function repositoryLoadAccepts2000MaxLengthEntriesAndRefusesOversizedJsonBeforeDecoding(): void
+    {
+        $repository = $this->get(CanvasLayoutRepository::class);
+        $connection = $this->connection(CanvasLayoutRepository::TABLE_NAME);
+
+        // 1. 2 000 valid entries of maximal length (64-char table, 10-digit uid, -100000 coords)
+        //    must fit below the byte ceiling and decode completely (exact compact size: 192 001 bytes).
+        $maxTable = str_repeat('a', CanvasLayoutValidator::MAX_SCOPE_LENGTH);
+        $maxEntries = [];
+        for ($i = 0; $i < CanvasLayoutRepository::MAX_STORED_POSITIONS; $i++) {
+            $uid = CanvasLayoutValidator::MAX_UID - $i;
+            $maxEntries[$maxTable . ':' . $uid] = [
+                CanvasLayoutValidator::MIN_COORDINATE,
+                CanvasLayoutValidator::MIN_COORDINATE,
+            ];
+        }
+        $maxValidJson = json_encode($maxEntries, JSON_THROW_ON_ERROR);
+        self::assertSame(192_001, strlen($maxValidJson));
+        self::assertLessThanOrEqual(CanvasLayoutRepository::MAX_STORED_JSON_BYTES, strlen($maxValidJson));
+
+        $connection->insert(CanvasLayoutRepository::TABLE_NAME, [
+            'be_user' => self::ADMIN,
+            'page_uid' => self::STORAGE,
+            'scope' => '*',
+            'layout' => $maxValidJson,
+            'tstamp' => time(),
+        ]);
+
+        $loadedMax = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertTrue($loadedMax['persistent']);
+        self::assertTrue($loadedMax['hasSavedLayout']);
+        self::assertCount(CanvasLayoutRepository::MAX_STORED_POSITIONS, $loadedMax['positions']);
+        self::assertSame(
+            [CanvasLayoutValidator::MIN_COORDINATE, CanvasLayoutValidator::MIN_COORDINATE],
+            $loadedMax['positions'][$maxTable . ':' . CanvasLayoutValidator::MAX_UID] ?? null,
+        );
+
+        // 2. Exact byte ceiling is accepted; 1 byte over the ceiling is refused before decoding.
+        $baseJson = '{"tt_content:1":[10,20]}';
+        $atLimitJson = $baseJson . str_repeat(' ', CanvasLayoutRepository::MAX_STORED_JSON_BYTES - strlen($baseJson));
+        self::assertSame(CanvasLayoutRepository::MAX_STORED_JSON_BYTES, strlen($atLimitJson));
+        $connection->update(
+            CanvasLayoutRepository::TABLE_NAME,
+            ['layout' => $atLimitJson],
+            ['be_user' => self::ADMIN, 'page_uid' => self::STORAGE, 'scope' => '*'],
+        );
+        self::assertSame(['tt_content:1' => [10, 20]], $repository->load(self::ADMIN, self::STORAGE, '*')['positions']);
+
+        $oneByteOverJson = $atLimitJson . ' ';
+        self::assertSame(CanvasLayoutRepository::MAX_STORED_JSON_BYTES + 1, strlen($oneByteOverJson));
+        $connection->update(
+            CanvasLayoutRepository::TABLE_NAME,
+            ['layout' => $oneByteOverJson],
+            ['be_user' => self::ADMIN, 'page_uid' => self::STORAGE, 'scope' => '*'],
+        );
+        self::assertSame([], $repository->load(self::ADMIN, self::STORAGE, '*')['positions']);
+
+        // 3. An oversized stored JSON row with > 2 000 entries is refused before decoding.
+        $oversizedEntries = ['tt_content:1' => [10, 20]];
+        for ($i = 0; $i < 3_200; $i++) {
+            $uid = CanvasLayoutValidator::MAX_UID - $i;
+            $oversizedEntries[$maxTable . ':' . $uid] = [
+                CanvasLayoutValidator::MIN_COORDINATE,
+                CanvasLayoutValidator::MIN_COORDINATE,
+            ];
+        }
+        $oversizedJson = json_encode($oversizedEntries, JSON_THROW_ON_ERROR);
+        self::assertGreaterThan(CanvasLayoutRepository::MAX_STORED_JSON_BYTES, strlen($oversizedJson));
+
+        $connection->update(
+            CanvasLayoutRepository::TABLE_NAME,
+            ['layout' => $oversizedJson],
+            ['be_user' => self::ADMIN, 'page_uid' => self::STORAGE, 'scope' => '*'],
+        );
+
+        $loadedOversized = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertTrue($loadedOversized['persistent']);
+        self::assertTrue($loadedOversized['hasSavedLayout']);
+        self::assertSame([], $loadedOversized['positions']);
+
+        // 4. A subsequent mergeSave cleanly replaces the refused oversized row.
+        self::assertTrue($repository->mergeSave(self::ADMIN, self::STORAGE, '*', ['tt_content:42' => [50, 60]]));
+        $recovered = $repository->load(self::ADMIN, self::STORAGE, '*');
+        self::assertSame(['tt_content:42' => [50, 60]], $recovered['positions']);
+    }
+
+    #[Test]
     public function concurrentSaveWithSecondConnectionSucceedsWithoutLosingUpdates(): void
     {
         $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);

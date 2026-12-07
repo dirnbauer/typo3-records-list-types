@@ -27,6 +27,14 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
 {
     public const string TABLE_NAME = 'tx_recordslisttypes_canvas_layout';
     public const int MAX_STORED_POSITIONS = 2000;
+    /**
+     * Exact compact JSON size for 2 000 maximal valid entries
+     * (`"<64-char table>:<10-digit uid>":[-100000,-100000]` = 95 bytes each,
+     * plus 1 999 commas and 2 outer braces = 192 001 bytes), rounded up to
+     * 256 KiB so valid rows always fit while oversized rows are refused
+     * before `json_decode()`.
+     */
+    public const int MAX_STORED_JSON_BYTES = 262_144;
     private const int MAX_TRANSACTION_ATTEMPTS = 8;
     private const int RETRY_BASE_DELAY_MICROS = 25_000;
 
@@ -356,7 +364,7 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
      */
     private function decodePositions(mixed $rawLayout): array
     {
-        if (!is_string($rawLayout) || $rawLayout === '') {
+        if (!is_string($rawLayout) || $rawLayout === '' || strlen($rawLayout) > self::MAX_STORED_JSON_BYTES) {
             return [];
         }
 
