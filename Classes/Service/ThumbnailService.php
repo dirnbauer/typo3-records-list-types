@@ -44,17 +44,11 @@ final readonly class ThumbnailService implements SingletonInterface
                 $uid,
             );
 
-            if ($fileReferences === []) {
-                return null;
-            }
-
-            // Get the first file reference
-            $firstReference = reset($fileReferences);
-
-            if ($firstReference instanceof FileReference) {
-                $file = $firstReference->getOriginalFile();
-
-                // Only return image files
+            foreach ($fileReferences as $reference) {
+                if (!$reference instanceof FileReference || $this->isHiddenReference($reference)) {
+                    continue;
+                }
+                $file = $reference->getOriginalFile();
                 if ($this->isImageFile($file)) {
                     return $file;
                 }
@@ -86,11 +80,12 @@ final readonly class ThumbnailService implements SingletonInterface
 
             $images = [];
             foreach ($fileReferences as $reference) {
-                if ($reference instanceof FileReference) {
-                    $file = $reference->getOriginalFile();
-                    if ($this->isImageFile($file)) {
-                        $images[] = $file;
-                    }
+                if (!$reference instanceof FileReference || $this->isHiddenReference($reference)) {
+                    continue;
+                }
+                $file = $reference->getOriginalFile();
+                if ($this->isImageFile($file)) {
+                    $images[] = $file;
                 }
             }
 
@@ -191,14 +186,13 @@ final readonly class ThumbnailService implements SingletonInterface
                 $uid,
             );
 
-            if ($fileReferences === []) {
-                return null;
-            }
-
-            $firstReference = reset($fileReferences);
-
-            if ($firstReference instanceof FileReference && $this->isImageFile($firstReference->getOriginalFile())) {
-                return $firstReference;
+            foreach ($fileReferences as $reference) {
+                if (!$reference instanceof FileReference || $this->isHiddenReference($reference)) {
+                    continue;
+                }
+                if ($this->isImageFile($reference->getOriginalFile())) {
+                    return $reference;
+                }
             }
 
             return null;
@@ -218,5 +212,14 @@ final readonly class ThumbnailService implements SingletonInterface
             'width' => self::DEFAULT_WIDTH,
             'height' => self::DEFAULT_HEIGHT,
         ];
+    }
+
+    private function isHiddenReference(FileReference $reference): bool
+    {
+        try {
+            return (bool)$reference->getProperty('hidden');
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
     }
 }
