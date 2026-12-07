@@ -1170,10 +1170,48 @@ class GridViewActions extends LitElement {
         }
     }
 
-    async updateVisibilityState(btn, hidden) {
+    /**
+     * The element that represents the record an action button belongs to.
+     *
+     * In the canvas view the actions of the selected card sit in the selection
+     * bar of the toolbar, outside their card; the action element then names its
+     * card in `data-canvas-card-id`. The card is looked up when it is needed, so
+     * the answer of a request also finds it after the selection has changed.
+     *
+     * @param {Element} btn - The action button
+     * @returns {HTMLElement|null}
+     */
+    findRecordContainer(btn) {
         const container = btn.closest(
-            '.gridview-card, .compactview-row, .teaserview-card, .teaserview-translation-row'
+            '.gridview-card, .compactview-row, .teaserview-card, .teaserview-translation-row, .canvasview-card'
         );
+        if (container) {
+            return container;
+        }
+
+        const cardId = btn.closest('[data-canvas-card-id]')?.dataset.canvasCardId;
+        if (!cardId) {
+            return null;
+        }
+
+        return Array.from(document.querySelectorAll('.canvasview-card'))
+            .find(card => card.dataset.cardId === cardId) || null;
+    }
+
+    /**
+     * The title of the record a container represents, for messages.
+     *
+     * @param {HTMLElement|null} container - The record container
+     * @returns {string}
+     */
+    getRecordTitle(container) {
+        return container?.dataset.recordTitle
+            || container?.querySelector('.gridview-card__title, .compactview-row__title-link, .teaserview-card__title, .teaserview-translation-row__title, .canvasview-card__title')?.textContent?.trim()
+            || '';
+    }
+
+    async updateVisibilityState(btn, hidden) {
+        const container = this.findRecordContainer(btn);
 
         if (!container) {
             return;
@@ -1184,12 +1222,18 @@ class GridViewActions extends LitElement {
         container.classList.toggle('compactview-row--hidden', hidden);
         container.classList.toggle('teaserview-card--hidden', hidden);
         container.classList.toggle('teaserview-translation-row--hidden', hidden);
+        container.classList.toggle('canvasview-card--hidden', hidden);
 
         this.updateVisibilityButton(btn, hidden);
         await this.updateTeaserHiddenBadge(container, hidden);
 
-        const title = container.dataset.recordTitle
-            || container.querySelector('.gridview-card__title, .compactview-row__title-link, .teaserview-card__title, .teaserview-translation-row__title')?.textContent?.trim()
+        // The canvas view follows with the state badge of the card and the summary of its table.
+        container.dispatchEvent(new CustomEvent('records-list-types:visibility-changed', {
+            bubbles: true,
+            detail: {hidden},
+        }));
+
+        const title = this.getRecordTitle(container)
             || this.lang('labels.no_title', 'No title');
         this.announce(hidden
             ? this.lang('a11y.recordHidden', '{title} is now hidden', {title})
@@ -1257,10 +1301,7 @@ class GridViewActions extends LitElement {
      * Let Core own confirmation, deletion, notifications, and module refresh.
      */
     deleteRecord(table, uid, btn) {
-        const record = btn.closest('.gridview-card, .compactview-row, .teaserview-card, .teaserview-translation-row');
-        const title = record?.dataset.recordTitle
-            || record?.querySelector('.gridview-card__title, .compactview-row__title-link, .teaserview-card__title, .teaserview-translation-row__title')?.textContent?.trim()
-            || uid;
+        const title = this.getRecordTitle(this.findRecordContainer(btn)) || uid;
         const message = this.lang('action.delete.confirm', 'Are you sure you want to delete “{title}”?', {title});
 
         ContextMenuActions.deleteRecord(table, uid, {
