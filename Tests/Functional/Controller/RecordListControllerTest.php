@@ -336,6 +336,33 @@ final class RecordListControllerTest extends FunctionalTestCase
         self::assertStringNotContainsString('records_list_types.messages:', $html, 'Every label must resolve through the translation domain.');
     }
 
+    #[Test]
+    #[DataProvider('alternativeViewModeProvider')]
+    public function alternativeViewsRenderUnescapedMultiRecordSelectionAttributes(string $mode): void
+    {
+        $this->get(ConnectionPool::class)->getConnectionForTable('tt_content')->insert('tt_content', [
+            'pid' => 1, 'header' => 'Selectable example record', 'CType' => 'text',
+        ]);
+        $html = (string)$this->get(RecordListController::class)->mainAction($this->createBackendRequest(1, $mode))->getBody();
+
+        self::assertStringContainsString('data-multi-record-selection-identifier="t3-table-tt_content"', $html);
+        self::assertStringContainsString('data-multi-record-selection-row-selection="true"', $html);
+        self::assertStringContainsString('data-multi-record-selection-element="true"', $html);
+        self::assertStringNotContainsString('data-multi-record-selection-row-selection=\"true\"', $html);
+        self::assertStringNotContainsString('data-multi-record-selection-element=\"true\"', $html);
+        self::assertStringNotContainsString('data-multi-record-selection-identifier=\"', $html);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function alternativeViewModeProvider(): iterable
+    {
+        foreach (['grid', 'compact', 'teaser'] as $mode) {
+            yield $mode => [$mode];
+        }
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

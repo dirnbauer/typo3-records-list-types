@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Tests\Functional\Service;
 
 use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Core\Cache\CacheManager;
+use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
 use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 
@@ -342,5 +344,48 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         $types2 = $this->subject->getViewTypes(1);
 
         self::assertSame(array_keys($types1), array_keys($types2));
+    }
+
+    #[Test]
+    public function partialTsconfigOverridePreservesBuiltinViewTypeDefaults(): void
+    {
+        $this->get(ConnectionPool::class)->getConnectionForTable('pages')->update('pages', [
+            'TSconfig' => "mod.web_list.viewMode.types.grid.itemsPerPage = 100\nmod.web_list.viewMode.types.teaser.label = Custom Teaser",
+        ], ['uid' => 1]);
+        $this->get(CacheManager::class)->getCache('runtime')->flush();
+        $this->subject->clearCache();
+
+        $grid = $this->subject->getViewType('grid', 1);
+        self::assertNotNull($grid);
+        self::assertTrue((bool)($grid['builtin'] ?? false));
+        self::assertSame('records_list_types.messages:viewMode.grid', $grid['label'] ?? null);
+        self::assertSame('actions-viewmode-tiles', $grid['icon'] ?? null);
+        self::assertSame('records_list_types.messages:viewMode.grid.description', $grid['description'] ?? null);
+        self::assertSame('GridView', $grid['template'] ?? null);
+        self::assertSame('Card', $grid['partial'] ?? null);
+        self::assertTrue((bool)($grid['columnsFromTCA'] ?? false));
+        self::assertSame(
+            [
+                'EXT:records_list_types/Resources/Public/Css/base.css',
+                'EXT:records_list_types/Resources/Public/Css/grid-view.css',
+            ],
+            $this->subject->getCssFiles('grid', 1),
+        );
+
+        $teaser = $this->subject->getViewType('teaser', 1);
+        self::assertNotNull($teaser);
+        self::assertTrue((bool)($teaser['builtin'] ?? false));
+        self::assertSame('Custom Teaser', $teaser['label'] ?? null);
+        self::assertSame('content-news', $teaser['icon'] ?? null);
+        self::assertSame('TeaserView', $teaser['template'] ?? null);
+        self::assertSame('TeaserCard', $teaser['partial'] ?? null);
+        self::assertFalse((bool)($teaser['columnsFromTCA'] ?? true));
+        self::assertSame(
+            [
+                'EXT:records_list_types/Resources/Public/Css/base.css',
+                'EXT:records_list_types/Resources/Public/Css/teaser-view.css',
+            ],
+            $this->subject->getCssFiles('teaser', 1),
+        );
     }
 }

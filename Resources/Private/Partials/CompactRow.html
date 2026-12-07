@@ -10,7 +10,7 @@
 <tr class="compactview-row {record.groupClass}{f:if(condition: record.hidden, then: ' compactview-row--hidden')}{f:if(condition: record.isFreeTranslation, then: ' compactview-row--free')}"
     data-table="{record.tableName}"
     data-uid="{record.uid}"
-    {f:if(condition: multiSelectEnabled, then: 'data-multi-record-selection-element=\"true\"')}>
+    {f:if(condition: multiSelectEnabled, then: 'data-multi-record-selection-element="true"')}>
 
     <f:if condition="{multiSelectEnabled}">
         <f:comment>Fixed left: Multi Record Selection checkbox (TYPO3 core API)</f:comment>

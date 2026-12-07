@@ -11,7 +11,7 @@
             <f:for each="{tableData}" as="table">
                 <f:render partial="RecordFilters" arguments="{filters: table.filters}" />
                 <div class="recordlist" id="t3-table-{table.tableName}"
-                     {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-identifier=\"t3-table-{table.tableName}\"')}>
+                     {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-identifier="t3-table-{table.tableName}"')}>
                     <form action="{table.formActionUrl}#t3-table-{table.tableName}" method="post" name="list-table-form-{table.tableName}">
                     <input type="hidden" name="cmd_table" value="{table.tableName}" />
                     <input type="hidden" name="cmd" />
@@ -139,7 +139,7 @@
                                         <th class="compactview-th compactview-th--fixed-right compactview-th--action"></th>
                                     </tr>
                                 </thead>
-                                <tbody class="compactview-tbody" {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-row-selection=\"true\"')}>
+                                <tbody class="compactview-tbody" {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-row-selection="true"')}>
                                     <f:for each="{table.records}" as="record">
                                         <f:comment>
                                             Zebra runs per GROUP — parent + translations share one

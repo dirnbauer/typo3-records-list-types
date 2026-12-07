@@ -130,8 +130,11 @@ final class ViewTypeRegistry implements SingletonInterface
 
             // Merge with existing type or create new
             if (isset($types[$typeId])) {
-                // Override existing type's config
-                $types[$typeId] = array_merge($types[$typeId], $this->normalizeConfig($typedConfig, $typeId));
+                // Override only keys explicitly set in TSconfig so built-in
+                // or event-registered defaults (stylesheet, icon, label,
+                // builtin flag, etc.) survive single-key overrides such as
+                // mod.web_list.viewMode.types.grid.itemsPerPage = 100.
+                $types[$typeId] = array_merge($types[$typeId], $this->normalizeOverrides($typedConfig));
             } else {
                 // New custom type
                 $types[$typeId] = $this->normalizeConfig($typedConfig, $typeId);
@@ -375,6 +378,27 @@ final class ViewTypeRegistry implements SingletonInterface
                 : true,
             'builtin' => false,
         ];
+    }
+
+    /**
+     * Normalize only keys explicitly present in TSconfig for an existing view type.
+     *
+     * @param array<string, mixed> $config
+     * @return array<string, mixed>
+     */
+    private function normalizeOverrides(array $config): array
+    {
+        $overrides = [];
+        foreach (['label', 'icon', 'description', 'template', 'partial', 'css', 'js', 'templateRootPath', 'partialRootPath', 'layoutRootPath', 'displayColumns'] as $key) {
+            if (array_key_exists($key, $config)) {
+                $overrides[$key] = $config[$key];
+            }
+        }
+        if (array_key_exists('columnsFromTCA', $config)) {
+            $overrides['columnsFromTCA'] = in_array($config['columnsFromTCA'], [true, 1, '1'], true);
+        }
+
+        return $overrides;
     }
 
     /**

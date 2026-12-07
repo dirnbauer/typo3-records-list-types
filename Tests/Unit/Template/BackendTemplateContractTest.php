@@ -117,4 +117,18 @@ final class BackendTemplateContractTest extends TestCase
             }
         }
     }
+
+    #[Test]
+    public function backendTemplatesDoNotContainBackslashEscapedQuotesInFluidExpressions(): void
+    {
+        foreach ($this->getBackendTemplates() as $relativePath => $templatePath) {
+            $template = (string)file_get_contents($templatePath);
+
+            self::assertStringNotContainsString(
+                '\"',
+                $template,
+                $relativePath . ' must not escape double quotes with backslashes inside Fluid expressions.',
+            );
+        }
+    }
 }

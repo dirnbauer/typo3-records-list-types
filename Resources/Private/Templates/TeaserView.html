@@ -17,7 +17,7 @@
             <f:for each="{tableData}" as="table">
                 <f:render partial="RecordFilters" arguments="{filters: table.filters}" />
                 <div class="recordlist" id="t3-table-{table.tableName}"
-                     {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-identifier=\"t3-table-{table.tableName}\"')}>
+                     {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-identifier="t3-table-{table.tableName}"')}>
                     <form action="{table.formActionUrl}#t3-table-{table.tableName}" method="post" name="list-table-form-{table.tableName}">
                     <input type="hidden" name="cmd_table" value="{table.tableName}" />
                     <input type="hidden" name="cmd" />
@@ -77,7 +77,7 @@
                             <f:render partial="Pagination" arguments="{paginator: table.paginator, pagination: table.pagination, paginationUrl: table.paginationUrl, tableName: table.tableName, position: 'top'}" />
                         </f:if>
 
-                        <div class="teaserview-list" {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-row-selection=\"true\"')}>
+                        <div class="teaserview-list" {f:if(condition: table.multiSelectEnabled, then: 'data-multi-record-selection-row-selection="true"')}>
                             <f:for each="{table.records}" as="record">
                                 <f:render partial="TeaserCard" arguments="{record: record, tableConfig: table.tableConfig, tableName: table.tableName, multiSelectEnabled: table.multiSelectEnabled}" />
                                 <f:if condition="{record.translations}">
