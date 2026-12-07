@@ -1283,10 +1283,10 @@ recordlist-filter-editor:has(+ records-list-types-actions > .recordlist-canvasvi
     }
 }
 
-/* Then whatever does not fit beside the title: the script measures and names it (fitHeaders() in CanvasView.js). */
+/* Then whatever does not fit beside the title: the script measures and names it (fitHeaders() in CanvasView.js).
+   The Move button of Arrange mode is never among it: the title is cut instead. */
 .canvasview--interactive [data-canvas-hide~="toggle"] .canvasview-zone__toggle,
 .canvasview--interactive [data-canvas-hide~="count"] .canvasview-zone__count,
-.canvasview--interactive [data-canvas-hide~="move"] [data-canvas-action="move-zone"],
 .canvasview--interactive [data-canvas-hide~="filter"] :is(.canvasview-zone__filter, .canvasview-zone__filtered),
 .canvasview--interactive [data-canvas-hide~="new"] .canvasview-zone__new {
     display: none;

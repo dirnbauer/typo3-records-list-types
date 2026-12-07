@@ -667,6 +667,10 @@ class CanvasView {
      * they fit beside it, in that order. A header is as wide as its zone on
      * screen, so this depends on the zoom and is decided when the zoom comes
      * to rest or a zone changed its size. One pass reads, one writes.
+     *
+     * The Move button of Arrange mode is not among them: it is the only way to
+     * move a zone without dragging, so it has its room before the title and
+     * is never hidden. A title that is too long for the rest is cut.
      */
     fitHeaders() {
         if (!this.interactive) {
@@ -685,14 +689,15 @@ class CanvasView {
                 const element = zone.header.querySelector(selector);
                 return element ? element.offsetWidth : 0;
             };
+            // 0 outside Arrange mode: the button is hidden then.
+            const move = widthOf('[data-canvas-action="move-zone"]');
             return {
                 zone,
-                // Icon and gap before the name.
-                room: (frame.w - ZONE_PADDING * 2) * scale - zone.name.scrollWidth - 24,
+                // Icon and gap before the name; the Move button and the gap before the buttons.
+                room: (frame.w - ZONE_PADDING * 2) * scale - zone.name.scrollWidth - 24 - (move > 0 ? move + 12 : 0),
                 parts: [
-                    ['toggle', widthOf('.canvasview-zone__toggle'), 12],
+                    ['toggle', widthOf('.canvasview-zone__toggle'), move > 0 ? 4 : 12],
                     ['count', widthOf('.canvasview-zone__count'), 12],
-                    ['move', widthOf('[data-canvas-action="move-zone"]'), 4],
                     ['filter', widthOf('.canvasview-zone__filter') + widthOf('.canvasview-zone__filtered'), 4],
                     ['new', widthOf('.canvasview-zone__new > *'), 4],
                 ],
