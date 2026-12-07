@@ -45,7 +45,6 @@ use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
 use Webconsulting\RecordsListTypes\Service\ListSortingViewFactory;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
-use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterViewDataFactory;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
 use Webconsulting\RecordsListTypes\Service\RecordListRequestParameterService;
@@ -118,7 +117,6 @@ final class RecordListController extends CoreRecordListController
         private readonly GridConfigurationService $gridConfigurationService,
         private readonly RecordGridDataProvider $recordGridDataProvider,
         private readonly RecordFilterQueryService $recordFilterQueryService,
-        private readonly RecordFilterStateService $recordFilterStateService,
         private readonly RecordFilterViewDataFactory $recordFilterViewDataFactory,
         private readonly RecordSortingService $recordSortingService,
         private readonly RecordListRequestParameterService $requestParameterService,
@@ -207,13 +205,12 @@ final class RecordListController extends CoreRecordListController
 
         // Get the active view mode
         $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $requestedTable);
-        $this->currentViewMode = $viewMode;
-
-        // Only handle non-list views
         if ($viewMode === 'list' || !$this->viewModeResolver->isModeAllowed($viewMode, $pageId)) {
+            $this->currentViewMode = 'list';
             // Delegate to parent for standard List View
             return parent::mainAction($request);
         }
+        $this->currentViewMode = $viewMode;
 
         // =========================================================================
         // Grid View rendering - replicate parent initialization for DocHeader buttons
@@ -227,7 +224,8 @@ final class RecordListController extends CoreRecordListController
             return parent::mainAction($request);
         }
         $this->pageContext = $pageContextAttr;
-        $this->moduleData = $moduleDataAttr;
+        $moduleData = $moduleDataAttr;
+        $this->moduleData = $moduleData;
 
         $languageService = $this->getLanguageService();
         $backendUser = $this->getBackendUserAuthentication();
@@ -263,22 +261,22 @@ final class RecordListController extends CoreRecordListController
             );
             $request = $request->withAttribute('pageContext', $this->pageContext);
         }
-        $this->moduleData->set('languages', $languagesToDisplay);
+        $moduleData->set('languages', $languagesToDisplay);
 
         $siteLanguages = $this->pageContext->site->getAvailableLanguages($backendUser, false, $this->pageContext->pageId);
-        $backendUser->pushModuleData($this->moduleData->getModuleIdentifier(), $this->moduleData->toArray());
+        $backendUser->pushModuleData($moduleData->getModuleIdentifier(), $moduleData->toArray());
 
         // Load module configuration
         $this->modTSconfig = $this->pageContext->getModuleTsConfig('web_list');
 
         // Clipboard settings
         if (($this->modTSconfig['enableClipBoard'] ?? '') === 'activated') {
-            $this->moduleData->set('clipBoard', true);
+            $moduleData->set('clipBoard', true);
             $this->allowClipboard = false;
         } elseif (($this->modTSconfig['enableClipBoard'] ?? '') === 'selectable') {
             $this->allowClipboard = true;
         } elseif (($this->modTSconfig['enableClipBoard'] ?? '') === 'deactivated') {
-            $this->moduleData->set('clipBoard', false);
+            $moduleData->set('clipBoard', false);
             $this->allowClipboard = false;
         }
 
@@ -286,7 +284,7 @@ final class RecordListController extends CoreRecordListController
         $this->allowSearch = !(bool)($this->modTSconfig['disableSearchBox'] ?? false);
         if ($this->searchTerm !== '') {
             $this->allowSearch = true;
-            $this->moduleData->set('searchBox', true);
+            $moduleData->set('searchBox', true);
         }
         $searchLevelConfig = $this->modTSconfig['searchLevel'] ?? null;
         $searchLevelDefault = 0;
@@ -303,11 +301,11 @@ final class RecordListController extends CoreRecordListController
         $dbList = $this->createDatabaseRecordList($request);
 
         // Initialize clipboard
-        $clipboard = $this->initializeClipboard($request, (bool)$this->moduleData->get('clipBoard'));
+        $clipboard = $this->initializeClipboard($request, (bool)$moduleData->get('clipBoard'));
         $dbList->clipObj = $clipboard;
 
         // Store clipboard state for renderViewContent()
-        $this->clipboardEnabled = (bool)$this->moduleData->get('clipBoard');
+        $this->clipboardEnabled = (bool)$moduleData->get('clipBoard');
 
         // Dispatch additional content event
         $additionalRecordListEvent = new RenderAdditionalContentToRecordListEvent($request);
@@ -344,13 +342,13 @@ final class RecordListController extends CoreRecordListController
 
         // Search box - use full searchLevels (grid/compact now support search properly)
         $searchBoxHtml = '';
-        if ($this->allowSearch && $this->moduleData instanceof ModuleData && (bool)$this->moduleData->get('searchBox')) {
+        if ($this->allowSearch && (bool)$moduleData->get('searchBox')) {
             $searchBoxHtml = $this->renderSearchBox($request, $dbList, $this->searchTerm, $searchLevels);
         }
 
         // Clipboard
         $clipboardHtml = '';
-        if ($this->moduleData instanceof ModuleData && (bool)$this->moduleData->get('clipBoard') && ($customContent !== '' || $clipboard->hasElements())) {
+        if ((bool)$moduleData->get('clipBoard') && ($customContent !== '' || $clipboard->hasElements())) {
             $clipboardHtml = '<hr class="spacer"><typo3-backend-clipboard-panel return-url="' . htmlspecialchars((string)$dbList->listURL()) . '"></typo3-backend-clipboard-panel>';
         }
 
@@ -457,6 +455,94 @@ final class RecordListController extends CoreRecordListController
     }
 
     /**
+     * Preserve active view mode, filter, search and sorting state on docheader
+     * toggles ("Show search", "Show clipboard") in every view.
+     *
+     * Core's createModuleUri() casts every parameter value to string and would
+     * fail on nested parameters such as recordFilters[table][id], so we build
+     * the URI directly without delegating to the parent.
+     *
+     * @param array<mixed, mixed> $params
+     */
+    #[\Override]
+    protected function createModuleUri(ServerRequestInterface $request, array $params = []): string
+    {
+        $requestParams = ArrayUtility::mergedRequestParameters($request);
+        $baseParams = array_replace(
+            $this->requestParameterService->getPreservedListParameters($request),
+            [
+                'id' => $this->pageContext->pageId,
+                'table' => $this->table,
+                'searchTerm' => $this->searchTerm,
+            ],
+        );
+        if ($this->currentViewMode !== '') {
+            $baseParams['displayMode'] = $this->currentViewMode;
+        }
+        foreach (['sortField', 'sortRev'] as $classicSortParam) {
+            if (isset($requestParams[$classicSortParam]) && is_scalar($requestParams[$classicSortParam]) && (string)$requestParams[$classicSortParam] !== '') {
+                $baseParams[$classicSortParam] = $requestParams[$classicSortParam];
+            }
+        }
+
+        $merged = array_replace($baseParams, $params);
+        $merged = array_filter($merged, static function (mixed $value): bool {
+            if ($value === null) {
+                return false;
+            }
+            if (is_array($value)) {
+                return $value !== [];
+            }
+
+            return is_scalar($value) && trim((string)$value) !== '';
+        });
+
+        return (string)$this->uriBuilder->buildUriFromRequest($request, $merged);
+    }
+
+    /**
+     * Preserve active view mode, filter and sorting state when switching
+     * languages via the docheader language selector (resetting pointer like core).
+     *
+     * @param array<mixed, mixed> $additionalParams
+     */
+    #[\Override]
+    protected function buildListUrl(ServerRequestInterface $request, array $additionalParams = []): string
+    {
+        $requestParams = ArrayUtility::mergedRequestParameters($request);
+        $urlParams = array_replace(
+            ['id' => $this->pageContext->pageId],
+            $this->requestParameterService->getPreservedListParameters($request),
+        );
+        unset($urlParams['pointer']);
+
+        if ($this->currentViewMode !== '') {
+            $urlParams['displayMode'] = $this->currentViewMode;
+        }
+        if ($this->table !== '') {
+            $urlParams['table'] = $this->table;
+        } else {
+            unset($urlParams['table']);
+        }
+        if ($this->searchTerm !== '') {
+            $urlParams['searchTerm'] = $this->searchTerm;
+        } else {
+            unset($urlParams['searchTerm']);
+        }
+        $sortField = ArrayUtility::stringValue($requestParams['sortField'] ?? null);
+        if ($sortField !== '') {
+            $urlParams['sortField'] = $sortField;
+        }
+        if (array_key_exists('sortRev', $requestParams) && is_scalar($requestParams['sortRev']) && (string)$requestParams['sortRev'] !== '') {
+            $urlParams['sortRev'] = $requestParams['sortRev'];
+        }
+
+        $urlParams = array_replace($urlParams, $additionalParams);
+
+        return (string)$this->uriBuilder->buildUriFromRoute('records', $urlParams);
+    }
+
+    /**
      * Render any view type (grid, compact, teaser, or custom).
      *
      * All view types share the same data pipeline: fetch records, enrich with
@@ -497,9 +583,13 @@ final class RecordListController extends CoreRecordListController
 
         // Collect all records grouped by table
         $tableData = [];
+        $hasAnyActiveFilters = false;
         foreach ($tablesToRender as $tableName) {
             $tableConfig = $this->gridConfigurationService->getTableConfig($tableName, $pageId);
             $filterViewData = $this->recordFilterViewDataFactory->createForTable($tableName, $pageId, $viewMode, $request);
+            if (is_string($filterViewData['activeFiltersJson'] ?? null) && $filterViewData['activeFiltersJson'] !== '') {
+                $hasAnyActiveFilters = true;
+            }
 
             // TCA info for sorting capabilities
             $tcaForTable = $this->tcaConfigurationService->getTcaForTable($tableName);
@@ -530,17 +620,20 @@ final class RecordListController extends CoreRecordListController
 
             $isSingleTableMode = ($table !== '');
             $isSearching = ($searchTerm !== '');
-            $hasActiveFilters = $this->recordFilterStateService->hasActiveValuesForTable($request, $tableName);
-            $totalRecordCount = $this->getRecordCountUsingDbList($tableName, $pageId, '', 0, $request);
+            $hasActiveFilters = $this->recordFilterQueryService->hasActiveConfiguredFilters($tableName, $pageId, $request);
 
             // Single-table mode paginates fully; multi-table mode shows a
             // limited per-table preview with an "Expand table" link instead.
             $recordCount = $isSearching
                 ? $this->getRecordCountUsingDbList($tableName, $pageId, $searchTerm, $searchLevels, $request)
-                : $totalRecordCount;
+                : $this->getRecordCountUsingDbList($tableName, $pageId, '', 0, $request);
             if ($isSingleTableMode) {
                 $itemsPerPage = $this->getItemsPerPage($viewMode, $pageId);
                 $currentPointer = $this->requestParameterService->getCurrentPointer($request, $tableName);
+                if ($itemsPerPage > 0) {
+                    $maxPage = max(1, (int)ceil($recordCount / $itemsPerPage));
+                    $currentPointer = min($currentPointer, $maxPage);
+                }
             } else {
                 $itemsPerPage = $this->getItemsLimitPerTable($pageId);
                 $currentPointer = 1;
@@ -776,6 +869,9 @@ final class RecordListController extends CoreRecordListController
         foreach ($this->viewTypeRegistry->getJsModules($viewMode, $pageId) as $jsModule) {
             $this->pageRenderer->loadJavaScriptModule($jsModule);
         }
+        if ($hasAnyActiveFilters) {
+            $this->pageRenderer->loadJavaScriptModule('@webconsulting/records-list-types/RecordFilters.js');
+        }
         $this->pageRenderer->loadJavaScriptModule('@typo3/backend/column-selector-button.js');
 
         // Multi Record Selection JS modules (TYPO3 core API for bulk actions)
@@ -932,25 +1028,23 @@ final class RecordListController extends CoreRecordListController
         $recordsByIdentity = [];
         $workspaceId = $this->getCurrentWorkspaceId();
         $useWorkspaceReduction = $workspaceId > 0;
-        $deferWorkspaceEvaluation = $this->recordFilterQueryService->shouldDeferWorkspaceEvaluation($tableName, $pageId, $request, $searchTerm);
-        $querySearchTerm = $deferWorkspaceEvaluation ? '' : $searchTerm;
 
         try {
-            // Create a properly initialized DatabaseRecordList for this table
-            $dbList = $this->createDatabaseRecordListForTable($tableName, $pageId, $querySearchTerm, $searchLevels, $request);
+            // Create a properly initialized AlternativeDatabaseRecordList for this table.
+            // Filters (via RecordFilterQueryListener) and workspace search, sorting,
+            // move-pointer exclusion and pages language constraints are all evaluated
+            // directly in SQL by AlternativeDatabaseRecordList::getQueryBuilder().
+            $dbList = $this->createDatabaseRecordListForTable($tableName, $pageId, $searchTerm, $searchLevels, $request);
             $dbList->sortField = $sortField;
             $dbList->sortRev = strtolower($sortDirection) === 'desc';
 
-            // Use DatabaseRecordList's query builder which handles search properly
-            // This is the same API the core list view uses
             $queryBuilder = $dbList->getQueryBuilder(
                 $tableName,
                 ['*'],
                 true,
-                $deferWorkspaceEvaluation ? 0 : $offset,
-                $deferWorkspaceEvaluation ? 0 : $limit,
+                $offset,
+                $limit,
             );
-            $this->recordFilterQueryService->applyActiveFilters($queryBuilder, $tableName, $pageId, $request, $deferWorkspaceEvaluation);
             $result = $queryBuilder->executeQuery();
 
             while ($row = $result->fetchAssociative()) {
@@ -965,18 +1059,10 @@ final class RecordListController extends CoreRecordListController
                 }
 
                 $typedRow = ArrayUtility::stringKeyArray($row);
-                if ($deferWorkspaceEvaluation && !$this->recordFilterQueryService->matchesDeferredWorkspaceEvaluation($tableName, $pageId, $request, $typedRow, $searchTerm)) {
-                    continue;
-                }
-
                 $uid = ArrayUtility::intValue($typedRow['uid'] ?? null);
                 $recordData = $this->recordGridDataProvider->buildRecordDataFromRow($tableName, $typedRow, $pageId);
 
                 if ($useWorkspaceReduction) {
-                    // In workspaces the DB query can still yield both a live row and a
-                    // versioned/moved row that overlay to the same effective record.
-                    // Reduce them by their live identity so custom views mirror the
-                    // native list's single effective row per record.
                     $identity = $this->recordSortingService->getWorkspaceRecordIdentity($typedRow, $uid);
                     $recordsByIdentity[$identity] = $recordData;
                 } else {
@@ -989,14 +1075,7 @@ final class RecordListController extends CoreRecordListController
         }
 
         if ($useWorkspaceReduction) {
-            $records = array_values($recordsByIdentity);
-            if ($sortField !== '') {
-                $this->recordSortingService->sortRecordsByRawField($records, $sortField, $sortDirection);
-            }
-            if ($deferWorkspaceEvaluation && $limit > 0) {
-                return array_slice($records, $offset, $limit);
-            }
-            return $records;
+            return array_values($recordsByIdentity);
         }
 
         return $records;
@@ -1026,20 +1105,8 @@ final class RecordListController extends CoreRecordListController
         ServerRequestInterface $request,
     ): int {
         try {
-            if ($this->recordFilterQueryService->shouldDeferWorkspaceEvaluation($tableName, $pageId, $request, $searchTerm)) {
-                return count($this->getRecordsUsingDbList(
-                    $request,
-                    $tableName,
-                    $pageId,
-                    $searchTerm,
-                    $searchLevels,
-                    0,
-                ));
-            }
-
             $dbList = $this->createDatabaseRecordListForTable($tableName, $pageId, $searchTerm, $searchLevels, $request);
             $qb = $dbList->getQueryBuilder($tableName, ['uid'], false, 0, 0);
-            $this->recordFilterQueryService->applyActiveFilters($qb, $tableName, $pageId, $request);
             $count = $qb->count('*')->executeQuery()->fetchOne();
             return is_numeric($count) ? (int)$count : 0;
         } catch (\Exception) {

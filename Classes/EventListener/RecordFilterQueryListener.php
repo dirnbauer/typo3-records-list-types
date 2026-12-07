@@ -8,13 +8,14 @@ use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\View\Event\ModifyDatabaseQueryForRecordListingEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
-use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
+use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 
 #[AsEventListener(event: ModifyDatabaseQueryForRecordListingEvent::class)]
 final readonly class RecordFilterQueryListener
 {
     public function __construct(
         private RecordFilterQueryService $queryService,
+        private RecordFilterStateService $stateService,
     ) {}
 
     public function __invoke(ModifyDatabaseQueryForRecordListingEvent $event): void
@@ -24,31 +25,35 @@ final readonly class RecordFilterQueryListener
             return;
         }
 
-        $params = ArrayUtility::mergedRequestParameters($request);
-        $displayMode = $this->getStringParameter($params, 'displayMode');
-        $deferWorkspaceFilters = $displayMode !== '' && $displayMode !== 'list'
-            && $this->queryService->shouldDeferWorkspaceEvaluation(
-                $event->getTable(),
-                $event->getPageId(),
-                $request,
-                $this->getStringParameter($params, 'searchTerm'),
-            );
+        $recordList = $event->getDatabaseRecordList();
+        $table = $event->getTable();
+        $pageId = $event->getPageId();
 
-        $this->queryService->applyActiveFilters(
+        $applied = $this->queryService->applyActiveFilters(
             $event->getQueryBuilder(),
-            $event->getTable(),
-            $event->getPageId(),
+            $table,
+            $pageId,
             $request,
-            $deferWorkspaceFilters,
+            $recordList,
         );
-    }
 
-    /**
-     * @param array<string, mixed> $params
-     */
-    private function getStringParameter(array $params, string $key): string
-    {
-        $value = $params[$key] ?? '';
-        return is_scalar($value) ? trim((string)$value) : '';
+        if (!$applied || !$this->stateService->isRecordsModuleRequest($request)) {
+            return;
+        }
+
+        $activeValues = $this->queryService->resolveActiveFilterValues($table, $pageId, $request);
+        if ($activeValues === []) {
+            return;
+        }
+
+        $overrideParams = [
+            RecordFilterStateService::VALUES_PARAMETER => [
+                $table => $activeValues,
+            ],
+        ];
+        if ($this->stateService->shouldShow($request)) {
+            $overrideParams[RecordFilterStateService::SHOW_PARAMETER] = '1';
+        }
+        $recordList->setOverrideUrlParameters($overrideParams, $request);
     }
 }
