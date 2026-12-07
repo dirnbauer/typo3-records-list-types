@@ -1389,6 +1389,12 @@
     box-shadow: none;
 }
 
+/* The selected card keeps its ring in the overview, and a stronger one: it is all that marks it there. */
+.canvasview--detail-overview .canvasview-world .canvasview-card[aria-current="true"]:not(.canvasview-card--more, .canvasview-card--empty) {
+    border-color: var(--canvasview-accent);
+    box-shadow: 0 0 0 calc(3px * var(--canvasview-stroke)) var(--canvasview-accent), var(--typo3-shadow-16);
+}
+
 .canvasview--detail-overview .canvasview-world .canvasview-card[data-workspace]:not([data-workspace=""], [data-state="hidden"], [data-state="scheduled"], [data-state="expired"]) {
     --canvasview-state: var(--canvasview-workspace);
     --canvasview-state-bg: var(--canvasview-workspace-bg);
