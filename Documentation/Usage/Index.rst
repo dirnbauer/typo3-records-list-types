@@ -78,7 +78,10 @@ canvas has the pagination and the record filters of the other views. Its
 zone title leads back to all tables.
 
 The canvas remembers zoom, position, collapsed tables and the relations
-setting for each page. This is stored in the browser.
+setting for each page. This is stored in the browser. Zoom and position come
+back as long as the canvas shows largely the same records. When it shows
+other records, for example another page of a table or the result of a
+filter, it opens as on a first visit.
 
 .. _usage-canvas-zones:
 
@@ -184,9 +187,11 @@ distance to each other. Arrange needs a zoom of 75 % or more.
 Without dragging: select a card and click :guilabel:`Move` in the selection
 bar. Move the card with the arrow keys (:kbd:`Shift` for larger steps).
 :kbd:`Enter` drops it, :kbd:`Escape` puts it back. A click on the canvas
-places it there instead. A zone has the same button in its header.
+places it there instead. A zone has the same button in its header. It is
+always there in Arrange mode: in a narrow zone the title is shortened for it.
 
-The arrangement is saved as you go. It belongs to you and to this page.
+The arrangement is saved as you go, also when you leave the page or edit a
+record right after a move. It belongs to you and to this page.
 Other users have their own. The canvas of all tables and the canvas of a
 single table are arranged separately.
 
@@ -281,6 +286,9 @@ In a workspace
 
 The canvas shows the records as the workspace has them. Cards carry the
 workspace state, and the chip :guilabel:`Changed in workspace` finds them.
+Hiding or showing a record changes it in the workspace. Its card shows the
+new visibility at once, and the state :guilabel:`Changed` when the canvas is
+loaded the next time.
 Relations follow the workspace: an assignment removed there is not drawn.
 One known exception is described in
 :ref:`known-problems-canvas-relations-workspace-local-mm`.
