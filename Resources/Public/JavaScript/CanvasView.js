@@ -1598,12 +1598,18 @@ class CanvasView {
     }
 
     /**
-     * A card is dimmed when it does not match the quick filter or, without a
-     * filter, when it is not related to the selected card.
+     * A card steps back when it does not match the quick filter or, without a
+     * filter, when it is not related to the selected card. The second only
+     * while relations are shown and the selected card has any: selecting a
+     * card to hide or edit it must not fade the whole canvas for nothing.
      */
     applyDimming() {
         const filtering = isFilterActive(this.filter);
-        const related = !filtering && this.selectedId !== null ? neighbours(this.linkIndex, this.selectedId) : null;
+        let related = null;
+        if (!filtering && this.selectedId !== null && this.relationsMode !== 'off') {
+            const found = neighbours(this.linkIndex, this.selectedId);
+            related = found.size > 0 ? found : null;
+        }
         for (const card of this.cards.values()) {
             let dimmed = false;
             if (!card.floating) {
