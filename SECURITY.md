@@ -4,7 +4,7 @@
 
 | Version | Status |
 |---------|--------|
-| 1.x on TYPO3 v14 | Active — security fixes |
+| 2.x on TYPO3 v14 | Active — security fixes |
 | anything else | Not supported |
 
 ## Reporting a vulnerability
@@ -35,6 +35,7 @@ itself. Vulnerabilities in TYPO3 Core should be reported to the
 - Backend AJAX endpoints are CSRF-protected by Core's router.
 - All input (view mode, sort field, direction, page id) validated against
   allow-lists before use.
-- Workspace-aware search and configured filters overlay candidate records
-  before matching draft values; SQL candidate lookup remains parameterized and
-  the classic TYPO3 list view remains Core-controlled.
+- Field values are shown, filtered and sorted only when the backend user may
+  read the field. Password fields are never shown.
+- Search and configured filters work on the record as the workspace shows it,
+  in parameterised SQL.

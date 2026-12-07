@@ -2,6 +2,47 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.0.6 — 2026-12-07
+
+A security release for the Grid, Compact and Teaser views. It matters for
+every installation with backend users who are not administrators. Found by
+independent code reviews.
+
+### Security
+
+- Cards show a field only when the backend user may read it. The Teaser view
+  took the first text field of a table for its teaser line (for pages the
+  abstract), and all three views used the title, description and image fields
+  from Page TSconfig, without checking the user's field permissions. An editor
+  without access to such a field could read its value on the card. The record
+  title now falls back to the title TYPO3 shows everywhere else.
+- Password fields are never shown. A password field used as a display column
+  showed the stored hash.
+- Sorting by a field the user may not read is refused, and such fields are no
+  longer offered in the sorting menu.
+- The alternative views list the page TYPO3 checked access for. A request
+  with a malformed page id (`id=10abc`) passed TYPO3's check for page 10, but
+  the views read the parameter themselves, got 0 and listed the records of the
+  root level for the tables the user may read.
+- The record data handed to custom view templates (`rawRecord`, also through
+  the paginator) no longer contains exclude fields the user has no access to
+  and, for non-admins, fields of type `passthrough`. For every user it no
+  longer contains password fields, FlexForm fields, the stored diff data of
+  translations and the settings of user records. A custom template that prints
+  one of these fields gets nothing for it. Database columns without a TCA
+  entry are passed on as before.
+- A thumbnail is no longer taken from a hidden file reference.
+
+### Fixed
+
+- The hide, delete and history actions follow TYPO3's own rules: access to the
+  table's "hidden" field, `options.showHistory`, `options.disableDelete`,
+  read-only tables, tables without versioning in a workspace, and the user's
+  own account.
+- Search over several page levels: a record found on a sub page shows its
+  translations again. They were looked up on the start page only, so a
+  translated record appeared as untranslated.
+
 ## 2.0.5 — 2026-12-07
 
 ### Fixed
