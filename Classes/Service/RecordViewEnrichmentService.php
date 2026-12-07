@@ -27,6 +27,7 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
         private RecordListRequestParameterService $requestParameterService,
         private TcaSchemaFactory $tcaSchemaFactory,
         private UriBuilder $uriBuilder,
+        private RecordFieldPermissionService $fieldPermissionService,
     ) {}
 
     /**
@@ -68,13 +69,18 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
             foreach ($displayColumns as $column) {
                 $field = $column['field'];
                 $type = $column['type'];
+                $isLabelField = $column['isLabelField'] ?? false;
+                if (!$isLabelField && !$this->fieldPermissionService->canUserReadField($tableName, $field)) {
+                    continue;
+                }
                 $rawValue = $rawRecord[$field] ?? null;
 
                 $displayRaw = $rawValue;
-                if ($type === 'boolean' && $this->displayValueFormatter->shouldInvertBooleanDisplay($field, $tcaColumns)) {
+                if ($type === 'password' || $this->fieldPermissionService->isPasswordField($tableName, $field)) {
+                    $displayRaw = ($rawValue !== null && $rawValue !== '') ? '********' : '';
+                } elseif ($type === 'boolean' && $this->displayValueFormatter->shouldInvertBooleanDisplay($field, $tcaColumns)) {
                     $displayRaw = ((bool)$rawValue) ? 0 : 1;
                 }
-                $isLabelField = $column['isLabelField'] ?? false;
 
                 $displayValues[$field] = [
                     'field' => $field,
@@ -281,14 +287,23 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
         ));
 
         $canDelete = $canEdit && !$disableDelete && $pageDelete && !$this->isCurrentBackendUser($tableName, $row);
+        $canToggleVisibility = $canEdit
+            && $hasHiddenField
+            && $this->fieldPermissionService->canUserReadField($tableName, $hiddenField, $backendUser)
+            && !$this->isCurrentBackendUser($tableName, $row);
+        $showHistory = (bool)trim(ArrayUtility::stringValue(
+            ArrayUtility::valuePath($userTsConfig, ['options.', 'showHistory.', $tableName])
+                ?? ArrayUtility::valuePath($userTsConfig, ['options.', 'showHistory']),
+            '1',
+        ));
 
         return [
             'canEdit' => $canEdit,
             'canDelete' => $canDelete,
-            'canToggleVisibility' => $canEdit && $hasHiddenField && !$this->isCurrentBackendUser($tableName, $row),
+            'canToggleVisibility' => $canToggleVisibility,
             'canLocalize' => $canEdit && $languageAware && $languageId === 0 && $parentPointer === 0,
             'canCopy' => $tableModify && !$isDeletePlaceholder,
-            'canHistory' => !$isDeletePlaceholder,
+            'canHistory' => $tableModify && $showHistory && !$isDeletePlaceholder,
             'canShowInfo' => !$isDeletePlaceholder,
         ];
     }

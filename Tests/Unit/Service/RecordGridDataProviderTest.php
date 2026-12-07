@@ -14,6 +14,7 @@ use TYPO3\CMS\Core\Imaging\IconFactory;
 use TYPO3\CMS\Core\Resource\FileRepository;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
 use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 use Webconsulting\RecordsListTypes\Service\ThumbnailService;
@@ -30,6 +31,7 @@ final class RecordGridDataProviderTest extends TestCase
         $context->setAspect('workspace', new WorkspaceAspect(0));
 
         $tcaSchemaFactory = self::createStub(TcaSchemaFactory::class);
+        $tcaConfigService = new TcaTableConfigurationService();
 
         $this->subject = new RecordGridDataProvider(
             self::createStub(ConnectionPool::class),
@@ -38,7 +40,8 @@ final class RecordGridDataProviderTest extends TestCase
             new ThumbnailService(self::createStub(FileRepository::class)),
             $tcaSchemaFactory,
             $context,
-            new TcaTableConfigurationService(),
+            $tcaConfigService,
+            new RecordFieldPermissionService($tcaSchemaFactory, $tcaConfigService),
         );
     }
 

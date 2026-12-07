@@ -1,0 +1,297 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Webconsulting\RecordsListTypes\Tests\Functional\Controller;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Core\Database\ConnectionPool;
+use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
+use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
+use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
+
+/**
+ * Functional tests ensuring alternative views (Grid, Compact, Teaser) never
+ * expose values of exclude fields or raw passwords the backend user may not read.
+ */
+final class RecordFieldPermissionTest extends AbstractRecordFilterTestCase
+{
+    #[Test]
+    public function teaserViewHidesUnreadablePagesAbstractAndShowsItWhenGranted(): void
+    {
+        $this->add('pages', 'secretPage', [
+            'title' => 'Public Page Title',
+            'abstract' => 'Confidential Page Abstract',
+            'description' => 'Confidential Page Description',
+            'doktype' => 1,
+            'perms_everybody' => 31,
+        ], self::STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,tt_content,fe_users';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $restricted = $this->renderList(self::STORAGE, [
+            'table' => 'pages',
+            'displayMode' => 'teaser',
+        ]);
+        self::assertStringContainsString('Public Page Title', $restricted->html);
+        self::assertStringNotContainsString('Confidential Page Abstract', $restricted->html);
+        self::assertStringNotContainsString('Confidential Page Description', $restricted->html);
+
+        $editor->groupData['non_exclude_fields'] = 'pages:abstract';
+        $granted = $this->renderList(self::STORAGE, [
+            'table' => 'pages',
+            'displayMode' => 'teaser',
+        ]);
+        self::assertStringContainsString('Public Page Title', $granted->html);
+        self::assertStringContainsString('Confidential Page Abstract', $granted->html);
+    }
+
+    #[Test]
+    #[DataProvider('tcaColumnViewModes')]
+    public function gridAndCompactViewsHideExcludeFieldsFromShowFieldsAndUserDisplayFields(string $viewMode): void
+    {
+        $this->setPageTsConfig(self::STORAGE, "mod.web_list.table.tt_content.showFields = header,subheader,bodytext\n");
+        $this->add('tt_content', 'item', [
+            'header' => 'Public Heading',
+            'subheader' => 'Secret Subheader Value',
+            'bodytext' => 'Public Bodytext Value',
+            'CType' => 'text',
+        ], self::STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,tt_content';
+        $editor->groupData['non_exclude_fields'] = '';
+        $editor->pushModuleData('list/displayFields', ['tt_content' => ['header', 'subheader', 'bodytext']]);
+
+        $restricted = $this->renderList(self::STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => $viewMode,
+        ]);
+        self::assertStringContainsString('Public Heading', $restricted->html);
+        self::assertStringContainsString('Public Bodytext Value', $restricted->html);
+        self::assertStringNotContainsString('Secret Subheader Value', $restricted->html);
+
+        $editor->groupData['non_exclude_fields'] = 'tt_content:subheader';
+        $granted = $this->renderList(self::STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => $viewMode,
+        ]);
+        self::assertStringContainsString('Secret Subheader Value', $granted->html);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function tcaColumnViewModes(): iterable
+    {
+        yield 'grid' => ['grid'];
+        yield 'compact' => ['compact'];
+    }
+
+    #[Test]
+    public function configuredExcludeTitleFieldFallsBackToTcaLabel(): void
+    {
+        // Default page.tsconfig sets mod.web_list.gridView.table.fe_users.titleField = name,
+        // and fe_users.name is an exclude field while ctrl.label is username.
+        $this->add('fe_users', 'alice', [
+            'username' => 'alice_login',
+            'name' => 'Alice Secret Realname',
+            'email' => 'alice.secret@example.test',
+        ], self::STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,fe_users';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        foreach (['grid', 'teaser'] as $mode) {
+            $restricted = $this->renderList(self::STORAGE, [
+                'table' => 'fe_users',
+                'displayMode' => $mode,
+            ]);
+            self::assertStringContainsString('alice_login', $restricted->html);
+            self::assertStringNotContainsString('Alice Secret Realname', $restricted->html);
+            self::assertStringNotContainsString('alice.secret@example.test', $restricted->html);
+        }
+
+        $editor->groupData['non_exclude_fields'] = 'fe_users:name';
+        $granted = $this->renderList(self::STORAGE, [
+            'table' => 'fe_users',
+            'displayMode' => 'grid',
+        ]);
+        self::assertStringContainsString('Alice Secret Realname', $granted->html);
+    }
+
+    #[Test]
+    public function recordTitleFollowsCoreLabelAltWhenPrimaryLabelIsEmpty(): void
+    {
+        $this->add('tt_content', 'altLabelItem', [
+            'header' => '',
+            'bodytext' => 'Fallback Bodytext Title',
+            'CType' => 'text',
+        ], self::STORAGE);
+
+        $rendered = $this->renderList(self::STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => 'grid',
+        ]);
+
+        self::assertStringContainsString('data-record-title="Fallback Bodytext Title"', $rendered->html);
+    }
+
+    #[Test]
+    public function teaserAndDatetimeResolveFirstReadableCandidate(): void
+    {
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,tt_content';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $resolver = $this->get(RecordDisplayColumnResolver::class);
+
+        // On pages: abstract & description are exclude fields; starttime is an exclude field -> datetime falls back to crdate, teaser is omitted.
+        $pageCols = $resolver->getSpecificDisplayColumns('pages', ['label', 'datetime', 'teaser']);
+        $pageFieldNames = array_column($pageCols, 'field');
+        self::assertSame(['title', 'crdate'], $pageFieldNames);
+
+        // Grant pages:description (leaving pages:abstract denied) -> teaser picks description.
+        $editor->groupData['non_exclude_fields'] = 'pages:description';
+        $pageColsGranted = $resolver->getSpecificDisplayColumns('pages', ['label', 'datetime', 'teaser']);
+        self::assertSame(['title', 'crdate', 'description'], array_column($pageColsGranted, 'field'));
+
+        // On tt_content: date & starttime are exclude fields -> datetime falls back to crdate; bodytext is readable -> teaser picks bodytext.
+        $editor->groupData['non_exclude_fields'] = '';
+        $contentCols = $resolver->getSpecificDisplayColumns('tt_content', ['label', 'datetime', 'teaser']);
+        self::assertSame(['header', 'crdate', 'bodytext'], array_column($contentCols, 'field'));
+    }
+
+    #[Test]
+    public function sortableFieldsAndSortingQueryDoNotExposeOrSortByExcludeFields(): void
+    {
+        $this->add('pages', 'pageA', ['title' => 'Alpha Page', 'abstract' => 'Zebra Secret', 'doktype' => 1, 'perms_everybody' => 31], self::STORAGE);
+        $this->add('pages', 'pageB', ['title' => 'Beta Page', 'abstract' => 'Aardvark Secret', 'doktype' => 1, 'perms_everybody' => 31], self::STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $dataProvider = $this->get(RecordGridDataProvider::class);
+        $sortableFieldNames = array_column($dataProvider->getSortableFields('pages'), 'field');
+        self::assertNotContains('abstract', $sortableFieldNames);
+        self::assertNotContains('description', $sortableFieldNames);
+
+        // Even with a crafted sort[pages][field]=abstract URL, the order must not change to Aardvark-before-Zebra.
+        $defaultOrder = $this->renderList(self::STORAGE, [
+            'table' => 'pages',
+            'displayMode' => 'grid',
+        ])->uids('pages');
+
+        $craftedOrder = $this->renderList(self::STORAGE, [
+            'table' => 'pages',
+            'displayMode' => 'grid',
+            'sortingMode' => ['pages' => 'field'],
+            'sort' => ['pages' => ['field' => 'abstract', 'direction' => 'asc']],
+        ])->uids('pages');
+
+        self::assertSame($defaultOrder, $craftedOrder);
+    }
+
+    #[Test]
+    public function excludeImageFieldAndDescriptionFieldAreWithheldFromEnrichedRecord(): void
+    {
+        $pageUid = $this->add('pages', 'mediaPage', [
+            'title' => 'Page With Exclude Media',
+            'abstract' => 'Hidden Abstract',
+            'doktype' => 1,
+            'hidden' => 0,
+            'perms_everybody' => 31,
+        ], self::STORAGE);
+
+        // Create a tiny real 1x1 PNG in fileadmin so FAL thumbnail processing succeeds when granted.
+        $fileadminDir = $this->instancePath . '/fileadmin';
+        if (!is_dir($fileadminDir)) {
+            mkdir($fileadminDir, 0775, true);
+        }
+        $pngBytes = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            true,
+        );
+        self::assertIsString($pngBytes);
+        file_put_contents($fileadminDir . '/secret.png', $pngBytes);
+
+        // Seed a sys_file and sys_file_reference on pages.media (exclude field).
+        $conn = $this->get(ConnectionPool::class)->getConnectionForTable('sys_file');
+        $conn->insert('sys_file', [
+            'pid' => 0,
+            'storage' => 1,
+            'identifier' => '/secret.png',
+            'identifier_hash' => sha1('/secret.png'),
+            'folder_hash' => sha1('/'),
+            'extension' => 'png',
+            'mime_type' => 'image/png',
+            'name' => 'secret.png',
+            'sha1' => sha1($pngBytes),
+            'size' => strlen($pngBytes),
+        ]);
+        $fileUid = (int)$conn->lastInsertId();
+        $this->get(ConnectionPool::class)->getConnectionForTable('sys_file_reference')->insert('sys_file_reference', [
+            'pid' => self::STORAGE,
+            'uid_local' => $fileUid,
+            'uid_foreign' => $pageUid,
+            'tablenames' => 'pages',
+            'fieldname' => 'media',
+            'sorting_foreign' => 1,
+        ]);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $rows = $this->rawRows('pages', 'uid = ' . $pageUid);
+        self::assertCount(1, $rows);
+        $row = $rows[0];
+
+        $dataProvider = $this->get(RecordGridDataProvider::class);
+        $enriched = $dataProvider->buildRecordDataFromRow('pages', $row, self::STORAGE);
+
+        self::assertNull($enriched['description']);
+        self::assertSame('', $enriched['imageField']);
+        self::assertNull($enriched['thumbnail']);
+        self::assertNull($enriched['thumbnailUrl']);
+
+        $editor->groupData['non_exclude_fields'] = 'pages:abstract,pages:media';
+        $granted = $dataProvider->buildRecordDataFromRow('pages', $row, self::STORAGE);
+        self::assertSame('Hidden Abstract', $granted['description']);
+        self::assertSame('media', $granted['imageField']);
+        self::assertNotNull($granted['thumbnail']);
+        self::assertIsString($granted['thumbnailUrl']);
+        self::assertNotSame('', $granted['thumbnailUrl']);
+    }
+
+    #[Test]
+    public function passwordFieldIsMaskedInDisplayValuesAndExcludedFromSorting(): void
+    {
+        $hash = '$argon2i$v=19$m=65536,t=16,p=1$c2VjcmV0c2FsdA$secretpasswordhashvalue';
+        $this->add('fe_users', 'pwUser', [
+            'username' => 'pw_user',
+            'password' => $hash,
+        ], self::STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,fe_users';
+        $editor->groupData['non_exclude_fields'] = '';
+        $editor->pushModuleData('list/displayFields', ['fe_users' => ['username', 'password']]);
+
+        $dataProvider = $this->get(RecordGridDataProvider::class);
+        self::assertNotContains('password', array_column($dataProvider->getSortableFields('fe_users'), 'field'));
+
+        $rendered = $this->renderList(self::STORAGE, [
+            'table' => 'fe_users',
+            'displayMode' => 'compact',
+        ]);
+        self::assertStringContainsString('pw_user', $rendered->html);
+        self::assertStringNotContainsString($hash, $rendered->html);
+        self::assertStringNotContainsString('secretpasswordhashvalue', $rendered->html);
+    }
+}

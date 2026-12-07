@@ -44,6 +44,7 @@ use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
 use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
 use Webconsulting\RecordsListTypes\Service\ListSortingViewFactory;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterViewDataFactory;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
@@ -128,6 +129,7 @@ final class RecordListController extends CoreRecordListController
         private readonly ViewFactoryInterface $viewFactory,
         private readonly ConnectionPool $connectionPool,
         private readonly Context $context,
+        private readonly RecordFieldPermissionService $fieldPermissionService,
     ) {
         parent::__construct(
             $componentFactory,
@@ -613,9 +615,12 @@ final class RecordListController extends CoreRecordListController
             $sortDirection = is_string($sortDirVal) ? $sortDirVal : 'asc';
             $sortDirection = strtolower($sortDirection) === 'desc' ? 'desc' : 'asc';
 
-            // In manual mode, sort by the TCA sortby field
+            // In manual mode, sort by the TCA sortby field; otherwise ensure the
+            // requested sort field is readable and not a password/internal column.
             if ($sortingMode === 'manual' && $hasSortbyField) {
                 $sortField = $sortbyFieldName;
+            } elseif ($sortField !== '' && !$this->isUserAllowedToSortByField($tableName, $sortField, $tcaCtrl)) {
+                $sortField = '';
             }
 
             $isSingleTableMode = ($table !== '');
@@ -893,7 +898,7 @@ final class RecordListController extends CoreRecordListController
         $view = $this->viewFactory->create($viewFactoryData);
         $view->assignMultiple([
             'pageId' => $pageId,
-            'tableData' => $tableData,
+            'tableData' => $this->sanitizeTableDataForView($tableData),
             'currentTable' => $table,
             'searchTerm' => $searchTerm,
             'viewMode' => $viewMode,
@@ -902,6 +907,78 @@ final class RecordListController extends CoreRecordListController
         ]);
 
         return $view->render($templatePaths['template']);
+    }
+
+    /**
+     * @param array<string, mixed> $tcaCtrl
+     */
+    private function isUserAllowedToSortByField(string $tableName, string $field, array $tcaCtrl): bool
+    {
+        if (!$this->fieldPermissionService->canUserReadTable($tableName)) {
+            return false;
+        }
+        if ($field === 'uid') {
+            return true;
+        }
+        $labelField = is_string($tcaCtrl['label'] ?? null) ? $tcaCtrl['label'] : '';
+        $sortbyField = is_string($tcaCtrl['sortby'] ?? null) ? $tcaCtrl['sortby'] : '';
+        if ($field === $labelField || ($sortbyField !== '' && $field === $sortbyField)) {
+            return true;
+        }
+        if ($this->fieldPermissionService->isPasswordField($tableName, $field)
+            || $this->fieldPermissionService->isNonDisplayableFieldType($tableName, $field)
+        ) {
+            return false;
+        }
+
+        return $this->fieldPermissionService->canUserReadField($tableName, $field);
+    }
+
+    /**
+     * Strip unreadable exclude fields and password hashes from `rawRecord`
+     * entries in `tableData` right before template rendering so even custom
+     * Fluid templates cannot leak them.
+     *
+     * @param array<mixed, mixed> $tableData
+     * @return array<mixed, mixed>
+     */
+    private function sanitizeTableDataForView(array $tableData): array
+    {
+        foreach ($tableData as $tableIndex => $tableEntry) {
+            if (!is_array($tableEntry)) {
+                continue;
+            }
+            $tableName = ArrayUtility::stringValue($tableEntry['tableName'] ?? null);
+            if ($tableName === '' || !is_array($tableEntry['records'] ?? null)) {
+                continue;
+            }
+            foreach ($tableEntry['records'] as $recordIndex => $record) {
+                if (!is_array($record)) {
+                    continue;
+                }
+                if (is_array($record['rawRecord'] ?? null)) {
+                    $record['rawRecord'] = $this->fieldPermissionService->filterRawRecordForView(
+                        $tableName,
+                        ArrayUtility::stringKeyArray($record['rawRecord']),
+                    );
+                }
+                if (is_array($record['translations'] ?? null)) {
+                    foreach ($record['translations'] as $slotIndex => $slot) {
+                        if (is_array($slot) && is_array($slot['rawRecord'] ?? null)) {
+                            $slot['rawRecord'] = $this->fieldPermissionService->filterRawRecordForView(
+                                $tableName,
+                                ArrayUtility::stringKeyArray($slot['rawRecord']),
+                            );
+                            $record['translations'][$slotIndex] = $slot;
+                        }
+                    }
+                }
+                $tableEntry['records'][$recordIndex] = $record;
+            }
+            $tableData[$tableIndex] = $tableEntry;
+        }
+
+        return $tableData;
     }
 
     /**
@@ -1596,7 +1673,7 @@ final class RecordListController extends CoreRecordListController
         ));
         $view->assignMultiple([
             'pageId' => $pageId,
-            'tableData' => $tableData,
+            'tableData' => $this->sanitizeTableDataForView($tableData),
             'currentTable' => $tableName,
             'searchTerm' => '',
             'viewMode' => $viewMode,

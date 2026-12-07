@@ -185,6 +185,7 @@ final class TcaTableConfigurationService implements SingletonInterface
             'check' => 'boolean',
             'datetime' => 'datetime',
             'number' => 'number',
+            'password' => 'password',
             'select', 'radio' => 'select',
             'inline', 'file' => 'relation',
             default => 'text',

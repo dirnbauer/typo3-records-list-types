@@ -21,6 +21,12 @@ final class RecordDisplayValueFormatter
             return '';
         }
 
+        $fieldDef = is_array($tcaColumns[$field] ?? null) ? $tcaColumns[$field] : [];
+        $fieldConfig = is_array($fieldDef['config'] ?? null) ? $fieldDef['config'] : [];
+        if ($type === 'password' || ($fieldConfig['type'] ?? null) === 'password') {
+            return '********';
+        }
+
         switch ($type) {
             case 'boolean':
                 return (bool)$value ? 'yes' : 'no';

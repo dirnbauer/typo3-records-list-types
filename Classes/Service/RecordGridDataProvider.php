@@ -39,6 +39,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         private TcaSchemaFactory $tcaSchemaFactory,
         private Context $context,
         private TcaTableConfigurationService $tcaConfigurationService,
+        private RecordFieldPermissionService $fieldPermissionService,
     ) {}
 
     /**
@@ -113,6 +114,10 @@ final readonly class RecordGridDataProvider implements SingletonInterface
      */
     public function getSortableFields(string $table): array
     {
+        if (!$this->fieldPermissionService->canUserReadTable($table)) {
+            return [];
+        }
+
         $fields = [];
         $tca = $this->getTca($table);
         $ctrl = $tca['ctrl'];
@@ -127,7 +132,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         ];
 
         // Also exclude password fields and other internal field types
-        $excludedTypes = ['passthrough', 'none', 'user', 'flex'];
+        $excludedTypes = ['passthrough', 'none', 'user', 'flex', 'password'];
 
         // Add system fields first
         $fields[] = [
@@ -147,7 +152,7 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         // Add creation date, modification date and the manual sorting column
         foreach (['crdate', 'tstamp', 'sortby'] as $ctrlKey) {
             $systemField = is_string($ctrl[$ctrlKey] ?? null) ? $ctrl[$ctrlKey] : '';
-            if ($systemField !== '') {
+            if ($systemField !== '' && $this->fieldPermissionService->canUserReadField($table, $systemField)) {
                 $fields[] = [
                     'field' => $systemField,
                     'label' => $this->tcaConfigurationService->getFieldLabel($systemField, $tcaColumns, $ctrl),
@@ -164,6 +169,11 @@ final readonly class RecordGridDataProvider implements SingletonInterface
 
             // Skip excluded fields
             if (in_array($fieldName, $excludedFields, true)) {
+                continue;
+            }
+
+            // Skip fields the current backend user may not read
+            if (!$this->fieldPermissionService->canUserReadField($table, $fieldName)) {
                 continue;
             }
 
@@ -215,21 +225,19 @@ final readonly class RecordGridDataProvider implements SingletonInterface
     {
         $uidRaw = $row['uid'] ?? 0;
         $uid = is_numeric($uidRaw) ? (int)$uidRaw : 0;
+        $tca = $this->getTca($table);
 
         // Get title
-        $titleField = is_string($tableConfig['titleField'] ?? null) ? $tableConfig['titleField'] : 'uid';
-        $title = $row[$titleField] ?? '';
-        if (is_array($title)) {
-            $title = reset($title);
-        }
-        // Left empty on purpose: the templates render core's localized
-        // "No title" placeholder for records without a usable label.
-        $title = is_scalar($title) ? trim((string)$title) : '';
+        $title = $this->resolveRecordTitle($table, $row, $tableConfig, $tca['ctrl']);
 
         // Get description
         $description = null;
-        $descriptionField = is_string($tableConfig['descriptionField'] ?? null) ? $tableConfig['descriptionField'] : '';
-        if ($descriptionField !== '' && isset($row[$descriptionField])) {
+        $descriptionField = is_string($tableConfig['descriptionField'] ?? null) ? trim($tableConfig['descriptionField']) : '';
+        if ($descriptionField !== ''
+            && isset($row[$descriptionField])
+            && !$this->fieldPermissionService->isPasswordField($table, $descriptionField)
+            && $this->fieldPermissionService->canUserReadField($table, $descriptionField)
+        ) {
             $description = $row[$descriptionField];
             if (is_array($description)) {
                 $description = reset($description);
@@ -241,7 +249,10 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         // Get thumbnail
         $thumbnail = null;
         $thumbnailUrl = null;
-        $imageField = is_string($tableConfig['imageField'] ?? null) ? $tableConfig['imageField'] : '';
+        $configuredImageField = is_string($tableConfig['imageField'] ?? null) ? trim($tableConfig['imageField']) : '';
+        $imageField = ($configuredImageField !== '' && $this->fieldPermissionService->canUserReadField($table, $configuredImageField))
+            ? $configuredImageField
+            : '';
         if (($tableConfig['preview'] ?? false) === true && $imageField !== '') {
             $thumbnailData = $this->thumbnailService->getThumbnailData(
                 $table,
@@ -256,7 +267,6 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         $iconIdentifier = $this->getIconIdentifier($table, $row);
 
         // Check hidden status
-        $tca = $this->getTca($table);
         $enableColumns = is_array($tca['ctrl']['enablecolumns'] ?? null) ? $tca['ctrl']['enablecolumns'] : [];
         $hiddenField = is_string($enableColumns['disabled'] ?? null) ? $enableColumns['disabled'] : null;
         $hidden = ($hiddenField !== null) && isset($row[$hiddenField]) && (bool)$row[$hiddenField];
@@ -284,6 +294,46 @@ final readonly class RecordGridDataProvider implements SingletonInterface
             'rawRecord' => $row,
             'actions' => [], // Reserved for custom templates that pass additional action fragments.
         ];
+    }
+
+    /**
+     * Resolve the display title for a record.
+     *
+     * Follows TYPO3 core (`BackendUtility::getRecordTitle()`, covering `label`,
+     * `label_alt`, `label_alt_force`, and `label_userFunc`). An explicit
+     * `titleField` configured through TSconfig is used only when the current
+     * user may read it and it is not a password field; otherwise it falls back
+     * to the TCA label.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $tableConfig
+     * @param array<string, mixed> $ctrl
+     */
+    private function resolveRecordTitle(string $table, array $row, array $tableConfig, array $ctrl): string
+    {
+        $tcaLabelField = is_string($ctrl['label'] ?? null) ? $ctrl['label'] : '';
+        $configuredTitleField = is_string($tableConfig['configuredTitleField'] ?? null)
+            ? trim($tableConfig['configuredTitleField'])
+            : '';
+
+        if ($configuredTitleField !== ''
+            && $configuredTitleField !== $tcaLabelField
+            && !$this->fieldPermissionService->isPasswordField($table, $configuredTitleField)
+            && $this->fieldPermissionService->canUserReadField($table, $configuredTitleField)
+        ) {
+            $configuredValue = $row[$configuredTitleField] ?? '';
+            if (is_array($configuredValue)) {
+                $configuredValue = reset($configuredValue);
+            }
+            $configuredTitle = is_scalar($configuredValue) ? trim((string)$configuredValue) : '';
+            if ($configuredTitle !== '') {
+                return $configuredTitle;
+            }
+        }
+
+        // Left empty on purpose when no label exists: templates render core's
+        // localized "No title" placeholder for records without a usable label.
+        return trim(BackendUtility::getRecordTitle($table, $row, false, false));
     }
 
     /**

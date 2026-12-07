@@ -21,6 +21,9 @@ services:
   Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentService:
     public: true
 
+  Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService:
+    public: true
+
   Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList:
     public: true
     shared: false

@@ -52,6 +52,7 @@ final class RecordFilterConfigurationService implements SingletonInterface
         private readonly ConnectionPool $connectionPool,
         private readonly TcaTableConfigurationService $tcaConfigurationService,
         private readonly Context $context,
+        private readonly RecordFieldPermissionService $fieldPermissionService,
     ) {
         $this->requestCache = new \WeakMap();
     }
@@ -165,19 +166,7 @@ final class RecordFilterConfigurationService implements SingletonInterface
 
     public function canUserReadField(string $table, string $field): bool
     {
-        $backendUser = $this->getBackendUser();
-        if (!$backendUser instanceof BackendUserAuthentication || $backendUser->isAdmin()) {
-            return true;
-        }
-        if (!$backendUser->check('tables_select', $table)) {
-            return false;
-        }
-
-        if ($this->isExcludeField($table, $field)) {
-            return $backendUser->check('non_exclude_fields', $table . ':' . $field);
-        }
-
-        return true;
+        return $this->fieldPermissionService->canUserReadField($table, $field);
     }
 
     /**
@@ -486,23 +475,6 @@ final class RecordFilterConfigurationService implements SingletonInterface
             $ctrl['sortby'] ?? null,
             $enableColumns['disabled'] ?? null,
         ], is_string(...)), true);
-    }
-
-    private function isExcludeField(string $table, string $field): bool
-    {
-        if ($this->tcaSchemaFactory->has($table)) {
-            try {
-                $schema = $this->tcaSchemaFactory->get($table);
-                if ($schema->hasField($field)) {
-                    return $schema->getField($field)->supportsAccessControl();
-                }
-            } catch (\Throwable) {
-            }
-        }
-
-        $column = $this->getFieldConfig($table, $field);
-
-        return (bool)($column['exclude'] ?? false);
     }
 
     /**

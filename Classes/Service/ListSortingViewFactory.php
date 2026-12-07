@@ -29,6 +29,7 @@ final readonly class ListSortingViewFactory implements SingletonInterface
         private RecordListRequestParameterService $requestParameterService,
         private TcaSchemaFactory $tcaSchemaFactory,
         private TcaTableConfigurationService $tcaConfigurationService,
+        private RecordFieldPermissionService $fieldPermissionService,
     ) {}
 
     /**
@@ -382,6 +383,9 @@ final readonly class ListSortingViewFactory implements SingletonInterface
      */
     private function isFieldEditableForUser(string $tableName, string $field): bool
     {
+        if (!$this->fieldPermissionService->canUserReadField($tableName, $field)) {
+            return false;
+        }
         $tcaForTable = $this->tcaConfigurationService->getTcaForTable($tableName);
         $columns = $tcaForTable['columns'];
         $columnConfig = is_array($columns[$field] ?? null) ? $columns[$field] : [];
