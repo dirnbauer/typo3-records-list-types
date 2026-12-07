@@ -89,6 +89,37 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         return is_numeric($workspaceId) ? (int)$workspaceId : 0;
     }
 
+    private function getCurrentTimestamp(): int
+    {
+        $timestamp = $this->context->getPropertyFromAspect('date', 'timestamp', time());
+
+        return is_numeric($timestamp) ? (int)$timestamp : time();
+    }
+
+    private function parseTimestamp(mixed $value): int
+    {
+        if ($value === null || $value === '' || $value === false) {
+            return 0;
+        }
+        if (is_int($value)) {
+            return max(0, $value);
+        }
+        if (is_numeric($value)) {
+            return max(0, (int)$value);
+        }
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '' || str_starts_with($trimmed, '0000-00-00')) {
+                return 0;
+            }
+            $parsed = strtotime($trimmed);
+
+            return ($parsed !== false && $parsed > 0) ? $parsed : 0;
+        }
+
+        return 0;
+    }
+
     /**
      * Get the language service.
      */
@@ -270,10 +301,17 @@ final readonly class RecordGridDataProvider implements SingletonInterface
         // Get icon identifier
         $iconIdentifier = $this->getIconIdentifier($table, $row);
 
-        // Check hidden status
+        // Check visibility flags from enablecolumns on the full row before sanitation
         $enableColumns = is_array($tca['ctrl']['enablecolumns'] ?? null) ? $tca['ctrl']['enablecolumns'] : [];
         $hiddenField = is_string($enableColumns['disabled'] ?? null) ? $enableColumns['disabled'] : null;
         $hidden = ($hiddenField !== null) && isset($row[$hiddenField]) && (bool)$row[$hiddenField];
+        $startTimeField = is_string($enableColumns['starttime'] ?? null) ? $enableColumns['starttime'] : null;
+        $endTimeField = is_string($enableColumns['endtime'] ?? null) ? $enableColumns['endtime'] : null;
+        $now = $this->getCurrentTimestamp();
+        $startTime = $startTimeField !== null ? $this->parseTimestamp($row[$startTimeField] ?? null) : 0;
+        $endTime = $endTimeField !== null ? $this->parseTimestamp($row[$endTimeField] ?? null) : 0;
+        $scheduled = $startTime > $now;
+        $expired = $endTime > 0 && $endTime <= $now;
 
         // Detect workspace state for visual indicators
         $workspaceState = $this->getWorkspaceState($row);
@@ -291,6 +329,8 @@ final readonly class RecordGridDataProvider implements SingletonInterface
             'imageField' => $imageField,
             'iconIdentifier' => $iconIdentifier,
             'hidden' => $hidden,
+            'scheduled' => $scheduled,
+            'expired' => $expired,
             'workspaceState' => $workspaceState,
             'workspaceStateBadge' => $workspaceStateBadge,
             'workspaceStateLabel' => $workspaceStateBadge['label'],

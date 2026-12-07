@@ -91,6 +91,50 @@ final class RecordFieldPermissionServiceTest extends TestCase
         );
     }
 
+    #[Test]
+    public function sanitizeRecordsForViewSanitizesParentRecordsAndTranslationSlots(): void
+    {
+        $editor = $this->createEditor(tablesSelect: ['tx_demo'], nonExcludeFields: []);
+        $subject = $this->createSubject();
+
+        $records = [
+            [
+                'uid' => 1,
+                'hidden' => true,
+                'rawRecord' => [
+                    'uid' => 1,
+                    'title' => 'Public Parent',
+                    'secret' => 'Parent Secret',
+                    'password' => '$argon2i$parent',
+                ],
+                'translations' => [
+                    [
+                        'state' => 'translated',
+                        'uid' => 2,
+                        'rawRecord' => [
+                            'uid' => 2,
+                            'title' => 'Public Translation',
+                            'secret' => 'Translation Secret',
+                            'password' => '$argon2i$translation',
+                        ],
+                    ],
+                    [
+                        'state' => 'untranslated',
+                        'languageId' => 2,
+                    ],
+                ],
+            ],
+        ];
+
+        $sanitized = $subject->sanitizeRecordsForView('tx_demo', $records, $editor);
+
+        self::assertTrue($sanitized[0]['hidden']);
+        self::assertSame(['uid' => 1, 'title' => 'Public Parent'], $sanitized[0]['rawRecord']);
+        self::assertIsArray($sanitized[0]['translations']);
+        self::assertSame(['uid' => 2, 'title' => 'Public Translation'], $sanitized[0]['translations'][0]['rawRecord']);
+        self::assertSame('untranslated', $sanitized[0]['translations'][1]['state']);
+    }
+
     private function createSubject(): RecordFieldPermissionService
     {
         $schema = new TcaSchema('tx_demo', new FieldCollection([

@@ -10,6 +10,7 @@ use TYPO3\CMS\Core\Schema\Field\PassthroughFieldType;
 use TYPO3\CMS\Core\Schema\Field\PasswordFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use TYPO3\CMS\Core\SingletonInterface;
+use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 
 /**
  * Shared table- and field-level read permission check for all views, filters,
@@ -148,6 +149,45 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
         }
 
         return $filtered;
+    }
+
+    /**
+     * Sanitize `rawRecord` entries on a list of enriched records (including
+     * nested translation slots) before the records are passed to pagination,
+     * PSR-14 view-variable listeners, or Fluid templates.
+     *
+     * @param array<int, array<string, mixed>> $records
+     * @return array<int, array<string, mixed>>
+     */
+    public function sanitizeRecordsForView(
+        string $table,
+        array $records,
+        ?BackendUserAuthentication $backendUser = null,
+    ): array {
+        foreach ($records as $recordIndex => $record) {
+            if (is_array($record['rawRecord'] ?? null)) {
+                $record['rawRecord'] = $this->filterRawRecordForView(
+                    $table,
+                    ArrayUtility::stringKeyArray($record['rawRecord']),
+                    $backendUser,
+                );
+            }
+            if (is_array($record['translations'] ?? null)) {
+                foreach ($record['translations'] as $slotIndex => $slot) {
+                    if (is_array($slot) && is_array($slot['rawRecord'] ?? null)) {
+                        $slot['rawRecord'] = $this->filterRawRecordForView(
+                            $table,
+                            ArrayUtility::stringKeyArray($slot['rawRecord']),
+                            $backendUser,
+                        );
+                        $record['translations'][$slotIndex] = $slot;
+                    }
+                }
+            }
+            $records[$recordIndex] = $record;
+        }
+
+        return $records;
     }
 
     private function getBackendUser(): ?BackendUserAuthentication

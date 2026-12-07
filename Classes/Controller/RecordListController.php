@@ -674,18 +674,6 @@ final class RecordListController extends CoreRecordListController
                 continue;
             }
 
-            // Pagination
-            $paginationData = $this->buildPagination(
-                $records,
-                $recordCount,
-                $currentPointer,
-                $itemsPerPage,
-                $tableName,
-                $pageId,
-                $viewMode,
-                $request,
-            );
-
             // Action buttons
             $actionButtons = $dbList->getTableActions(
                 $tableName,
@@ -765,6 +753,24 @@ final class RecordListController extends CoreRecordListController
                 }
             }
             unset($recordRef);
+
+            // Strip unreadable exclude fields and passwords from rawRecord once
+            // all permission, action, and visibility flags have been computed,
+            // before pagination, event listeners, or templates can reach them.
+            $enrichedRecords = $this->fieldPermissionService->sanitizeRecordsForView($tableName, $enrichedRecords);
+
+            // Pagination (built from sanitized records so paginator->getPaginatedItems()
+            // never exposes unsanitized rows to custom views or event listeners).
+            $paginationData = $this->buildPagination(
+                $enrichedRecords,
+                $recordCount,
+                $currentPointer,
+                $itemsPerPage,
+                $tableName,
+                $pageId,
+                $viewMode,
+                $request,
+            );
 
             // Sorting dropdown / toggle data
             $sortableFields = $this->recordGridDataProvider->getSortableFields($tableName);
@@ -931,11 +937,7 @@ final class RecordListController extends CoreRecordListController
             $variables,
         );
         $this->eventDispatcher->dispatch($variablesEvent);
-        $viewVariables = $variablesEvent->getVariables();
-        if (is_array($viewVariables['tableData'] ?? null)) {
-            $viewVariables['tableData'] = $this->sanitizeTableDataForView($viewVariables['tableData']);
-        }
-        $view->assignMultiple($viewVariables);
+        $view->assignMultiple($variablesEvent->getVariables());
 
         return $view->render($templatePaths['template']);
     }
@@ -963,53 +965,6 @@ final class RecordListController extends CoreRecordListController
         }
 
         return $this->fieldPermissionService->canUserReadField($tableName, $field);
-    }
-
-    /**
-     * Strip unreadable exclude fields and password hashes from `rawRecord`
-     * entries in `tableData` right before template rendering so even custom
-     * Fluid templates cannot leak them.
-     *
-     * @param array<mixed, mixed> $tableData
-     * @return array<mixed, mixed>
-     */
-    private function sanitizeTableDataForView(array $tableData): array
-    {
-        foreach ($tableData as $tableIndex => $tableEntry) {
-            if (!is_array($tableEntry)) {
-                continue;
-            }
-            $tableName = ArrayUtility::stringValue($tableEntry['tableName'] ?? null);
-            if ($tableName === '' || !is_array($tableEntry['records'] ?? null)) {
-                continue;
-            }
-            foreach ($tableEntry['records'] as $recordIndex => $record) {
-                if (!is_array($record)) {
-                    continue;
-                }
-                if (is_array($record['rawRecord'] ?? null)) {
-                    $record['rawRecord'] = $this->fieldPermissionService->filterRawRecordForView(
-                        $tableName,
-                        ArrayUtility::stringKeyArray($record['rawRecord']),
-                    );
-                }
-                if (is_array($record['translations'] ?? null)) {
-                    foreach ($record['translations'] as $slotIndex => $slot) {
-                        if (is_array($slot) && is_array($slot['rawRecord'] ?? null)) {
-                            $slot['rawRecord'] = $this->fieldPermissionService->filterRawRecordForView(
-                                $tableName,
-                                ArrayUtility::stringKeyArray($slot['rawRecord']),
-                            );
-                            $record['translations'][$slotIndex] = $slot;
-                        }
-                    }
-                }
-                $tableEntry['records'][$recordIndex] = $record;
-            }
-            $tableData[$tableIndex] = $tableEntry;
-        }
-
-        return $tableData;
     }
 
     /**
@@ -1658,6 +1613,8 @@ final class RecordListController extends CoreRecordListController
         }
         unset($record);
 
+        $enrichedRecords = $this->fieldPermissionService->sanitizeRecordsForView($tableName, $enrichedRecords);
+
         $recordCount = count($enrichedRecords);
         $headingLabel = $this->tcaConfigurationService->translateTcaLabel('core.core:pageTranslation', 'Page Translations');
 
@@ -1731,7 +1688,7 @@ final class RecordListController extends CoreRecordListController
         ));
         $view->assignMultiple([
             'pageId' => $pageId,
-            'tableData' => $this->sanitizeTableDataForView($tableData),
+            'tableData' => $tableData,
             'currentTable' => $tableName,
             'searchTerm' => '',
             'viewMode' => $viewMode,
