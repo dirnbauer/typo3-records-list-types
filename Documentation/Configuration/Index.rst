@@ -111,6 +111,22 @@ Pagination matches TYPO3 Core List View behavior:
 
         mod.web_list.viewMode.itemsLimitPerTable = 30
 
+.. _configuration-pagination-type-limit-per-table:
+
+..  confval:: mod.web_list.viewMode.types.<type>.itemsLimitPerTable
+    :name: conf-viewmode-type-limitpertable
+    :type: int
+    :default: *(inherits ``viewMode.itemsLimitPerTable``)*
+
+    Override the multi-table per-table limit for a specific view type before
+    falling back to :typoscript:`mod.web_list.viewMode.itemsLimitPerTable`,
+    TYPO3 Core's :typoscript:`mod.web_list.itemsLimitPerTable`, and ``20``.
+
+    ..  code-block:: typoscript
+        :caption: Page TSconfig
+
+        mod.web_list.viewMode.types.canvas.itemsLimitPerTable = 15
+
 .. _configuration-pagination-items-per-page:
 
 ..  confval:: mod.web_list.viewMode.itemsPerPage
@@ -237,18 +253,18 @@ Configure how each table appears in Grid and Teaser views:
 
 .. _configuration-filter-chapter:
 
-Record filters
-==============
+Record filters and Canvas view
+==============================
 
-Record filters have their own chapter because they are shared by all
-view modes and support both generic TCA-derived defaults and
-table-specific TSconfig.
+Record filters and the opt-in Beta Canvas view have dedicated configuration
+chapters:
 
 ..  toctree::
     :maxdepth: 1
     :titlesonly:
 
     Filters
+    Canvas
 
 .. _configuration-examples:
 

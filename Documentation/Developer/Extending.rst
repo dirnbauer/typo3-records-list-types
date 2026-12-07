@@ -9,6 +9,59 @@ Extending
 This chapter explains how developers can customize and extend the
 Records List Types extension.
 
+.. _extending-view-variables:
+
+Modify view variables
+=====================
+
+Before rendering any alternative view mode (built-in or custom),
+:php:`Webconsulting\\RecordsListTypes\\Controller\\RecordListController`
+dispatches :php:`Webconsulting\\RecordsListTypes\\Event\\ModifyRecordViewVariablesEvent`.
+Listeners can inspect the active view mode, page ID, selected table (empty in
+all-tables mode), request, and prepared variables, and add, replace, or remove
+variables before they are assigned to the Fluid template:
+
+..  code-block:: php
+    :caption: Classes/EventListener/CustomViewVariablesListener.php
+
+    <?php
+
+    declare(strict_types=1);
+
+    namespace YourVendor\YourExtension\EventListener;
+
+    use TYPO3\CMS\Core\Attribute\AsEventListener;
+    use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
+
+    #[AsEventListener(
+        identifier: 'your-extension/custom-view-variables',
+        event: ModifyRecordViewVariablesEvent::class,
+    )]
+    final class CustomViewVariablesListener
+    {
+        public function __invoke(ModifyRecordViewVariablesEvent $event): void
+        {
+            if ($event->getViewMode() !== 'myview') {
+                return;
+            }
+
+            $event->setVariable('customSummary', [
+                'pageId' => $event->getPageId(),
+                'table' => $event->getTable(),
+            ]);
+        }
+    }
+
+Available methods on :php:`ModifyRecordViewVariablesEvent`:
+
+-   ``getViewMode(): string``
+-   ``getPageId(): int``
+-   ``getTable(): string`` (empty string in all-tables mode)
+-   ``getRequest(): ServerRequestInterface``
+-   ``getVariables(): array`` / ``setVariables(array $variables): void``
+-   ``getVariable(string $name): mixed`` / ``hasVariable(string $name): bool``
+-   ``setVariable(string $name, mixed $value): void`` / ``removeVariable(string $name): void``
+
 .. _extending-actions:
 
 Custom record actions
