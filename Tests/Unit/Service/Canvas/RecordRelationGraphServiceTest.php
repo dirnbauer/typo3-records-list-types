@@ -397,6 +397,26 @@ final class RecordRelationGraphServiceTest extends TestCase
             ['tt_content:20', 'tt_content:30', 'Related'],
             ['tt_content:30', 'sys_category:1', 'Categories'],
         ], $graph['links']);
+
+        // Same scenario when SQL target filtering omits the off-canvas workspace row (999)
+        // and reports `(tt_content, 20, records)` via $workspaceOverriddenFields instead.
+        $targetFilteredRefIndexRows = array_values(array_filter(
+            $refIndexRows,
+            static fn(array $row): bool => (int)$row['ref_uid'] !== 999,
+        ));
+        $filteredGraph = $subject->resolveGraphFromRows(
+            $zones,
+            $targetFilteredRefIndexRows,
+            $mmRelations,
+            $this->createAdminUser(),
+            1,
+            ["tt_content\0" . "20\0records" => true],
+        );
+
+        self::assertSame([
+            ['tt_content:20', 'tt_content:30', 'Related'],
+            ['tt_content:30', 'sys_category:1', 'Categories'],
+        ], $filteredGraph['links']);
     }
 
     #[Test]

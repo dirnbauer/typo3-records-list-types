@@ -28,10 +28,12 @@ use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 /**
  * Builds the relation graph between cards visible on the Canvas view.
  *
- * Reads relations from `sys_refindex` in one query, turns around opposite-side
- * MM relations (such as categories), respects field read permissions and
- * translation grouping, and reads turned-around MM tables directly in
- * workspaces where `sys_refindex` can keep removed assignments.
+ * Reads relations from `sys_refindex` restricted to on-canvas sources and
+ * targets, turns around opposite-side MM relations (such as categories),
+ * respects field read permissions and translation grouping, and in workspaces
+ * checks per-(record, field) workspace overrides separately and reads
+ * turned-around MM tables directly where `sys_refindex` can keep removed
+ * assignments.
  */
 final readonly class RecordRelationGraphService implements SingletonInterface
 {
@@ -71,11 +73,21 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         }
 
         $refIndexRows = $this->fetchReferenceIndexRows($index, $resolvedWorkspaceId);
+        $workspaceOverriddenFields = $resolvedWorkspaceId > 0
+            ? $this->fetchWorkspaceOverriddenFields($index, $resolvedWorkspaceId)
+            : [];
         $mmRelations = $resolvedWorkspaceId > 0
             ? $this->fetchWorkspaceOppositeMmRelations($index, $resolvedBackendUser)
             : [];
 
-        return $this->resolveFromIndexedData($index, $refIndexRows, $mmRelations, $resolvedBackendUser, $resolvedWorkspaceId);
+        return $this->resolveFromIndexedData(
+            $index,
+            $refIndexRows,
+            $mmRelations,
+            $resolvedBackendUser,
+            $resolvedWorkspaceId,
+            $workspaceOverriddenFields,
+        );
     }
 
     /**
@@ -84,6 +96,7 @@ final readonly class RecordRelationGraphService implements SingletonInterface
      * @param list<array<string, mixed>> $zones
      * @param list<array<string, mixed>> $refIndexRows
      * @param list<array{fromTable: string, fromUid: int, fromField: string, toTable: string, toUid: int}> $mmRelations
+     * @param array<string, true> $workspaceOverriddenFields
      * @return array{
      *     links: list<array{0: string, 1: string, 2: string}>,
      *     relationCountByCard: array<string, int>,
@@ -96,6 +109,7 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         array $mmRelations = [],
         ?BackendUserAuthentication $backendUser = null,
         int $workspaceId = 0,
+        array $workspaceOverriddenFields = [],
     ): array {
         $resolvedBackendUser = $backendUser ?? $this->getBackendUser();
         $index = $this->indexCanvas($zones, $workspaceId);
@@ -103,7 +117,14 @@ final readonly class RecordRelationGraphService implements SingletonInterface
             return $this->emptyGraph($index['cardInfos']);
         }
 
-        return $this->resolveFromIndexedData($index, $refIndexRows, $mmRelations, $resolvedBackendUser, $workspaceId);
+        return $this->resolveFromIndexedData(
+            $index,
+            $refIndexRows,
+            $mmRelations,
+            $resolvedBackendUser,
+            $workspaceId,
+            $workspaceOverriddenFields,
+        );
     }
 
     /**
@@ -329,11 +350,8 @@ final readonly class RecordRelationGraphService implements SingletonInterface
     }
 
     /**
-     * Fetch candidate `sys_refindex` rows in a single query for normal canvases.
-     *
-     * In a workspace, `ref_table` and `ref_uid` are deliberately not filtered in
-     * SQL so per-record-and-field workspace precedence can detect workspace rows
-     * pointing off-canvas before falling back to live rows.
+     * Fetch candidate `sys_refindex` rows restricted to both source and target
+     * `(table, uid)` pairs on the canvas in a single query for normal canvases.
      *
      * @param array{
      *     canvasTables: array<string, true>,
@@ -363,20 +381,144 @@ final readonly class RecordRelationGraphService implements SingletonInterface
             }
         }
 
-        if ($sourceClauses === []) {
+        $targetClauses = [];
+        foreach ($index['targetCardByTableAndUid'] as $table => $uidMap) {
+            $uids = array_values(array_filter(array_keys($uidMap), static fn(int $uid): bool => $uid > 0));
+            if ($uids !== []) {
+                $targetClauses[] = ['table' => $table, 'uids' => $uids];
+            }
+        }
+
+        if ($sourceClauses === [] || $targetClauses === []) {
             return [];
         }
 
         $connection = $this->connectionPool->getConnectionForTable('sys_refindex');
-        $canvasTableList = array_keys($index['canvasTables']);
-        $fixedParamCount = 4 + ($workspaceId === 0 ? count($canvasTableList) + 1 : 0);
-        $maxParams = max(
-            50,
+        $fixedParamCount = 4 + ($workspaceId === 0 ? 1 : 0);
+        $totalParamBudget = max(
+            100,
             PlatformInformation::getMaxBindParameters($connection->getDatabasePlatform()) - self::PARAMETER_SAFETY_MARGIN - $fixedParamCount,
         );
 
-        $batches = $this->packSourceClauses($sourceClauses, $maxParams);
+        $sourceParamsNeeded = 0;
+        foreach ($sourceClauses as $clause) {
+            $sourceParamsNeeded += count($clause['uids']) + 3;
+        }
+        $targetParamsNeeded = 0;
+        foreach ($targetClauses as $clause) {
+            $targetParamsNeeded += count($clause['uids']) + 1;
+        }
+
+        if ($sourceParamsNeeded + $targetParamsNeeded <= $totalParamBudget) {
+            $sourceBatches = [$sourceClauses];
+            $targetBatches = [$targetClauses];
+        } else {
+            $sourceBudget = max(50, intdiv($totalParamBudget, 2));
+            $targetBudget = max(50, $totalParamBudget - $sourceBudget);
+            $sourceBatches = $this->packSourceClauses($sourceClauses, $sourceBudget);
+            $targetBatches = $this->packTableUidClauses($targetClauses, $targetBudget);
+        }
+
         $rows = [];
+
+        foreach ($sourceBatches as $sourceBatch) {
+            foreach ($targetBatches as $targetBatch) {
+                $queryBuilder = $connection->createQueryBuilder();
+                $queryBuilder->getRestrictions()->removeAll();
+                $expr = $queryBuilder->expr();
+
+                $sourceOrConditions = [];
+                foreach ($sourceBatch as $clause) {
+                    $branchParts = [
+                        $expr->eq('tablename', $queryBuilder->createNamedParameter($clause['table'], ParameterType::STRING)),
+                        $expr->in('recuid', $queryBuilder->createNamedParameter($clause['uids'], ArrayParameterType::INTEGER)),
+                    ];
+                    if ($workspaceId > 0) {
+                        if ($clause['versionedOnly']) {
+                            $branchParts[] = $expr->eq('workspace', $queryBuilder->createNamedParameter($workspaceId, ParameterType::INTEGER));
+                        } else {
+                            $branchParts[] = $expr->in('workspace', $queryBuilder->createNamedParameter([0, $workspaceId], ArrayParameterType::INTEGER));
+                        }
+                    }
+                    $sourceOrConditions[] = (string)$expr->and(...$branchParts);
+                }
+
+                $targetOrConditions = [];
+                foreach ($targetBatch as $clause) {
+                    $targetOrConditions[] = (string)$expr->and(
+                        $expr->eq('ref_table', $queryBuilder->createNamedParameter($clause['table'], ParameterType::STRING)),
+                        $expr->in('ref_uid', $queryBuilder->createNamedParameter($clause['uids'], ArrayParameterType::INTEGER)),
+                    );
+                }
+
+                $whereConditions = [
+                    $expr->eq('softref_key', $queryBuilder->createNamedParameter('', ParameterType::STRING)),
+                    $expr->neq('ref_table', $queryBuilder->createNamedParameter('_STRING', ParameterType::STRING)),
+                    $expr->neq('ref_table', $queryBuilder->createNamedParameter('', ParameterType::STRING)),
+                    $expr->gt('ref_uid', $queryBuilder->createNamedParameter(0, ParameterType::INTEGER)),
+                    (string)$expr->or(...$sourceOrConditions),
+                    (string)$expr->or(...$targetOrConditions),
+                ];
+                if ($workspaceId === 0) {
+                    $whereConditions[] = $expr->eq('workspace', $queryBuilder->createNamedParameter(0, ParameterType::INTEGER));
+                }
+
+                $result = $queryBuilder
+                    ->select('tablename', 'recuid', 'field', 'workspace', 'ref_table', 'ref_uid', 'ref_field')
+                    ->from('sys_refindex')
+                    ->where(...$whereConditions)
+                    ->executeQuery();
+
+                while ($row = $result->fetchAssociative()) {
+                    $rows[] = ArrayUtility::stringKeyArray($row);
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * In a workspace, determine which `(tablename, recuid, field)` tuples of
+     * unversioned live cards have any `workspace = $workspaceId` rows in
+     * `sys_refindex` without fetching all target rows. This ensures workspace
+     * rows targeting off-canvas records still switch off stale live rows.
+     *
+     * @param array{
+     *     canvasTables: array<string, true>,
+     *     tableTitles: array<string, string>,
+     *     tableOrder: array<string, int>,
+     *     cardInfos: array<string, array{cardId: string, table: string, title: string, order: int}>,
+     *     liveSourceCardByTableAndUid: array<string, array<int, string>>,
+     *     versionedSourceCardByTableAndUid: array<string, array<int, string>>,
+     *     shownRowCardByTableAndUid: array<string, array<int, string>>,
+     *     targetCardByTableAndUid: array<string, array<int, string>>,
+     * } $index
+     * @return array<string, true>
+     */
+    private function fetchWorkspaceOverriddenFields(array $index, int $workspaceId): array
+    {
+        $liveSourceClauses = [];
+        foreach ($index['liveSourceCardByTableAndUid'] as $table => $uidMap) {
+            $uids = array_keys($uidMap);
+            if ($uids !== []) {
+                $liveSourceClauses[] = ['table' => $table, 'uids' => $uids];
+            }
+        }
+
+        if ($liveSourceClauses === []) {
+            return [];
+        }
+
+        $connection = $this->connectionPool->getConnectionForTable('sys_refindex');
+        $maxParams = max(
+            50,
+            PlatformInformation::getMaxBindParameters($connection->getDatabasePlatform()) - self::PARAMETER_SAFETY_MARGIN - 5,
+        );
+
+        $batches = $this->packTableUidClauses($liveSourceClauses, $maxParams);
+        /** @var array<string, true> $overridden */
+        $overridden = [];
 
         foreach ($batches as $batch) {
             $queryBuilder = $connection->createQueryBuilder();
@@ -385,44 +527,85 @@ final readonly class RecordRelationGraphService implements SingletonInterface
 
             $orConditions = [];
             foreach ($batch as $clause) {
-                $branchParts = [
+                $orConditions[] = (string)$expr->and(
                     $expr->eq('tablename', $queryBuilder->createNamedParameter($clause['table'], ParameterType::STRING)),
                     $expr->in('recuid', $queryBuilder->createNamedParameter($clause['uids'], ArrayParameterType::INTEGER)),
-                ];
-                if ($workspaceId > 0) {
-                    if ($clause['versionedOnly']) {
-                        $branchParts[] = $expr->eq('workspace', $queryBuilder->createNamedParameter($workspaceId, ParameterType::INTEGER));
-                    } else {
-                        $branchParts[] = $expr->in('workspace', $queryBuilder->createNamedParameter([0, $workspaceId], ArrayParameterType::INTEGER));
-                    }
-                }
-                $orConditions[] = (string)$expr->and(...$branchParts);
-            }
-
-            $whereConditions = [
-                $expr->eq('softref_key', $queryBuilder->createNamedParameter('', ParameterType::STRING)),
-                $expr->neq('ref_table', $queryBuilder->createNamedParameter('_STRING', ParameterType::STRING)),
-                $expr->neq('ref_table', $queryBuilder->createNamedParameter('', ParameterType::STRING)),
-                $expr->gt('ref_uid', $queryBuilder->createNamedParameter(0, ParameterType::INTEGER)),
-                (string)$expr->or(...$orConditions),
-            ];
-            if ($workspaceId === 0) {
-                $whereConditions[] = $expr->eq('workspace', $queryBuilder->createNamedParameter(0, ParameterType::INTEGER));
-                $whereConditions[] = $expr->in('ref_table', $queryBuilder->createNamedParameter($canvasTableList, ArrayParameterType::STRING));
+                );
             }
 
             $result = $queryBuilder
-                ->select('tablename', 'recuid', 'field', 'workspace', 'ref_table', 'ref_uid', 'ref_field')
+                ->select('tablename', 'recuid', 'field')
+                ->distinct()
                 ->from('sys_refindex')
-                ->where(...$whereConditions)
+                ->where(
+                    $expr->eq('workspace', $queryBuilder->createNamedParameter($workspaceId, ParameterType::INTEGER)),
+                    $expr->eq('softref_key', $queryBuilder->createNamedParameter('', ParameterType::STRING)),
+                    $expr->neq('ref_table', $queryBuilder->createNamedParameter('_STRING', ParameterType::STRING)),
+                    $expr->neq('ref_table', $queryBuilder->createNamedParameter('', ParameterType::STRING)),
+                    $expr->gt('ref_uid', $queryBuilder->createNamedParameter(0, ParameterType::INTEGER)),
+                    (string)$expr->or(...$orConditions),
+                )
                 ->executeQuery();
 
             while ($row = $result->fetchAssociative()) {
-                $rows[] = ArrayUtility::stringKeyArray($row);
+                $table = ArrayUtility::stringValue($row['tablename'] ?? null);
+                $uid = ArrayUtility::intValue($row['recuid'] ?? null);
+                $field = ArrayUtility::stringValue($row['field'] ?? null);
+                if ($table !== '' && $uid > 0 && $field !== '') {
+                    $overridden[$table . "\0" . $uid . "\0" . $field] = true;
+                }
             }
         }
 
-        return $rows;
+        return $overridden;
+    }
+
+    /**
+     * @param list<array{table: string, uids: list<int>}> $clauses
+     * @return list<list<array{table: string, uids: list<int>}>>
+     */
+    private function packTableUidClauses(array $clauses, int $maxParams): array
+    {
+        $batches = [];
+        $currentBatch = [];
+        $currentCount = 0;
+
+        foreach ($clauses as $clause) {
+            $overhead = 1;
+            $remainingUids = $clause['uids'];
+
+            while ($remainingUids !== []) {
+                $available = $maxParams - $currentCount - $overhead;
+                if ($available < 1 && $currentBatch !== []) {
+                    $batches[] = $currentBatch;
+                    $currentBatch = [];
+                    $currentCount = 0;
+                    $available = $maxParams - $overhead;
+                }
+
+                $take = max(1, $available);
+                $chunk = array_slice($remainingUids, 0, $take);
+                $remainingUids = array_slice($remainingUids, $take);
+
+                $currentBatch[] = [
+                    'table' => $clause['table'],
+                    'uids' => $chunk,
+                ];
+                $currentCount += count($chunk) + $overhead;
+
+                if ($remainingUids !== []) {
+                    $batches[] = $currentBatch;
+                    $currentBatch = [];
+                    $currentCount = 0;
+                }
+            }
+        }
+
+        if ($currentBatch !== []) {
+            $batches[] = $currentBatch;
+        }
+
+        return $batches;
     }
 
     /**
@@ -799,6 +982,7 @@ final readonly class RecordRelationGraphService implements SingletonInterface
      * } $index
      * @param list<array<string, mixed>> $refIndexRows
      * @param list<array{fromTable: string, fromUid: int, fromField: string, toTable: string, toUid: int}> $mmRelations
+     * @param array<string, true> $workspaceOverriddenFields
      * @return array{
      *     links: list<array{0: string, 1: string, 2: string}>,
      *     relationCountByCard: array<string, int>,
@@ -811,8 +995,14 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         array $mmRelations,
         ?BackendUserAuthentication $backendUser,
         int $workspaceId,
+        array $workspaceOverriddenFields = [],
     ): array {
-        $selectedRefIndexRows = $this->selectEffectiveReferenceIndexRows($index, $refIndexRows, $workspaceId);
+        $selectedRefIndexRows = $this->selectEffectiveReferenceIndexRows(
+            $index,
+            $refIndexRows,
+            $workspaceId,
+            $workspaceOverriddenFields,
+        );
 
         /** @var array<string, array{fromCardId: string, toCardId: string, fromTable: string, fromField: string}> $edgesByKey */
         $edgesByKey = [];
@@ -1014,10 +1204,15 @@ final readonly class RecordRelationGraphService implements SingletonInterface
      *     targetCardByTableAndUid: array<string, array<int, string>>,
      * } $index
      * @param list<array<string, mixed>> $refIndexRows
+     * @param array<string, true> $workspaceOverriddenFields
      * @return list<array<string, mixed>>
      */
-    private function selectEffectiveReferenceIndexRows(array $index, array $refIndexRows, int $workspaceId): array
-    {
+    private function selectEffectiveReferenceIndexRows(
+        array $index,
+        array $refIndexRows,
+        int $workspaceId,
+        array $workspaceOverriddenFields = [],
+    ): array {
         if ($workspaceId === 0) {
             $liveOnly = [];
             foreach ($refIndexRows as $row) {
@@ -1067,7 +1262,7 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         }
 
         $selected = [];
-        foreach ($grouped as $bucket) {
+        foreach ($grouped as $key => $bucket) {
             $table = $bucket['table'];
             $uid = $bucket['uid'];
 
@@ -1079,7 +1274,9 @@ final readonly class RecordRelationGraphService implements SingletonInterface
             }
 
             if (isset($index['liveSourceCardByTableAndUid'][$table][$uid])) {
-                $chosen = $bucket['workspaceRows'] !== [] ? $bucket['workspaceRows'] : $bucket['liveRows'];
+                $hasWorkspaceRows = $bucket['workspaceRows'] !== []
+                    || isset($workspaceOverriddenFields[$key]);
+                $chosen = $hasWorkspaceRows ? $bucket['workspaceRows'] : $bucket['liveRows'];
                 foreach ($chosen as $row) {
                     $selected[] = $row;
                 }

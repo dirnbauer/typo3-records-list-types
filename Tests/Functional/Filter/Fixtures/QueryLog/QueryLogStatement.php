@@ -19,8 +19,8 @@ final class QueryLogStatement extends AbstractStatementMiddleware
 
     public function execute(): Result
     {
-        QueryLog::record($this->sql);
+        $index = QueryLog::record($this->sql);
 
-        return parent::execute();
+        return new QueryLogResult(parent::execute(), $index);
     }
 }

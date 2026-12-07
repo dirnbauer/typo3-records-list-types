@@ -557,6 +557,64 @@ TS;
         self::assertSame([], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
     }
 
+    #[Test]
+    public function workspaceOffCanvasOverrideSwitchesOffLiveRelationForUnversionedRecord(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        $onCanvasTarget = $this->add('tt_content', 'onCanvasTarget', [
+            'header' => 'On Canvas Target',
+            'CType' => 'text',
+        ], self::SECOND_STORAGE);
+        $offCanvasTarget = $this->add('tt_content', 'offCanvasTarget', [
+            'header' => 'Off Canvas Target',
+            'CType' => 'text',
+        ], self::STORAGE);
+        $unversionedSource = $this->add('tt_content', 'source', [
+            'header' => 'Unversioned Source',
+            'CType' => 'shortcut',
+            'records' => 'tt_content_' . $onCanvasTarget,
+        ], self::SECOND_STORAGE);
+
+        // Simulate a workspace sys_refindex row for the unversioned live record pointing
+        // only to an off-canvas target (e.g. a relation resolved differently in the workspace).
+        $this->connection('sys_refindex')->insert('sys_refindex', [
+            'hash' => md5('ws-offcanvas-override-' . $unversionedSource . '-' . $offCanvasTarget),
+            'tablename' => 'tt_content',
+            'recuid' => $unversionedSource,
+            'field' => 'records',
+            'hidden' => 0,
+            'starttime' => 0,
+            'endtime' => 2147483647,
+            't3ver_state' => 0,
+            'flexpointer' => '',
+            'softref_key' => '',
+            'softref_id' => '',
+            'sorting' => 0,
+            'workspace' => self::WORKSPACE,
+            'ref_table' => 'tt_content',
+            'ref_uid' => $offCanvasTarget,
+            'ref_field' => '',
+            'ref_hidden' => 0,
+            'ref_starttime' => 0,
+            'ref_endtime' => 2147483647,
+            'ref_t3ver_state' => 0,
+            'ref_sorting' => 0,
+            'ref_string' => '',
+        ]);
+
+        // In LIVE, the on-canvas relation is present.
+        self::assertSame([
+            ['tt_content:' . $unversionedSource, 'tt_content:' . $onCanvasTarget, 'Items'],
+        ], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
+
+        // In WORKSPACE, the off-canvas workspace row switches off the live row even though
+        // the target-filtered relation query never fetches the off-canvas row itself.
+        $this->switchWorkspace(self::WORKSPACE);
+        self::assertSame([], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
+        $this->switchWorkspace(self::LIVE);
+    }
+
     /**
      * @param array<string, mixed> $additionalQuery
      * @return array<string, mixed>

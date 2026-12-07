@@ -15,8 +15,11 @@ use Webconsulting\RecordsListTypes\Tests\Functional\Filter\Fixtures\QueryLog\Que
  * Verifies query cost invariants for Canvas relations:
  * - `relations = off` runs zero relation queries and returns empty results.
  * - `relations = selected` adds a constant number of queries independent of
- *   card count and table count (1 sys_refindex query; in a workspace +1 per
- *   MM table involved).
+ *   card count and table count (1 sys_refindex query in LIVE; in a workspace
+ *   2 sys_refindex queries — target-filtered relations + distinct overridden
+ *   fields — and +1 per MM table involved).
+ * - Popular categories referenced by many off-canvas records do not fetch
+ *   off-canvas `sys_refindex` rows.
  */
 final class CanvasRelationsCostTest extends AbstractRecordFilterTestCase
 {
@@ -94,7 +97,7 @@ TS;
 
         self::assertSame(1, $smallLive['perTable']['sys_refindex'] ?? 0);
         self::assertSame(0, $smallLive['perTable']['sys_category_record_mm'] ?? 0);
-        self::assertSame(1, $smallWs['perTable']['sys_refindex'] ?? 0);
+        self::assertSame(2, $smallWs['perTable']['sys_refindex'] ?? 0);
         self::assertSame(1, $smallWs['perTable']['sys_category_record_mm'] ?? 0);
         self::assertCount(3, $smallLive['links']);
         self::assertCount(3, $smallWs['links']);
@@ -135,15 +138,71 @@ TS;
         self::assertSame(0, $largeLive['perTable']['sys_category_record_mm'] ?? 0);
         self::assertSame(1, $largeLive['total'] - $largeLiveOff['total'], 'LIVE relations must add exactly 1 query.');
 
-        self::assertSame(1, $largeWs['perTable']['sys_refindex'] ?? 0);
+        self::assertSame(2, $largeWs['perTable']['sys_refindex'] ?? 0);
         self::assertSame(1, $largeWs['perTable']['sys_category_record_mm'] ?? 0);
-        self::assertSame(2, $largeWs['total'] - $largeWsOff['total'], 'Workspace relations with 1 MM table must add exactly 2 queries.');
+        self::assertSame(3, $largeWs['total'] - $largeWsOff['total'], 'Workspace relations with 1 MM table must add exactly 3 queries.');
+    }
+
+    #[Test]
+    public function popularCategoryDoesNotFetchOffCanvasReferenceIndexRows(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        // One popular category and one referencing content element on the canvas page.
+        $popularCategory = $this->add('sys_category', 'popular', ['title' => 'Popular Category'], self::SECOND_STORAGE);
+        $onCanvasContent = $this->add('tt_content', 'onCanvas', [
+            'header' => 'On Canvas',
+            'CType' => 'text',
+            'categories' => (string)$popularCategory,
+        ], self::SECOND_STORAGE);
+
+        // 40 off-canvas tt_content records on another page all referencing the same category.
+        for ($i = 1; $i <= 40; $i++) {
+            $this->add('tt_content', 'offCanvas' . $i, [
+                'header' => 'Off Canvas ' . $i,
+                'CType' => 'text',
+                'categories' => (string)$popularCategory,
+            ], self::STORAGE);
+        }
+
+        // Also create workspace versions for 10 off-canvas records referencing the same category.
+        $this->switchWorkspace(self::WORKSPACE);
+        for ($i = 1; $i <= 10; $i++) {
+            $this->add('tt_content', 'wsOffCanvas' . $i, [
+                'header' => 'WS Off Canvas ' . $i,
+                'CType' => 'text',
+                'categories' => (string)$popularCategory,
+            ], self::STORAGE);
+        }
+        $this->switchWorkspace(self::LIVE);
+
+        $live = $this->measureCanvas(self::LIVE, self::SECOND_STORAGE);
+        self::assertSame([
+            ['tt_content:' . $onCanvasContent, 'sys_category:' . $popularCategory, 'Categories'],
+        ], $live['links']);
+        self::assertSame(1, $live['perTable']['sys_refindex'] ?? 0);
+        self::assertSame(
+            1,
+            $live['rowsPerTable']['sys_refindex'] ?? 0,
+            'LIVE sys_refindex query must only fetch on-canvas target rows, not the 40 off-canvas references.',
+        );
+
+        $ws = $this->measureCanvas(self::WORKSPACE, self::SECOND_STORAGE);
+        self::assertSame([
+            ['tt_content:' . $onCanvasContent, 'sys_category:' . $popularCategory, 'Categories'],
+        ], $ws['links']);
+        self::assertLessThanOrEqual(
+            3,
+            $ws['rowsPerTable']['sys_refindex'] ?? 0,
+            'Workspace sys_refindex queries must not load the 50 off-canvas references of the popular category.',
+        );
     }
 
     /**
      * @return array{
      *     total: int,
      *     perTable: array<string, int>,
+     *     rowsPerTable: array<string, int>,
      *     links: list<mixed>,
      *     records: list<array<string, mixed>>,
      * }
@@ -157,7 +216,8 @@ TS;
 
         QueryLog::start();
         $response = $controller->mainAction($request);
-        $statements = QueryLog::stop();
+        $entries = QueryLog::stopWithRowCounts();
+        $statements = array_map(static fn(array $entry): string => $entry['sql'], $entries);
         $this->switchWorkspace(self::LIVE);
 
         self::assertSame(200, $response->getStatusCode());
@@ -189,6 +249,7 @@ TS;
         return [
             'total' => count($statements),
             'perTable' => QueryLog::selectsPerTable($statements),
+            'rowsPerTable' => QueryLog::rowsFetchedPerTable($entries),
             'links' => $links,
             'records' => $records,
         ];

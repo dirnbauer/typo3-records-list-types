@@ -17,9 +17,9 @@ final class QueryLogConnection extends AbstractConnectionMiddleware
 
     public function query(string $sql): Result
     {
-        QueryLog::record($sql);
+        $index = QueryLog::record($sql);
 
-        return parent::query($sql);
+        return new QueryLogResult(parent::query($sql), $index);
     }
 
     public function exec(string $sql): int|string
