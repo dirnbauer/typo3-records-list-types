@@ -832,5 +832,32 @@
         <target>Modifica le colonne mostrate</target>
       </segment>
     </unit>
+    <unit id="filter.warning.unknownType">
+      <notes>
+        <note>Warning in the filter panel when a configured filter uses an unsupported type; {filter} is the filter identifier and {type} is the configured type.</note>
+      </notes>
+      <segment state="translated">
+        <source>Filter “{filter}” was skipped because type “{type}” is not supported.</source>
+        <target>Il filtro «{filter}» è stato ignorato perché il tipo «{type}» non è supportato.</target>
+      </segment>
+    </unit>
+    <unit id="filter.warning.noStaticOptions">
+      <notes>
+        <note>Warning in the filter panel when a select filter references a field without static options; {filter} is the filter identifier and {field} is the field name.</note>
+      </notes>
+      <segment state="translated">
+        <source>Filter “{filter}” was skipped because field “{field}” defines no static options.</source>
+        <target>Il filtro «{filter}» è stato ignorato perché il campo «{field}» non definisce opzioni statiche.</target>
+      </segment>
+    </unit>
+    <unit id="filter.warning.noDatabaseColumn">
+      <notes>
+        <note>Warning in the filter panel when a configured filter references a field without a database column; {filter} is the filter identifier and {field} is the field name.</note>
+      </notes>
+      <segment state="translated">
+        <source>Filter “{filter}” was skipped because field “{field}” has no database column.</source>
+        <target>Il filtro «{filter}» è stato ignorato perché il campo «{field}» non ha una colonna nel database.</target>
+      </segment>
+    </unit>
   </file>
 </xliff>

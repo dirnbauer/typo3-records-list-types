@@ -829,5 +829,32 @@
         <target>Angezeigte Spalten bearbeiten</target>
       </segment>
     </unit>
+    <unit id="filter.warning.unknownType">
+      <notes>
+        <note>Warning in the filter panel when a configured filter uses an unsupported type; {filter} is the filter identifier and {type} is the configured type.</note>
+      </notes>
+      <segment state="final">
+        <source>Filter “{filter}” was skipped because type “{type}” is not supported.</source>
+        <target>Der Filter „{filter}“ wurde übersprungen, da der Typ „{type}“ nicht unterstützt wird.</target>
+      </segment>
+    </unit>
+    <unit id="filter.warning.noStaticOptions">
+      <notes>
+        <note>Warning in the filter panel when a select filter references a field without static options; {filter} is the filter identifier and {field} is the field name.</note>
+      </notes>
+      <segment state="final">
+        <source>Filter “{filter}” was skipped because field “{field}” defines no static options.</source>
+        <target>Der Filter „{filter}“ wurde übersprungen, da das Feld „{field}“ keine statischen Optionen definiert.</target>
+      </segment>
+    </unit>
+    <unit id="filter.warning.noDatabaseColumn">
+      <notes>
+        <note>Warning in the filter panel when a configured filter references a field without a database column; {filter} is the filter identifier and {field} is the field name.</note>
+      </notes>
+      <segment state="final">
+        <source>Filter “{filter}” was skipped because field “{field}” has no database column.</source>
+        <target>Der Filter „{filter}“ wurde übersprungen, da das Feld „{field}“ keine Datenbankspalte hat.</target>
+      </segment>
+    </unit>
   </file>
 </xliff>

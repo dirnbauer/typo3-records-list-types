@@ -323,6 +323,64 @@ final class RecordFilterStateServiceTest extends TestCase
         );
     }
 
+    #[Test]
+    public function extractValidatedValuesIgnoresInvalidValuesAndDisallowedCategories(): void
+    {
+        $filters = [
+            ['id' => 'title', 'type' => 'text'],
+            ['id' => 'hidden', 'type' => 'boolean'],
+            [
+                'id' => 'status',
+                'type' => 'select',
+                'options' => [
+                    ['value' => '', 'label' => 'Any'],
+                    ['value' => 'draft', 'label' => 'Draft'],
+                    ['value' => '01', 'label' => 'Leading zero'],
+                ],
+            ],
+            ['id' => 'dateRange', 'type' => 'dateRange'],
+            [
+                'id' => 'categories',
+                'type' => 'category',
+                'options' => [
+                    ['value' => '', 'label' => 'Any'],
+                    ['value' => '10,11', 'label' => 'Allowed (Erlaubt)'],
+                ],
+            ],
+        ];
+
+        $subject = $this->createSubject();
+
+        self::assertSame(
+            [],
+            $subject->extractValidatedValues($filters, [
+                'title' => '   ',
+                'hidden' => '1 OR 1=1',
+                'status' => 'unknown',
+                'dateRange' => ['from' => '2026-02-30', 'to' => 'not-a-date'],
+                'categories' => '99',
+                'unknownFilter' => '1',
+            ]),
+        );
+
+        self::assertSame(
+            [
+                'title' => 'needle',
+                'hidden' => '1',
+                'status' => '01',
+                'dateRange' => ['from' => '2026-05-01', 'to' => ''],
+                'categories' => '10,11',
+            ],
+            $subject->extractValidatedValues($filters, [
+                'title' => '  needle  ',
+                'hidden' => '1',
+                'status' => '01',
+                'dateRange' => ['from' => '2026-05-01', 'to' => 'invalid'],
+                'categories' => '10,99,11,bad',
+            ]),
+        );
+    }
+
     /**
      * @param array<string, mixed> $queryParams
      */
