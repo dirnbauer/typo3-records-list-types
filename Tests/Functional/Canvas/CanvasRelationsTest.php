@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Tests\Functional\Canvas;
 
 use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 
@@ -613,6 +614,67 @@ TS;
         $this->switchWorkspace(self::WORKSPACE);
         self::assertSame([], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
         $this->switchWorkspace(self::LIVE);
+    }
+
+    #[Test]
+    public function workspaceMmReaderIgnoresOppositeFieldPointingToRemovedOrNonMatchingLocalField(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        $cat = $this->add('sys_category', 'legacy', ['title' => 'Legacy Category'], self::SECOND_STORAGE);
+        $content = $this->add('tt_content', 'article', [
+            'header' => 'Article',
+            'CType' => 'text',
+            'categories' => (string)$cat,
+        ], self::SECOND_STORAGE);
+
+        // Sanity check: while sys_category.items exists, the edge appears in WORKSPACE.
+        $this->switchWorkspace(self::WORKSPACE);
+        self::assertSame([
+            ['tt_content:' . $content, 'sys_category:' . $cat, 'Categories'],
+        ], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
+
+        $tcaSchemaFactory = $this->get(TcaSchemaFactory::class);
+        $originalTca = $GLOBALS['TCA'];
+        self::assertIsArray($originalTca);
+
+        try {
+            // Case 1: local field sys_category.items removed from TCA while tt_content.categories
+            // still declares MM_opposite_field = items and old sys_category_record_mm rows remain.
+            $removedLocalFieldTca = $originalTca;
+            unset($removedLocalFieldTca['sys_category']['columns']['items']);
+            $GLOBALS['TCA'] = $removedLocalFieldTca;
+            $tcaSchemaFactory->rebuild($removedLocalFieldTca);
+
+            $this->switchWorkspace(self::LIVE);
+            self::assertSame([], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
+
+            $this->switchWorkspace(self::WORKSPACE);
+            self::assertSame(
+                [],
+                $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)),
+                'Workspace MM reader must not emit an edge when the local MM_opposite_field no longer exists.',
+            );
+
+            // Case 2: local field sys_category.items repurposed to a non-MM column.
+            $repurposedLocalFieldTca = $originalTca;
+            $repurposedLocalFieldTca['sys_category']['columns']['items'] = [
+                'label' => 'Repurposed items',
+                'config' => ['type' => 'input'],
+            ];
+            $GLOBALS['TCA'] = $repurposedLocalFieldTca;
+            $tcaSchemaFactory->rebuild($repurposedLocalFieldTca);
+
+            self::assertSame(
+                [],
+                $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)),
+                'Workspace MM reader must not emit an edge when the local field no longer uses the same MM table.',
+            );
+        } finally {
+            $GLOBALS['TCA'] = $originalTca;
+            $tcaSchemaFactory->rebuild($originalTca);
+            $this->switchWorkspace(self::LIVE);
+        }
     }
 
     /**

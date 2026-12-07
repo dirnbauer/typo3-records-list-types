@@ -1431,16 +1431,17 @@ final readonly class RecordRelationGraphService implements SingletonInterface
     private function isMatchingLocalMmField(string $localTable, string $localField, string $mmTable): bool
     {
         if (!$this->tcaSchemaFactory->has($localTable)) {
-            return true;
+            return false;
         }
         $localSchema = $this->tcaSchemaFactory->get($localTable);
         if (!$localSchema->hasField($localField)) {
-            return true;
+            return false;
         }
         $localConfig = $localSchema->getField($localField)->getConfiguration();
         $localMmTable = is_string($localConfig['MM'] ?? null) ? trim($localConfig['MM']) : '';
+        $localOppositeField = is_string($localConfig['MM_opposite_field'] ?? null) ? trim($localConfig['MM_opposite_field']) : '';
 
-        return $localMmTable === '' || $localMmTable === $mmTable;
+        return $localMmTable === $mmTable && $localOppositeField === '';
     }
 
     /**
