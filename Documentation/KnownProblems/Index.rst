@@ -163,7 +163,8 @@ database backend.
 .. _known-problems-recordlist-filter-provider:
 
 Limitations of the ``recordlist_filter`` provider
-=================================================
+==========================================
+
 
 When :typoscript:`mod.web_list.filters.provider` is switched to
 ``recordlist_filter`` (``georgringer/recordlist-filter`` 0.1.0), three
@@ -183,6 +184,22 @@ limitations apply:
     records.
 
 See :ref:`configuration-filters-providers` for configuration details.
+=======
+.. _known-problems-canvas-relations-workspace-local-mm:
+
+Canvas relations edited from the local side of an opposite-side MM relation in a workspace
+==========================================================================================
+
+In a workspace, TYPO3's reference index can keep removed category assignments
+on the local side (:sql:`sys_category.items`). The Canvas view therefore reads
+opposite-side MM relations directly from the MM table for the row shown for
+each categorized record, matching the category filter.
+
+If an editor removes an assignment in a workspace by editing the category
+record's ``items`` field instead of the categorized record itself, the live
+record's MM row stays unchanged and the line remains visible in that workspace
+until the categorized record is edited or the workspace is published. Editing
+categories on the categorized record works as expected.
 
 .. _known-problems-accessibility:
 
