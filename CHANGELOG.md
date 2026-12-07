@@ -4,73 +4,66 @@ All notable changes to this project are documented in this file.
 
 ## 2.0.4 — 2026-12-07
 
+A release for the record filters. They had no functional tests; an audit with
+419 new ones confirmed 21 defects, which this release fixes. Two of them let a
+backend user learn things they may not see.
+
+### Security
+
+- Filters respect field permissions. A filter on a field the backend user may
+  not read (an exclude field without permission) is neither offered nor applied,
+  and the text filter no longer searches such fields. Before, a restricted
+  editor could probe the values of hidden fields.
+- The category filter only offers categories the user may see: the editor's
+  category mounts with their sub-categories and page read access are respected,
+  and versions of other workspaces no longer appear. Before, draft titles of
+  categories were offered to everyone, also in the live workspace. A submitted
+  category that is not among the offered ones is ignored.
+
 ### Fixed
 
-- **Workspace-aware SQL for record filters, search, counts, and sorting:**
-  Replaced the deferred PHP filter and search matchers with overlay-aware SQL
-  (`WorkspaceOverlaySqlUtility`, `RecordFilterQueryService`,
-  `AlternativeDatabaseRecordList`). Record filters now evaluate workspace rows
-  and version-specific category relations accurately in every view — including
-  the classic List View, user-preference views, and Page TSconfig defaults —
-  while keeping query counts bounded by page size. Alternative views also apply
-  overlay-aware SQL to search (using Core's `makeSearchConstraints()` instead
-  of removed `ctrl.searchFields`), explicit and default sorting (preserving
-  cleared `NULL` values and breaking ties deterministically on the displayed
-  UID), and counts (excluding moved-away live rows and translated subpages of
-  `pages`).
-- **Filter state across navigation and exports:** Forward active `recordFilters`
-  through `DatabaseRecordList::setOverrideUrlParameters()` for Records module
-  requests (preserving filters on classic List View pagination, sorting, and
-  edit return URLs without affecting ElementBrowser/LinkHandler), override
-  `createModuleUri()` and `buildListUrl()` so docheader toggles and the
-  language selector keep filters and `displayMode`, clamp out-of-range page
-  pointers to the last page, and forward active filter values from the rendered
-  list into Core's download modal form via `RecordFilters.js` so CSV/JSON
-  exports match the filtered list.
-- **Schema, permission, and input validation:** Verify that configured filter
-  fields exist as real database columns and respect `tables_select` and
-  `non_exclude_fields`; validate submitted values against configured options
-  and permitted categories (ignoring invalid values instead of casting or
-  failing); bind parameters by database column type so string codes such as
-  `"01"` and `"1"` stay distinct; add an explicit `ESCAPE` clause to `LIKE`
-  comparisons; include the full end day on native `datetime` columns and
-  exclude undated (`0` / `NULL`) rows from date ranges.
-- **Category filter options:** Restrict options by workspace overlay (keeping
-  the live UID as value and showing draft titles), page read access, and
-  category mounts including sub-categories; cache options once per request and
-  remove the silent 1,000-row cap.
-- **Translations:** Match records when either the default-language record or a
-  connected translation in a selected, permitted language satisfies active
-  filters (and workspace search in alternative views), matching TYPO3 Core's
-  search behavior.
-- **Filter panel visibility and warnings:** Do not render an empty filter panel
-  when a table has no usable filters; surface configuration warnings for
-  unsupported filter types, select fields without static TCA items, and fields
-  without a database column (never for missing field permissions); report
-  empty-state messages as filtered only when at least one configured filter is
-  active.
-- **`ViewTypeRegistry` partial TSconfig overrides:** Merging TSconfig onto a
-  built-in or event-registered view type now overrides only explicitly set keys
-  instead of replacing defaults (such as stylesheet, icon, label, and `builtin`)
-  with generic fallbacks when setting e.g.
-  `mod.web_list.viewMode.types.grid.itemsPerPage = 100`.
-- **Template multi-record-selection attributes & PHPStan:** Remove stray
-  backslash-escaped quotes (`\"true\"`) in Grid, Compact, and Teaser Fluid
-  templates and resolve two PHPStan 2.4 nullability errors in
-  `RecordListController`.
+- Classic List View: paging, column sorting and returning from an edit form
+  keep the active filter. Before, page 2 of a filtered list was page 2 of the
+  unfiltered list.
+- The docheader toggles ("Show search", "Show clipboard") and the language
+  selector keep the filter and the view in every view.
+- Downloads export the filtered records. Before, the button announced the
+  filtered number and the file contained the whole table.
+- Workspaces: filters, sorting and counts work on the record as the workspace
+  shows it, in every view including the classic List View. The category filter
+  uses the categories of the workspace version, and the search box of the
+  Grid, Compact and Teaser views searches all searchable fields again (it had
+  been reduced to label and uid since TYPO3 14 removed `ctrl.searchFields`).
+  A filtered workspace page no longer runs thousands of queries.
+- Translations: a record is found when one of its connected translations in
+  the selected languages matches, as the core search does.
+- Date ranges on native `DATETIME` columns include the whole end day, and a
+  range with only an end date no longer lists every record without a date.
+- Select filters keep "01" and "1" apart on string columns; values that do not
+  belong to a filter are ignored instead of being cast or causing a database
+  error.
+- Text filters find values that contain `%` or `_` on SQLite.
+- A filter on a TCA field without a database column is not offered, and the
+  filter panel reports filters that were dropped for a configuration reason
+  (unknown type, select without static items, no database column).
+- No empty filter box for a table without filters; a pointer beyond the last
+  page shows the last page; the `pages` list counts the rows it shows.
+- TSconfig for a built-in view type, for example
+  `mod.web_list.viewMode.types.grid.itemsPerPage = 100`, no longer removes that
+  view's stylesheet, icon and label.
+- The Grid, Compact and Teaser templates rendered the multi-record-selection
+  attribute with a literal `\"true\"`; two PHPStan errors in the controller.
 
 ### Changed
 
-- **Uniform translation matching:** Every filter type (including `hidden`) now
-  lists a record when its default-language row or any selected, permitted
-  connected translation matches.
-- **Invalid filter values:** Invalid or disallowed filter values (for example
-  non-boolean strings or unpermitted category UIDs) are ignored instead of
-  returning an empty list or triggering database type errors.
-- **Consistent non-ASCII text matching:** Because LIVE and workspace queries
-  use the same SQL path, text filtering behaves identically in LIVE and
-  workspaces on every database (on SQLite, built-in `LOWER()` / `LIKE` folds
-  ASCII letters only; documented in Known Problems).
+- "Hidden" and every other filter type also list a record whose connected
+  translation matches, not only records whose default-language row matches.
+- Non-admin users need the field permission for a category field (TYPO3 marks
+  category fields as exclude fields, for example `tt_content:categories`) to
+  get the category filter.
+- On SQLite, text filters fold ASCII letters only (a limit of SQLite's
+  `LOWER()` and `LIKE`); the result is now the same in the live workspace and
+  in workspaces on every database.
 
 ## 2.0.3 — 2026-11-20
 
