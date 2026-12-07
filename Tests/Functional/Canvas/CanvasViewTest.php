@@ -642,36 +642,130 @@ TS;
     #[Test]
     public function listViewUrlPreservesFiltersSearchLevelsSortingAndPaging(): void
     {
-        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
-        $this->add('tt_content', 'item', ['header' => 'Alpha Element', 'CType' => 'text'], self::SECOND_STORAGE);
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG . "\n" . <<<'TS'
+mod.web_list.itemsLimitSingleTable = 2
+mod.web_list.viewMode.types.canvas.itemsPerPage = 2
+TS);
+        $uidA = $this->add('tt_content', 'alphaA', ['header' => 'Alpha A', 'CType' => 'text', 'hidden' => 0], self::SECOND_STORAGE);
+        $uidB = $this->add('tt_content', 'alphaB', ['header' => 'Alpha B', 'CType' => 'text', 'hidden' => 0], self::SECOND_STORAGE);
+        $uidC = $this->add('tt_content', 'alphaC', ['header' => 'Alpha C', 'CType' => 'text', 'hidden' => 0], self::SECOND_STORAGE);
+        $uidD = $this->add('tt_content', 'alphaD', ['header' => 'Alpha D', 'CType' => 'text', 'hidden' => 0], self::SECOND_STORAGE);
+        $this->add('tt_content', 'alphaHidden', ['header' => 'Alpha Z', 'CType' => 'text', 'hidden' => 1], self::SECOND_STORAGE);
+        $this->add('tt_content', 'betaVisible', ['header' => 'Beta', 'CType' => 'text', 'hidden' => 0], self::SECOND_STORAGE);
 
-        $rendered = $this->renderList(self::SECOND_STORAGE, [
+        // 1. Descending sort on page 2 -> [Alpha D, Alpha C] on page 1, [Alpha B, Alpha A] on page 2.
+        $renderedDesc = $this->renderList(self::SECOND_STORAGE, [
             'displayMode' => 'canvas',
             'table' => 'tt_content',
             'searchTerm' => 'Alpha',
             'search_levels' => '2',
+            'filters' => '1',
             'pointer' => ['tt_content' => '2'],
-            'recordFilters' => ['tt_content' => ['CType' => ['text']]],
-            'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']],
+            'recordFilters' => ['tt_content' => ['hidden' => '0']],
+            'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'desc']],
             'sortingMode' => ['tt_content' => 'field'],
         ]);
 
-        $payload = $this->extractCanvasPayload($rendered->html);
-        $listViewUrl = $this->asString($payload['listViewUrl'] ?? null);
-        self::assertNotSame('', $listViewUrl);
+        $payloadDesc = $this->extractCanvasPayload($renderedDesc->html);
+        $canvasDescUids = array_map(
+            static fn(array $r): int => is_numeric($r['uid'] ?? null) ? (int)$r['uid'] : 0,
+            $this->asList($this->zonesByTable($payloadDesc)['tt_content']['records'] ?? null),
+        );
+        self::assertSame([$uidB, $uidA], $canvasDescUids);
 
-        $queryString = (string)parse_url($listViewUrl, PHP_URL_QUERY);
-        parse_str($queryString, $query);
+        $listViewUrlDesc = $this->asString($payloadDesc['listViewUrl'] ?? null);
+        self::assertNotSame('', $listViewUrlDesc);
 
-        self::assertSame((string)self::SECOND_STORAGE, $query['id'] ?? null);
-        self::assertSame('list', $query['displayMode'] ?? null);
-        self::assertSame('tt_content', $query['table'] ?? null);
-        self::assertSame('Alpha', $query['searchTerm'] ?? null);
-        self::assertSame('2', $query['search_levels'] ?? null);
-        self::assertSame(['tt_content' => '2'], $query['pointer'] ?? null);
-        self::assertSame(['tt_content' => ['CType' => ['text']]], $query['recordFilters'] ?? null);
-        self::assertSame(['tt_content' => ['field' => 'header', 'direction' => 'asc']], $query['sort'] ?? null);
-        self::assertSame(['tt_content' => 'field'], $query['sortingMode'] ?? null);
+        $queryDesc = [];
+        parse_str((string)parse_url($listViewUrlDesc, PHP_URL_QUERY), $queryDesc);
+
+        self::assertSame((string)self::SECOND_STORAGE, $queryDesc['id'] ?? null);
+        self::assertSame('list', $queryDesc['displayMode'] ?? null);
+        self::assertSame('tt_content', $queryDesc['table'] ?? null);
+        self::assertSame('Alpha', $queryDesc['searchTerm'] ?? null);
+        self::assertSame('2', $queryDesc['search_levels'] ?? null);
+        self::assertSame('1', $queryDesc['filters'] ?? null);
+        self::assertSame(['tt_content' => ['hidden' => '0']], $queryDesc['recordFilters'] ?? null);
+        self::assertSame('2', $queryDesc['pointer'] ?? null);
+        self::assertSame('header', $queryDesc['sortField'] ?? null);
+        self::assertSame('1', $queryDesc['sortRev'] ?? null);
+        self::assertArrayNotHasKey('sort', $queryDesc);
+        self::assertArrayNotHasKey('sortingMode', $queryDesc);
+
+        $followedDescQuery = $this->asAssoc($queryDesc);
+        unset($followedDescQuery['id']);
+        $followedDesc = $this->renderList(self::SECOND_STORAGE, $followedDescQuery);
+        self::assertSame([$uidB, $uidA], $followedDesc->uids('tt_content'));
+
+        // 2. Ascending sort on page 2 -> [Alpha A, Alpha B] on page 1, [Alpha C, Alpha D] on page 2.
+        $renderedAsc = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+            'searchTerm' => 'Alpha',
+            'search_levels' => '2',
+            'filters' => '1',
+            'pointer' => ['tt_content' => '2'],
+            'recordFilters' => ['tt_content' => ['hidden' => '0']],
+            'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']],
+            'sortingMode' => ['tt_content' => 'field'],
+        ]);
+        $listViewUrlAsc = $this->asString($this->extractCanvasPayload($renderedAsc->html)['listViewUrl'] ?? null);
+        $queryAsc = [];
+        parse_str((string)parse_url($listViewUrlAsc, PHP_URL_QUERY), $queryAsc);
+
+        self::assertSame('2', $queryAsc['pointer'] ?? null);
+        self::assertSame('header', $queryAsc['sortField'] ?? null);
+        self::assertSame('0', $queryAsc['sortRev'] ?? null);
+        self::assertArrayNotHasKey('sort', $queryAsc);
+        self::assertArrayNotHasKey('sortingMode', $queryAsc);
+
+        $followedAscQuery = $this->asAssoc($queryAsc);
+        unset($followedAscQuery['id']);
+        $followedAsc = $this->renderList(self::SECOND_STORAGE, $followedAscQuery);
+        self::assertSame([$uidC, $uidD], $followedAsc->uids('tt_content'));
+
+        // 3. Manual sorting mode omits sortField/sortRev so core List view preserves manual ordering.
+        $renderedManual = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+            'sortingMode' => ['tt_content' => 'manual'],
+        ]);
+        $queryManual = [];
+        parse_str(
+            (string)parse_url(
+                $this->asString($this->extractCanvasPayload($renderedManual->html)['listViewUrl'] ?? null),
+                PHP_URL_QUERY,
+            ),
+            $queryManual,
+        );
+        self::assertArrayNotHasKey('sortField', $queryManual);
+        self::assertArrayNotHasKey('sortRev', $queryManual);
+        self::assertArrayNotHasKey('sort', $queryManual);
+        self::assertArrayNotHasKey('sortingMode', $queryManual);
+
+        // 4. Unreadable exclude sort field for a non-admin editor is dropped, not forwarded to List view.
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,tt_content';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $renderedForbiddenSort = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+            'sort' => ['tt_content' => ['field' => 'subheader', 'direction' => 'desc']],
+            'sortingMode' => ['tt_content' => 'field'],
+        ]);
+        $queryForbidden = [];
+        parse_str(
+            (string)parse_url(
+                $this->asString($this->extractCanvasPayload($renderedForbiddenSort->html)['listViewUrl'] ?? null),
+                PHP_URL_QUERY,
+            ),
+            $queryForbidden,
+        );
+        self::assertArrayNotHasKey('sortField', $queryForbidden);
+        self::assertArrayNotHasKey('sortRev', $queryForbidden);
+        self::assertArrayNotHasKey('sort', $queryForbidden);
+        self::assertArrayNotHasKey('sortingMode', $queryForbidden);
     }
 
     /**

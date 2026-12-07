@@ -10,6 +10,7 @@ use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Localization\LanguageService;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
+use TYPO3\CMS\Core\Pagination\PaginatorInterface;
 use Webconsulting\RecordsListTypes\Constants;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasConfigurationService;
@@ -124,7 +125,7 @@ final readonly class CanvasViewVariablesListener
             ],
             'zones' => $zones,
             'notices' => $layoutState['notices'],
-            'listViewUrl' => $this->buildListViewUrl($pageId, $currentTable, $searchTerm, $request),
+            'listViewUrl' => $this->buildListViewUrl($pageId, $currentTable, $searchTerm, $tableData, $request),
         ]);
     }
 
@@ -152,10 +153,22 @@ final readonly class CanvasViewVariablesListener
         }
     }
 
+    /**
+     * Build the "List view" switch URL for core's classic RecordListController.
+     *
+     * Core's List view reads scalar `pointer`, `sortField`, and `sortRev`
+     * parameters rather than the per-table array parameters (`pointer[table]`,
+     * `sort[table][field]`, `sortingMode[table]`) used by alternative views.
+     * In single-table mode, translate the active table's already-validated
+     * sorting and page number from `$tableData` into core's scalar format.
+     *
+     * @param array<mixed, mixed> $tableData
+     */
     private function buildListViewUrl(
         int $pageId,
         string $table,
         string $searchTerm,
+        array $tableData,
         ServerRequestInterface $request,
     ): string {
         $params = array_replace(
@@ -165,8 +178,29 @@ final readonly class CanvasViewVariablesListener
                 'displayMode' => Constants::DEFAULT_VIEW_MODE,
             ],
         );
+        unset($params['pointer'], $params['sort'], $params['sortingMode'], $params['sortField'], $params['sortRev']);
+
         if ($table !== '') {
             $params['table'] = $table;
+            $activeEntry = $this->findTableDataEntry($tableData, $table);
+            if ($activeEntry !== null) {
+                $sortingMode = ArrayUtility::stringValue($activeEntry['sortingMode'] ?? null);
+                $hasSortbyField = (bool)($activeEntry['hasSortbyField'] ?? false);
+                $sortField = ArrayUtility::stringValue($activeEntry['sortField'] ?? null);
+                $sortDirection = strtolower(ArrayUtility::stringValue($activeEntry['sortDirection'] ?? null));
+                if ($sortField !== '' && !($sortingMode === 'manual' && $hasSortbyField)) {
+                    $params['sortField'] = $sortField;
+                    $params['sortRev'] = $sortDirection === 'desc' ? '1' : '0';
+                }
+
+                $paginator = $activeEntry['paginator'] ?? null;
+                if ($paginator instanceof PaginatorInterface) {
+                    $currentPage = $paginator->getCurrentPageNumber();
+                    if ($currentPage > 1) {
+                        $params['pointer'] = (string)$currentPage;
+                    }
+                }
+            }
         } else {
             unset($params['table']);
         }
@@ -179,6 +213,25 @@ final readonly class CanvasViewVariablesListener
         } catch (\Exception) {
             return '';
         }
+    }
+
+    /**
+     * @param array<mixed, mixed> $tableData
+     * @return array<string, mixed>|null
+     */
+    private function findTableDataEntry(array $tableData, string $tableName): ?array
+    {
+        foreach ($tableData as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $typedEntry = ArrayUtility::stringKeyArray($entry);
+            if (ArrayUtility::stringValue($typedEntry['tableName'] ?? null) === $tableName) {
+                return $typedEntry;
+            }
+        }
+
+        return null;
     }
 
     /**
