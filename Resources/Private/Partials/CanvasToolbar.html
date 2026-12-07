@@ -1,0 +1,207 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers"
+      xmlns:core="http://typo3.org/ns/TYPO3/CMS/Core/ViewHelpers"
+      data-namespace-typo3-fluid="true">
+
+<f:comment>
+    Toolbar of the canvas view. It sits above the surface and is never zoomed.
+
+    Everything marked `canvasview-enhanced` needs the canvas script and is
+    hidden while the zones are a plain card grid.
+
+    Arguments:
+    - canvas: the canvas variable of the view (config, zones, listViewUrl,
+              activeFilterCount, resetAllFiltersUrl)
+</f:comment>
+
+<div class="canvasview-toolbar">
+    <div class="canvasview-toolbar__row">
+        <div class="canvasview-filter canvasview-enhanced"
+             role="search"
+             aria-label="{f:translate(key: 'records_list_types.messages:canvas.filter')}">
+            <label class="visually-hidden" for="canvasview-filter-input">
+                <f:translate key="records_list_types.messages:canvas.filter.input" />
+            </label>
+            <input type="search"
+                   class="form-control form-control-sm canvasview-filter__input"
+                   id="canvasview-filter-input"
+                   placeholder="{f:translate(key: 'records_list_types.messages:canvas.filter.input')}"
+                   autocomplete="off"
+                   spellcheck="false"
+                   aria-describedby="canvasview-filter-count"
+                   data-canvas-filter-input />
+            <span class="canvasview-filter__count" id="canvasview-filter-count" data-canvas-filter-count></span>
+            <button type="button"
+                    class="btn btn-default btn-sm"
+                    title="{f:translate(key: 'records_list_types.messages:canvas.filter.next')}"
+                    aria-label="{f:translate(key: 'records_list_types.messages:canvas.filter.next')}"
+                    data-canvas-action="next-match"
+                    disabled="disabled">
+                <core:icon identifier="actions-chevron-down" size="small" />
+            </button>
+        </div>
+
+        <f:comment>State chips of the quick filter. The script fills in the counts and hides a chip without cards.</f:comment>
+        <div class="canvasview-states canvasview-enhanced"
+             role="group"
+             aria-label="{f:translate(key: 'records_list_types.messages:canvas.filter.states')}">
+            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--visible" aria-pressed="false" data-canvas-state="visible">
+                <span class="canvasview-chip__dot" aria-hidden="true"></span>
+                <f:translate key="records_list_types.messages:state.visible" />
+                <span class="canvasview-chip__count" data-canvas-state-count></span>
+            </button>
+            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--hidden" aria-pressed="false" data-canvas-state="hidden">
+                <span class="canvasview-chip__dot" aria-hidden="true"></span>
+                <f:translate key="records_list_types.messages:state.hidden" />
+                <span class="canvasview-chip__count" data-canvas-state-count></span>
+            </button>
+            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--scheduled" aria-pressed="false" data-canvas-state="scheduled">
+                <span class="canvasview-chip__dot" aria-hidden="true"></span>
+                <f:translate key="records_list_types.messages:canvas.state.scheduled" />
+                <span class="canvasview-chip__count" data-canvas-state-count></span>
+            </button>
+            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--expired" aria-pressed="false" data-canvas-state="expired">
+                <span class="canvasview-chip__dot" aria-hidden="true"></span>
+                <f:translate key="records_list_types.messages:canvas.state.expired" />
+                <span class="canvasview-chip__count" data-canvas-state-count></span>
+            </button>
+            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--workspace" aria-pressed="false" data-canvas-state="workspace">
+                <span class="canvasview-chip__dot" aria-hidden="true"></span>
+                <f:translate key="records_list_types.messages:canvas.state.workspace" />
+                <span class="canvasview-chip__count" data-canvas-state-count></span>
+            </button>
+        </div>
+
+        <div class="canvasview-toolbar__group canvasview-toolbar__group--end">
+            <div class="canvasview-relations canvasview-enhanced"
+                 role="radiogroup"
+                 aria-labelledby="canvasview-relations-label">
+                <span class="canvasview-toolbar__label" id="canvasview-relations-label">
+                    <f:translate key="records_list_types.messages:canvas.relations" />
+                </span>
+                <div class="btn-group">
+                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
+                           {f:if(condition: '{canvas.config.relationsMode} == \'off\'', then: 'checked')} />
+                    <label class="btn btn-default btn-sm" for="canvasview-relations-off">
+                        <f:translate key="records_list_types.messages:canvas.relations.off" />
+                    </label>
+                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
+                           {f:if(condition: '{canvas.config.relationsMode} == \'selected\'', then: 'checked')} />
+                    <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
+                        <f:translate key="records_list_types.messages:canvas.relations.selected" />
+                    </label>
+                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
+                           {f:if(condition: '{canvas.config.relationsMode} == \'all\'', then: 'checked')} />
+                    <label class="btn btn-default btn-sm" for="canvasview-relations-all">
+                        <f:translate key="records_list_types.messages:canvas.relations.all" />
+                    </label>
+                </div>
+            </div>
+
+            <f:if condition="{canvas.config.canArrange}">
+                <div class="canvasview-arrange canvasview-enhanced">
+                    <button type="button"
+                            class="btn btn-default btn-sm"
+                            aria-pressed="false"
+                            aria-describedby="canvasview-arrange-hint"
+                            data-canvas-action="arrange">
+                        <core:icon identifier="actions-move" size="small" />
+                        <f:translate key="records_list_types.messages:canvas.arrange" />
+                    </button>
+                    <button type="button"
+                            class="btn btn-default btn-sm"
+                            data-canvas-action="reset"
+                            hidden="hidden">
+                        <core:icon identifier="actions-undo" size="small" />
+                        <f:translate key="records_list_types.messages:canvas.arrange.reset" />
+                    </button>
+                </div>
+            </f:if>
+
+            <span class="badge badge-info" title="{f:translate(key: 'records_list_types.messages:canvas.beta.title')}">
+                <f:translate key="records_list_types.messages:canvas.beta" />
+            </span>
+
+            <f:if condition="{canvas.activeFilterCount} && {canvas.resetAllFiltersUrl}">
+                <a class="btn btn-default btn-sm" href="{canvas.resetAllFiltersUrl}">
+                    <core:icon identifier="actions-close" size="small" />
+                    <f:translate key="records_list_types.messages:canvas.filters.resetAll" />
+                </a>
+            </f:if>
+
+            <f:if condition="{canvas.listViewUrl}">
+                <a class="btn btn-default btn-sm" href="{canvas.listViewUrl}">
+                    <core:icon identifier="actions-viewmode-list" size="small" />
+                    <f:translate key="records_list_types.messages:viewMode.list" />
+                </a>
+            </f:if>
+        </div>
+    </div>
+
+    <div class="canvasview-toolbar__row canvasview-enhanced">
+        <f:comment>One chip per table: collapses the zone to its header.</f:comment>
+        <div class="canvasview-tables"
+             role="group"
+             aria-label="{f:translate(key: 'records_list_types.messages:canvas.tables')}">
+            <f:for each="{canvas.zones}" as="zone">
+                <button type="button"
+                        class="canvasview-chip canvasview-chip--table"
+                        title="{f:translate(key: 'records_list_types.messages:canvas.zone.toggle')}"
+                        aria-expanded="true"
+                        aria-controls="canvasview-zone-cards-{zone.tableName}"
+                        data-canvas-action="collapse"
+                        data-zone="{zone.id}">
+                    <core:icon identifier="{zone.table.tableIcon}" size="small" />
+                    <span class="canvasview-chip__text">{zone.title}</span>
+                    <span class="canvasview-chip__count">{zone.shownCount}</span>
+                </button>
+            </f:for>
+        </div>
+
+        <f:comment>
+            Selection bar: title, state and record actions of the selected card.
+            The script moves the card's own action element in here and back.
+        </f:comment>
+        <div class="canvasview-selection" data-canvas-selection>
+            <p class="canvasview-selection__empty" data-canvas-selection-empty>
+                <f:translate key="records_list_types.messages:canvas.selection.empty" />
+            </p>
+            <f:comment>Shown instead while Arrange mode is paused; it also describes the Arrange button.</f:comment>
+            <f:if condition="{canvas.config.canArrange}">
+                <p class="canvasview-selection__empty" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
+                    <f:translate key="records_list_types.messages:canvas.arrange.hint" />
+                </p>
+            </f:if>
+            <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
+                <span class="canvasview-selection__title" data-canvas-selection-title></span>
+                <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
+                <div class="canvasview-selection__actions"
+                     role="group"
+                     aria-label="{f:translate(key: 'records_list_types.messages:canvas.selection.actions')}"
+                     data-canvas-selection-actions></div>
+                <button type="button"
+                        class="btn btn-default btn-sm"
+                        data-canvas-action="move"
+                        hidden="hidden">
+                    <core:icon identifier="actions-move" size="small" />
+                    <f:translate key="records_list_types.messages:canvas.arrange.move" />
+                </button>
+                <button type="button"
+                        class="btn btn-default btn-sm"
+                        title="{f:translate(key: 'records_list_types.messages:canvas.selection.clear')}"
+                        aria-label="{f:translate(key: 'records_list_types.messages:canvas.selection.clear')}"
+                        data-canvas-action="deselect">
+                    <core:icon identifier="actions-close" size="small" />
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <f:comment>Single-table canvas: pagination as in the other views, outside the surface.</f:comment>
+    <f:if condition="{canvas.config.isSingleTable}">
+        <f:for each="{canvas.zones}" as="zone">
+            <f:render partial="Pagination" arguments="{paginator: zone.table.paginator, pagination: zone.table.pagination, paginationUrl: zone.table.paginationUrl, tableName: zone.tableName, position: 'top'}" />
+        </f:for>
+    </f:if>
+</div>
+
+</html>

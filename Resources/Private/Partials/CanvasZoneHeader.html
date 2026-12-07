@@ -1,0 +1,134 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers"
+      xmlns:core="http://typo3.org/ns/TYPO3/CMS/Core/ViewHelpers"
+      data-namespace-typo3-fluid="true">
+
+<f:comment>
+    Header of a canvas zone: table icon and title, count, state summary and
+    the actions of the table. On the canvas it is drawn at reading size at
+    every zoom and is the handle that moves the whole zone in Arrange mode.
+
+    Arguments:
+    - zone: id, tableName, title, table (tableData entry), shownCount,
+            totalCount, hasMore, stateSummary, filters.activeCount, filterUrl,
+            providerFiltered
+</f:comment>
+
+<header class="canvasview-zone__header" data-canvas-zone-header>
+    <div class="canvasview-zone__header-inner">
+        <h2 class="canvasview-zone__title" id="canvasview-zone-title-{zone.tableName}">
+            <f:comment>No link when the single-table view is switched off for the table.</f:comment>
+            <f:if condition="{zone.table.singleTableUrl} && {zone.table.tableHeading.linkUrl}">
+                <f:then>
+                    <a href="{zone.table.tableHeading.linkUrl}" title="{zone.table.tableHeading.linkTitle}">
+                        <core:icon identifier="{zone.table.tableIcon}" size="small" />
+                        <span class="canvasview-zone__name">{zone.title}</span>
+                    </a>
+                </f:then>
+                <f:else>
+                    <core:icon identifier="{zone.table.tableIcon}" size="small" />
+                    <span class="canvasview-zone__name">{zone.title}</span>
+                </f:else>
+            </f:if>
+        </h2>
+
+        <span class="canvasview-zone__count">
+            <f:if condition="{zone.hasMore}">
+                <f:then><f:translate key="records_list_types.messages:canvas.zone.countPartial" arguments="{shown: zone.shownCount, total: zone.totalCount}" /></f:then>
+                <f:else><f:translate key="records_list_types.messages:canvas.zone.count" arguments="{total: zone.totalCount}" /></f:else>
+            </f:if>
+        </span>
+
+        <f:comment>"3 of 20 match": filled by the quick filter.</f:comment>
+        <span class="canvasview-zone__match canvasview-enhanced" data-canvas-zone-match hidden="hidden"></span>
+
+        <f:comment>State summary. Every state is rendered so the script can update the counts after hide and unhide.</f:comment>
+        <ul class="canvasview-summary"
+            aria-label="{f:translate(key: 'records_list_types.messages:canvas.zone.summary')}"
+            data-canvas-summary
+            {f:if(condition: '{zone.stateSummary.hidden} || {zone.stateSummary.scheduled} || {zone.stateSummary.expired} || {zone.stateSummary.workspace}', else: 'hidden')}>
+            <li class="canvasview-summary__item canvasview-summary__item--hidden" data-canvas-summary-state="hidden" {f:if(condition: zone.stateSummary.hidden, else: 'hidden')}>
+                <span class="canvasview-summary__dot" aria-hidden="true"></span>
+                <span data-canvas-summary-count>{zone.stateSummary.hidden}</span>
+                <span class="canvasview-summary__label"><f:translate key="records_list_types.messages:state.hidden" /></span>
+            </li>
+            <li class="canvasview-summary__item canvasview-summary__item--scheduled" data-canvas-summary-state="scheduled" {f:if(condition: zone.stateSummary.scheduled, else: 'hidden')}>
+                <span class="canvasview-summary__dot" aria-hidden="true"></span>
+                <span data-canvas-summary-count>{zone.stateSummary.scheduled}</span>
+                <span class="canvasview-summary__label"><f:translate key="records_list_types.messages:canvas.state.scheduled" /></span>
+            </li>
+            <li class="canvasview-summary__item canvasview-summary__item--expired" data-canvas-summary-state="expired" {f:if(condition: zone.stateSummary.expired, else: 'hidden')}>
+                <span class="canvasview-summary__dot" aria-hidden="true"></span>
+                <span data-canvas-summary-count>{zone.stateSummary.expired}</span>
+                <span class="canvasview-summary__label"><f:translate key="records_list_types.messages:canvas.state.expired" /></span>
+            </li>
+            <li class="canvasview-summary__item canvasview-summary__item--workspace" data-canvas-summary-state="workspace" {f:if(condition: zone.stateSummary.workspace, else: 'hidden')}>
+                <span class="canvasview-summary__dot" aria-hidden="true"></span>
+                <span data-canvas-summary-count>{zone.stateSummary.workspace}</span>
+                <span class="canvasview-summary__label"><f:translate key="records_list_types.messages:canvas.state.workspace" /></span>
+            </li>
+        </ul>
+
+        <div class="canvasview-zone__actions">
+            <f:if condition="{zone.table.actionButtons.newRecordButton}">
+                <f:sanitize.html build="records-list-types-backend-fragments">{zone.table.actionButtons.newRecordButton}</f:sanitize.html>
+            </f:if>
+
+            <f:comment>Record filters are scoped to one table: the button opens the single-table canvas with the filter panel.</f:comment>
+            <f:if condition="{zone.filterUrl}">
+                <a class="btn btn-default btn-sm canvasview-zone__filter"
+                   href="{zone.filterUrl}"
+                   title="{f:translate(key: 'records_list_types.messages:filter.title')}">
+                    <core:icon identifier="actions-filter" size="small" />
+                    <span class="canvasview-zone__action-label"><f:translate key="records_list_types.messages:filter.title" /></span>
+                    <f:if condition="{zone.filters.activeCount}">
+                        <span class="badge badge-warning">
+                            <span aria-hidden="true">{zone.filters.activeCount}</span>
+                            <span class="visually-hidden"><f:translate key="records_list_types.messages:canvas.zone.filtersActive" arguments="{count: zone.filters.activeCount}" /></span>
+                        </span>
+                    </f:if>
+                </a>
+            </f:if>
+
+            <f:comment>The other filter provider narrows this table.</f:comment>
+            <f:if condition="{zone.providerFiltered}">
+                <f:if condition="{zone.table.singleTableUrl}">
+                    <f:then>
+                        <a class="badge badge-warning canvasview-zone__filtered"
+                           href="{zone.table.singleTableUrl}"
+                           title="{f:translate(key: 'records_list_types.messages:canvas.zone.filtered.title')}">
+                            <f:translate key="records_list_types.messages:canvas.zone.filtered" />
+                        </a>
+                    </f:then>
+                    <f:else>
+                        <span class="badge badge-warning canvasview-zone__filtered">
+                            <f:translate key="records_list_types.messages:canvas.zone.filtered" />
+                        </span>
+                    </f:else>
+                </f:if>
+            </f:if>
+
+            <f:comment>Arrange mode: moves the zone without dragging (arrow keys, or a click on the canvas).</f:comment>
+            <button type="button"
+                    class="btn btn-default btn-sm canvasview-enhanced"
+                    title="{f:translate(key: 'records_list_types.messages:canvas.zone.move')}"
+                    aria-label="{f:translate(key: 'records_list_types.messages:canvas.zone.move')}"
+                    data-canvas-action="move-zone"
+                    hidden="hidden">
+                <core:icon identifier="actions-move" size="small" />
+            </button>
+
+            <button type="button"
+                    class="btn btn-default btn-sm canvasview-enhanced canvasview-zone__toggle"
+                    title="{f:translate(key: 'records_list_types.messages:canvas.zone.toggle')}"
+                    aria-label="{f:translate(key: 'records_list_types.messages:canvas.zone.toggle')}"
+                    aria-expanded="true"
+                    aria-controls="canvasview-zone-cards-{zone.tableName}"
+                    data-canvas-action="collapse"
+                    data-zone="{zone.id}">
+                <core:icon identifier="actions-chevron-up" size="small" />
+            </button>
+        </div>
+    </div>
+</header>
+
+</html>

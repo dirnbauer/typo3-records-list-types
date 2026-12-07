@@ -1,0 +1,204 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers"
+      xmlns:core="http://typo3.org/ns/TYPO3/CMS/Core/ViewHelpers"
+      data-namespace-typo3-fluid="true">
+
+<f:comment>
+    Canvas view: every table of the page is a zone, every record a card.
+
+    This markup is a card grid per table. CanvasView.js turns it into the
+    canvas (positions, zoom, relations, arranging) on screens from 768 px;
+    where the script does not run, the grid stays and every action works.
+    The server writes no inline styles: the script positions through the CSSOM.
+
+    Variables: the standard ones of every view (see GenericView.html) and
+    - canvas.config:  JSON for the script (page id, scope, URLs, relations mode,
+                      saved positions, links)
+    - canvas.zones:   one entry per table: id, tableName, title, table (the
+                      tableData entry), records, shownCount, totalCount, hasMore,
+                      moreCount, moreUrl, stateSummary, filters, filterUrl,
+                      providerFiltered
+    - canvas.notices: hints above the surface: severity (info, warning), text,
+                      links (label, url)
+    - canvas.listViewUrl, canvas.activeFilterCount, canvas.resetAllFiltersUrl
+</f:comment>
+
+<records-list-types-actions>
+<div class="recordlist-canvasview-container">
+
+    <f:if condition="{canvas.zones}">
+        <f:then>
+            <div class="canvasview{f:if(condition: canvas.config.isSingleTable, then: ' canvasview--single-table')}"
+                 data-canvas
+                 data-canvas-config="{canvas.config -> f:format.json()}">
+
+                <f:comment>Announcements of the script: selection, moves, filter counts.</f:comment>
+                <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-canvas-live></div>
+                <p class="visually-hidden" id="canvasview-card-hint"><f:translate key="records_list_types.messages:canvas.card.hint" /></p>
+
+                <f:comment>Below 768 px the zones stay a card grid; CSS shows this notice there.</f:comment>
+                <div class="callout callout-info canvasview-notice canvasview-notice--narrow">
+                    <div class="callout-icon">
+                        <span class="icon-emphasized"><core:icon identifier="actions-info" size="small" /></span>
+                    </div>
+                    <div class="callout-content">
+                        <div class="callout-body">
+                            <f:translate key="records_list_types.messages:canvas.notice.narrow" />
+                            <f:if condition="{canvas.listViewUrl}">
+                                <a href="{canvas.listViewUrl}"><f:translate key="records_list_types.messages:viewMode.list" /></a>
+                            </f:if>
+                        </div>
+                    </div>
+                </div>
+
+                <f:for each="{canvas.notices}" as="notice">
+                    <div class="callout callout-{f:if(condition: '{notice.severity} == \'warning\'', then: 'warning', else: 'info')} canvasview-notice">
+                        <div class="callout-icon">
+                            <span class="icon-emphasized">
+                                <f:if condition="{notice.severity} == 'warning'">
+                                    <f:then><core:icon identifier="actions-exclamation" size="small" /></f:then>
+                                    <f:else><core:icon identifier="actions-info" size="small" /></f:else>
+                                </f:if>
+                            </span>
+                        </div>
+                        <div class="callout-content">
+                            <div class="callout-body">
+                                {notice.text}
+                                <f:for each="{notice.links}" as="link">
+                                    <a href="{link.url}">{link.label}</a>
+                                </f:for>
+                            </div>
+                        </div>
+                    </div>
+                </f:for>
+
+                <f:comment>Single-table canvas: the filter panel of the table, as in the other views.</f:comment>
+                <f:if condition="{canvas.config.isSingleTable}">
+                    <f:for each="{canvas.zones}" as="zone">
+                        <f:render partial="RecordFilters" arguments="{filters: zone.filters}" />
+                    </f:for>
+                </f:if>
+
+                <f:render partial="CanvasToolbar" arguments="{canvas: canvas}" />
+
+                <div class="canvasview-stage">
+                    <f:comment>
+                        Zoom controls: drawn at the bottom of the surface, but before it in the
+                        document, so the keyboard reaches them without passing every card.
+                    </f:comment>
+                    <div class="canvasview-controls canvasview-enhanced"
+                         role="group"
+                         aria-label="{f:translate(key: 'records_list_types.messages:canvas.zoom')}">
+                        <button type="button"
+                                class="btn btn-default btn-sm"
+                                title="{f:translate(key: 'records_list_types.messages:canvas.zoom.out')}"
+                                aria-label="{f:translate(key: 'records_list_types.messages:canvas.zoom.out')}"
+                                data-canvas-action="zoom-out">
+                            <core:icon identifier="actions-zoom-out" size="small" />
+                        </button>
+                        <button type="button"
+                                class="btn btn-default btn-sm canvasview-controls__level"
+                                title="{f:translate(key: 'records_list_types.messages:canvas.zoom.reset')}"
+                                data-canvas-action="zoom-reset">
+                            <span data-canvas-zoom-level><f:translate key="records_list_types.messages:canvas.zoom.percent" arguments="{percent: 100}" /></span>
+                            <span class="visually-hidden"><f:translate key="records_list_types.messages:canvas.zoom.reset" /></span>
+                        </button>
+                        <button type="button"
+                                class="btn btn-default btn-sm"
+                                title="{f:translate(key: 'records_list_types.messages:canvas.zoom.in')}"
+                                aria-label="{f:translate(key: 'records_list_types.messages:canvas.zoom.in')}"
+                                data-canvas-action="zoom-in">
+                            <core:icon identifier="actions-zoom-in" size="small" />
+                        </button>
+                        <button type="button"
+                                class="btn btn-default btn-sm"
+                                title="{f:translate(key: 'records_list_types.messages:canvas.zoom.fit')}"
+                                aria-label="{f:translate(key: 'records_list_types.messages:canvas.zoom.fit')}"
+                                data-canvas-action="zoom-fit">
+                            <core:icon identifier="actions-zoom-fit" size="small" />
+                        </button>
+                    </div>
+
+                    <f:comment>The scroll container. The script makes it focusable when it becomes one.</f:comment>
+                    <div class="canvasview-surface"
+                         role="region"
+                         aria-label="{f:translate(key: 'records_list_types.messages:canvas.surface')}"
+                         data-canvas-surface>
+                        <div class="canvasview-sizer" data-canvas-sizer>
+                            <div class="canvasview-world" data-canvas-world>
+                                <f:for each="{canvas.zones}" as="zone">
+                                    <section class="canvasview-zone{f:if(condition: zone.records, else: ' canvasview-zone--empty')}"
+                                             data-zone-id="{zone.id}"
+                                             data-table="{zone.tableName}"
+                                             aria-labelledby="canvasview-zone-title-{zone.tableName}">
+                                        <f:render partial="CanvasZoneHeader" arguments="{zone: zone}" />
+                                        <f:if condition="{zone.records}">
+                                            <f:then>
+                                                <div class="canvasview-zone__cards" role="list" id="canvasview-zone-cards-{zone.tableName}">
+                                                    <f:for each="{zone.records}" as="record">
+                                                        <f:render partial="CanvasCard" arguments="{record: record, tableConfig: zone.table.tableConfig, pageId: pageId}" />
+                                                    </f:for>
+                                                    <f:if condition="{zone.hasMore}">
+                                                        <f:comment>Placeholder for the records beyond the limit: never arranged, never saved.</f:comment>
+                                                        <div class="canvasview-card canvasview-card--more"
+                                                             role="listitem"
+                                                             data-card-id="more:{zone.id}"
+                                                             data-card-floating>
+                                                            <div class="canvasview-card__box">
+                                                                <f:if condition="{zone.moreUrl}">
+                                                                    <f:then>
+                                                                        <a class="canvasview-card__more" href="{zone.moreUrl}" title="{f:translate(key: 'records_list_types.messages:table.expand')}">
+                                                                            <f:translate key="records_list_types.messages:canvas.zone.more" arguments="{count: zone.moreCount}" />
+                                                                        </a>
+                                                                    </f:then>
+                                                                    <f:else>
+                                                                        <span class="canvasview-card__more">
+                                                                            <f:translate key="records_list_types.messages:canvas.zone.more" arguments="{count: zone.moreCount}" />
+                                                                        </span>
+                                                                    </f:else>
+                                                                </f:if>
+                                                                <span class="canvasview-card__more-hint">
+                                                                    <f:translate key="records_list_types.messages:canvas.zone.moreNotFiltered" />
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </f:if>
+                                                </div>
+                                            </f:then>
+                                            <f:else>
+                                                <f:comment>A table without matches keeps its zone, so its filter can be reset from here.</f:comment>
+                                                <div class="canvasview-zone__cards" id="canvasview-zone-cards-{zone.tableName}">
+                                                    <div class="canvasview-card canvasview-card--empty"
+                                                         data-card-id="empty:{zone.id}"
+                                                         data-card-floating>
+                                                        <div class="canvasview-card__box">
+                                                            <f:render partial="EmptyRecordsNotice" arguments="{table: zone.table}" />
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </f:else>
+                                        </f:if>
+                                    </section>
+                                </f:for>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </f:then>
+        <f:else>
+            <div class="callout callout-info">
+                <div class="callout-body">
+                    <core:icon identifier="actions-info" size="small" />
+                    <span class="ms-2">
+                        <f:translate key="records_list_types.messages:noRecords" />
+                    </span>
+                </div>
+            </div>
+        </f:else>
+    </f:if>
+
+</div>
+</records-list-types-actions>
+
+</html>

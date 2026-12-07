@@ -53,6 +53,7 @@ final class BackendTemplateContractTest extends TestCase
     {
         $templateBase = dirname(__DIR__, 3) . '/Resources/Private';
         $recordTemplates = [
+            'Partials/CanvasCard.html',
             'Partials/Card.html',
             'Partials/CompactRow.html',
             'Partials/TeaserCard.html',

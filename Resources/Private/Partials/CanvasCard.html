@@ -1,0 +1,232 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers"
+      xmlns:core="http://typo3.org/ns/TYPO3/CMS/Core/ViewHelpers"
+      data-namespace-typo3-fluid="true">
+
+<f:comment>
+    Canvas card: one record.
+
+    Header (icon, title), a line with id, language and state badges, optional
+    thumbnail and up to two fields, the relations on the canvas, the
+    translation strip and the record actions.
+
+    In the card grid the actions are a normal row of the card. On the canvas
+    the script hides them and moves the action element of the selected card
+    into the selection bar of the toolbar; `data-canvas-card-id` on that
+    element leads back to the card from there. The id and badge line always
+    exists, so a badge that appears after "hide" never changes the card height.
+
+    Arguments:
+    - record: enriched record as in the Grid card, plus cardId, state,
+              stateWhenShown, searchText, relationCount, related
+    - tableConfig: table configuration (hiddenField)
+    - pageId: the page the canvas shows
+</f:comment>
+
+<f:variable name="cardTitleId" value="canvasview-card-title-{record.tableName}-{record.uid}" />
+
+<div class="canvasview-card{f:if(condition: '{record.state} == \'hidden\'', then: ' canvasview-card--hidden')}{f:if(condition: record.isFreeTranslation, then: ' canvasview-card--free')}"
+     role="listitem"
+     aria-labelledby="{cardTitleId}"
+     data-card-id="{record.cardId}"
+     data-table="{record.tableName}"
+     data-uid="{record.uid}"
+     data-state="{record.state}"
+     data-state-when-shown="{record.stateWhenShown}"
+     data-workspace="{record.workspaceState}"
+     data-search="{record.searchText}"
+     data-record-title="{record.title}">
+    <div class="canvasview-card__box">
+        <div class="canvasview-card__header">
+            <span class="canvasview-card__icon">
+                <core:icon identifier="{record.iconIdentifier}" size="small" />
+            </span>
+            <h3 class="canvasview-card__title" id="{cardTitleId}">
+                <f:if condition="{record.permissions.canEdit}">
+                    <f:then>
+                        <typo3-backend-contextual-record-edit-trigger
+                            url="{record.contextualEditUrl}"
+                            edit-url="{record.editUrl}">
+                            <f:if condition="{record.title}">
+                                <f:then>{record.title}</f:then>
+                                <f:else><em><f:translate key="core.core:labels.no_title" /></em></f:else>
+                            </f:if>
+                        </typo3-backend-contextual-record-edit-trigger>
+                    </f:then>
+                    <f:else>
+                        <f:if condition="{record.title}">
+                            <f:then>{record.title}</f:then>
+                            <f:else><em><f:translate key="core.core:labels.no_title" /></em></f:else>
+                        </f:if>
+                    </f:else>
+                </f:if>
+            </h3>
+        </div>
+
+        <div class="canvasview-card__subline">
+            <span class="canvasview-card__uid">
+                <span class="canvasview-card__uid-label"><f:translate key="records_list_types.messages:record.idLabel" /></span>
+                {record.uid}
+            </span>
+            <f:comment>Search results from sub-pages: say where the record lives.</f:comment>
+            <f:if condition="{record.tableName} != 'pages' && {record.pid} != {pageId}">
+                <span class="canvasview-card__pid"><f:translate key="records_list_types.messages:record.onPage" arguments="{pid: record.pid}" /></span>
+            </f:if>
+            <f:if condition="{record.orphanedLanguageWarning}">
+                <span class="canvasview-card__language canvasview-card__language--orphaned"
+                      title="{record.orphanedLanguageWarning}"
+                      role="img"
+                      aria-label="{record.orphanedLanguageWarning}">
+                    <core:icon identifier="actions-exclamation-triangle" size="small" />
+                </span>
+            </f:if>
+            <f:if condition="{record.languageFlagIdentifier}">
+                <span class="canvasview-card__language" title="{record.languageTitle}">
+                    <core:icon identifier="{record.languageFlagIdentifier}" size="small" />
+                    <span class="visually-hidden">{record.languageTitle}</span>
+                </span>
+            </f:if>
+            <span class="canvasview-card__badges" data-canvas-badges>
+                <f:switch expression="{record.state}">
+                    <f:case value="hidden">
+                        <span class="canvasview-badge canvasview-badge--hidden" data-canvas-state-badge><f:translate key="records_list_types.messages:state.hidden" /></span>
+                    </f:case>
+                    <f:case value="scheduled">
+                        <span class="canvasview-badge canvasview-badge--scheduled" data-canvas-state-badge><f:translate key="records_list_types.messages:canvas.state.scheduled" /></span>
+                    </f:case>
+                    <f:case value="expired">
+                        <span class="canvasview-badge canvasview-badge--expired" data-canvas-state-badge><f:translate key="records_list_types.messages:canvas.state.expired" /></span>
+                    </f:case>
+                </f:switch>
+                <f:if condition="{record.workspaceState}">
+                    <span class="canvasview-badge canvasview-badge--workspace" title="{record.workspaceStateTitle}">{record.workspaceStateLabel}</span>
+                </f:if>
+                <f:if condition="{record.isFreeTranslation}">
+                    <span class="canvasview-badge canvasview-badge--free" title="{f:translate(key: 'records_list_types.messages:translation.free.title')}">
+                        <f:translate key="records_list_types.messages:translation.free" />
+                    </span>
+                </f:if>
+            </span>
+        </div>
+
+        <div class="canvasview-card__body">
+            <f:if condition="{record.thumbnailUrl}">
+                <img class="canvasview-card__thumbnail" src="{record.thumbnailUrl}" alt="" width="48" height="48" loading="lazy" />
+            </f:if>
+            <div class="canvasview-card__fields">
+                <f:comment>Up to two fields besides the title; empty ones are left out.</f:comment>
+                <f:variable name="fieldsShown" value="0" />
+                <f:for each="{record.displayValues}" as="fieldData">
+                    <f:if condition="!{fieldData.isLabelField} && !{fieldData.isEmpty} && {fieldsShown} < 2">
+                        <f:variable name="fieldsShown" value="{fieldsShown + 1}" />
+                        <div class="canvasview-card__field" data-type="{fieldData.type}">
+                            <span class="canvasview-card__field-label">{fieldData.label}</span>
+                            <span class="canvasview-card__field-value">
+                                <f:switch expression="{fieldData.type}">
+                                    <f:case value="boolean">
+                                        <f:if condition="{fieldData.raw}">
+                                            <f:then><f:translate key="records_list_types.messages:filter.option.yes" /></f:then>
+                                            <f:else><f:translate key="records_list_types.messages:filter.option.no" /></f:else>
+                                        </f:if>
+                                    </f:case>
+                                    <f:case value="relation">
+                                        <f:if condition="{fieldData.count}">
+                                            <span class="canvasview-card__field-count">{fieldData.count}</span>
+                                        </f:if>
+                                        {fieldData.formatted -> f:format.crop(maxCharacters: 60, append: '…')}
+                                    </f:case>
+                                    <f:defaultCase>{fieldData.formatted -> f:format.crop(maxCharacters: 120, append: '…')}</f:defaultCase>
+                                </f:switch>
+                            </span>
+                        </div>
+                    </f:if>
+                </f:for>
+            </div>
+        </div>
+
+        <f:if condition="{record.relationCount}">
+            <div class="canvasview-card__meta">
+                <f:comment>The script turns this into the "follow" button: select the card and fit the view to its relations.</f:comment>
+                <span class="canvasview-card__relations" data-canvas-follow>
+                    <core:icon identifier="actions-link" size="small" />
+                    <f:translate key="records_list_types.messages:canvas.card.relations" arguments="{count: record.relationCount}" />
+                </span>
+            </div>
+        </f:if>
+
+        <f:comment>Text alternative of the lines on the canvas.</f:comment>
+        <f:if condition="{record.related}">
+            <div class="visually-hidden">
+                <p><f:translate key="records_list_types.messages:canvas.card.related" /></p>
+                <ul>
+                    <f:for each="{record.related}" as="relation">
+                        <li>{relation.label}: {relation.titles -> f:join(separator: ', ')}</li>
+                    </f:for>
+                </ul>
+            </div>
+        </f:if>
+
+        <f:if condition="{record.translations}">
+            <f:render partial="TranslationStrip" arguments="{record: record}" />
+        </f:if>
+
+        <div class="canvasview-card__actions" data-canvas-actions-home>
+            <div class="canvasview-actions" data-canvas-actions data-canvas-card-id="{record.cardId}">
+                <f:if condition="{record.permissions.canToggleVisibility}">
+                    <f:if condition="{record.hidden}">
+                        <f:then>
+                            <button type="button"
+                                    class="btn btn-default btn-sm canvasview-action"
+                                    title="{f:translate(key: 'records_list_types.messages:action.unhide')}"
+                                    aria-label="{f:translate(key: 'records_list_types.messages:action.unhide')}"
+                                    data-gridview-action="show"
+                                    data-table="{record.tableName}"
+                                    data-uid="{record.uid}"
+                                    data-hidden-field="{tableConfig.hiddenField}">
+                                <core:icon identifier="actions-toggle-off" size="small" />
+                            </button>
+                        </f:then>
+                        <f:else>
+                            <button type="button"
+                                    class="btn btn-default btn-sm canvasview-action"
+                                    title="{f:translate(key: 'records_list_types.messages:action.hide')}"
+                                    aria-label="{f:translate(key: 'records_list_types.messages:action.hide')}"
+                                    data-gridview-action="hide"
+                                    data-table="{record.tableName}"
+                                    data-uid="{record.uid}"
+                                    data-hidden-field="{tableConfig.hiddenField}">
+                                <core:icon identifier="actions-toggle-on" size="small" />
+                            </button>
+                        </f:else>
+                    </f:if>
+                </f:if>
+
+                <f:if condition="{record.permissions.canEdit}">
+                    <typo3-backend-contextual-record-edit-trigger
+                        url="{record.contextualEditUrl}"
+                        edit-url="{record.editUrl}"
+                        class="btn btn-default btn-sm canvasview-action"
+                        title="{f:translate(key: 'records_list_types.messages:action.edit')}"
+                        aria-label="{f:translate(key: 'records_list_types.messages:action.edit')}">
+                        <core:icon identifier="actions-open" size="small" />
+                    </typo3-backend-contextual-record-edit-trigger>
+                </f:if>
+
+                <f:if condition="{record.permissions.canDelete}">
+                    <button type="button"
+                            class="btn btn-default btn-sm canvasview-action canvasview-action--delete"
+                            title="{f:translate(key: 'records_list_types.messages:action.delete')}"
+                            aria-label="{f:translate(key: 'records_list_types.messages:action.delete')}"
+                            data-gridview-action="delete"
+                            data-table="{record.tableName}"
+                            data-uid="{record.uid}">
+                        <core:icon identifier="actions-edit-delete" size="small" />
+                    </button>
+                </f:if>
+
+                <f:render partial="RecordActionDropdown" arguments="{record: record, buttonClass: 'btn btn-default btn-sm canvasview-action'}" />
+            </div>
+        </div>
+    </div>
+</div>
+
+</html>
