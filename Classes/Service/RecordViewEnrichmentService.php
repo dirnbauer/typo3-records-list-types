@@ -234,11 +234,15 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
             return $defaults;
         }
         $schema = $this->tcaSchemaFactory->get($tableName);
-        $tcaCtrl = $this->tcaConfigurationService->getTcaForTable($tableName)['ctrl'];
         $hiddenField = '';
-        $enableColumns = is_array($tcaCtrl['enablecolumns'] ?? null) ? $tcaCtrl['enablecolumns'] : [];
-        if (is_string($enableColumns['disabled'] ?? null)) {
-            $hiddenField = $enableColumns['disabled'];
+        if ($schema->hasCapability(TcaSchemaCapability::RestrictionDisabledField)) {
+            $hiddenField = $schema->getCapability(TcaSchemaCapability::RestrictionDisabledField)->getFieldName();
+        } else {
+            $tcaCtrl = $this->tcaConfigurationService->getTcaForTable($tableName)['ctrl'];
+            $enableColumns = is_array($tcaCtrl['enablecolumns'] ?? null) ? $tcaCtrl['enablecolumns'] : [];
+            if (is_string($enableColumns['disabled'] ?? null)) {
+                $hiddenField = $enableColumns['disabled'];
+            }
         }
         $hasHiddenField = $hiddenField !== '';
 
@@ -255,31 +259,31 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
             $parentPointer = is_numeric($row[$transOrigField] ?? null) ? (int)$row[$transOrigField] : 0;
         }
 
-        if ($backendUser->isAdmin()) {
-            return [
-                'canEdit' => !$isDeletePlaceholder,
-                'canDelete' => !$isDeletePlaceholder,
-                'canToggleVisibility' => $hasHiddenField && !$isDeletePlaceholder,
-                'canLocalize' => $languageAware && $languageId === 0 && $parentPointer === 0 && !$isDeletePlaceholder,
-                'canCopy' => !$isDeletePlaceholder,
-                'canHistory' => !$isDeletePlaceholder,
-                'canShowInfo' => !$isDeletePlaceholder,
-            ];
-        }
-
+        // Mirrors core DatabaseRecordList::isEditable(): read-only tables and
+        // non-versioned tables inside a workspace without live-edit permission
+        // are non-editable for admins and editors alike.
         $schemaReadOnly = $schema->hasCapability(TcaSchemaCapability::AccessReadOnly);
-        $tableModify = !$schemaReadOnly && $backendUser->check('tables_modify', $tableName);
+        $workspaceEditable = $schema->isWorkspaceAware() || $backendUser->workspaceAllowsLiveEditingInTable($tableName);
+        $tableModify = !$schemaReadOnly
+            && $workspaceEditable
+            && ($backendUser->isAdmin() || $backendUser->check('tables_modify', $tableName));
 
-        $pagePerms = $this->resolvePagePermission($tableName, $row, $context);
-        $pageEdit = $tableName === 'pages'
-            ? $pagePerms->editPagePermissionIsGranted()
-            : $pagePerms->editContentPermissionIsGranted();
-        $pageDelete = $tableName === 'pages'
-            ? $pagePerms->deletePagePermissionIsGranted()
-            : $pagePerms->editContentPermissionIsGranted();
-
-        $recordAccess = $backendUser->checkRecordEditAccess($tableName, $row)->isAllowed;
-        $editLockOk = $this->checkEditLock($tableName, $row, $pageEdit, $context);
+        if ($backendUser->isAdmin()) {
+            $pageEdit = true;
+            $pageDelete = true;
+            $recordAccess = true;
+            $editLockOk = true;
+        } else {
+            $pagePerms = $this->resolvePagePermission($tableName, $row, $context);
+            $pageEdit = $tableName === 'pages'
+                ? $pagePerms->editPagePermissionIsGranted()
+                : $pagePerms->editContentPermissionIsGranted();
+            $pageDelete = $tableName === 'pages'
+                ? $pagePerms->deletePagePermissionIsGranted()
+                : $pagePerms->editContentPermissionIsGranted();
+            $recordAccess = $backendUser->checkRecordEditAccess($tableName, $row)->isAllowed;
+            $editLockOk = $this->checkEditLock($tableName, $row, $pageEdit, $context);
+        }
 
         $canEdit = $tableModify && $pageEdit && $recordAccess && $editLockOk && !$isDeletePlaceholder;
 
@@ -288,17 +292,18 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
             ArrayUtility::valuePath($userTsConfig, ['options.', 'disableDelete.', $tableName])
                 ?? ArrayUtility::valuePath($userTsConfig, ['options.', 'disableDelete']),
         ));
-
-        $canDelete = $canEdit && !$disableDelete && $pageDelete && !$this->isCurrentBackendUser($tableName, $row);
-        $canToggleVisibility = $canEdit
-            && $hasHiddenField
-            && $this->fieldPermissionService->canUserReadField($tableName, $hiddenField, $backendUser)
-            && !$this->isCurrentBackendUser($tableName, $row);
         $showHistory = (bool)trim(ArrayUtility::stringValue(
             ArrayUtility::valuePath($userTsConfig, ['options.', 'showHistory.', $tableName])
                 ?? ArrayUtility::valuePath($userTsConfig, ['options.', 'showHistory']),
             '1',
         ));
+        $isCurrentBackendUser = $this->isCurrentBackendUser($tableName, $row);
+
+        $canDelete = $canEdit && !$disableDelete && $pageDelete && !$isCurrentBackendUser;
+        $canToggleVisibility = $canEdit
+            && $hasHiddenField
+            && $this->fieldPermissionService->canUserReadField($tableName, $hiddenField, $backendUser)
+            && !$isCurrentBackendUser;
 
         return [
             'canEdit' => $canEdit,

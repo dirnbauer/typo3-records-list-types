@@ -7,6 +7,7 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Controller;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\DependencyInjection\Container;
+use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\EventDispatcher\ListenerProvider;
 use TYPO3\CMS\Core\Pagination\PaginatorInterface;
@@ -14,6 +15,8 @@ use TYPO3\CMS\Core\Pagination\SlidingWindowPagination;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
+use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentContext;
+use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentService;
 use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 
@@ -657,5 +660,73 @@ FLUID);
             }
             self::assertGreaterThan(0, $checkedTranslations);
         }
+    }
+
+    #[Test]
+    public function actionPermissionFlagsMatchCoreRulesForShowHistoryOwnUserAndUnversionedWorkspaceTables(): void
+    {
+        $enrichment = $this->get(RecordViewEnrichmentService::class);
+        $makeContext = function (int $pageId): RecordViewEnrichmentContext {
+            $pageContext = $this->createListRequest($pageId)->getAttribute('pageContext');
+            self::assertInstanceOf(PageContext::class, $pageContext);
+
+            return new RecordViewEnrichmentContext($pageContext, 'grid');
+        };
+
+        $contentUid = $this->add('tt_content', 'permContent', ['header' => 'Perm Item', 'CType' => 'text'], self::STORAGE);
+        $plainUid = $this->add(self::PLAIN_TABLE, 'permPlain', ['title' => 'Plain Item'], self::STORAGE);
+
+        // 1. Admin with options.showHistory = 0 must not receive canHistory (nor disableDelete).
+        $this->get(ConnectionPool::class)->getConnectionForTable('be_users')->update(
+            'be_users',
+            ['TSconfig' => "options.showHistory = 0\noptions.disableDelete.tt_content = 1\n"],
+            ['uid' => self::ADMIN],
+        );
+        $this->logIn(self::ADMIN);
+        $contentRow = $this->rawRows('tt_content', 'uid = ' . $contentUid)[0];
+        $adminContentPerms = $enrichment->computeRecordPermissions('tt_content', $contentRow, $makeContext(self::STORAGE));
+        self::assertFalse($adminContentPerms['canHistory']);
+        self::assertFalse($adminContentPerms['canDelete']);
+        self::assertTrue($adminContentPerms['canEdit']);
+
+        // 2. Admin viewing their own be_users record must not receive canToggleVisibility or canDelete,
+        //    while another backend user record still has both.
+        $rootContext = $makeContext(0);
+        $ownUserRow = $this->rawRows('be_users', 'uid = ' . self::ADMIN)[0];
+        $otherUserRow = $this->rawRows('be_users', 'uid = ' . self::EDITOR)[0];
+        $ownUserPerms = $enrichment->computeRecordPermissions('be_users', $ownUserRow, $rootContext);
+        $otherUserPerms = $enrichment->computeRecordPermissions('be_users', $otherUserRow, $rootContext);
+        self::assertFalse($ownUserPerms['canToggleVisibility']);
+        self::assertFalse($ownUserPerms['canDelete']);
+        self::assertTrue($ownUserPerms['canEdit']);
+        self::assertTrue($otherUserPerms['canToggleVisibility']);
+        self::assertTrue($otherUserPerms['canDelete']);
+
+        // 3. A table without versioning cannot be edited in a workspace (without live_edit),
+        //    for both non-admin editors and admins, while remaining editable in LIVE.
+        $plainRow = $this->rawRows(self::PLAIN_TABLE, 'uid = ' . $plainUid)[0];
+
+        $this->logIn(self::EDITOR);
+        $editorLivePerms = $enrichment->computeRecordPermissions(self::PLAIN_TABLE, $plainRow, $makeContext(self::STORAGE));
+        self::assertTrue($editorLivePerms['canEdit']);
+        self::assertTrue($editorLivePerms['canToggleVisibility']);
+        self::assertTrue($editorLivePerms['canHistory']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $editorWsPerms = $enrichment->computeRecordPermissions(self::PLAIN_TABLE, $plainRow, $makeContext(self::STORAGE));
+        self::assertFalse($editorWsPerms['canEdit']);
+        self::assertFalse($editorWsPerms['canDelete']);
+        self::assertFalse($editorWsPerms['canToggleVisibility']);
+        self::assertFalse($editorWsPerms['canHistory']);
+        self::assertFalse($editorWsPerms['canCopy']);
+        self::assertTrue($editorWsPerms['canShowInfo']);
+
+        $this->logIn(self::ADMIN);
+        $this->switchWorkspace(self::WORKSPACE);
+        $adminWsPerms = $enrichment->computeRecordPermissions(self::PLAIN_TABLE, $plainRow, $makeContext(self::STORAGE));
+        self::assertFalse($adminWsPerms['canEdit']);
+        self::assertFalse($adminWsPerms['canDelete']);
+        self::assertFalse($adminWsPerms['canToggleVisibility']);
+        self::assertFalse($adminWsPerms['canHistory']);
     }
 }
