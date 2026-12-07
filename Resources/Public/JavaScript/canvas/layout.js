@@ -150,23 +150,6 @@ const isPoint = value => Array.isArray(value)
 const compactColumns = count => Math.min(COMPACT_COLUMNS, Math.max(1, Math.ceil(Math.sqrt(count))));
 
 /**
- * The column counts worth trying for `count` cards: one per number of rows,
- * each with as few columns as that number of rows needs. Ten cards can be
- * 10, 5, 4, 3, 2 or 1 wide, never 9 with a single card in the second row.
- * Widest first.
- */
-export function columnChoices(count) {
-    const choices = [];
-    for (let rows = 1; rows <= count; rows++) {
-        const columns = Math.ceil(count / rows);
-        if (choices[choices.length - 1] !== columns) {
-            choices.push(columns);
-        }
-    }
-    return choices.length > 0 ? choices : [1];
-}
-
-/**
  * How high a view of the given aspect ratio (width / height) must be to hold
  * a box. The smaller, the larger the zoom at which the box fits the view.
  */
@@ -250,10 +233,17 @@ function packRows(sizes, perRow) {
  * view of the given aspect ratio, so the canvas uses the width it has: a
  * table with a hundred cards becomes a block shaped like the view, not a
  * strip four cards wide. A zone is never narrower than a compact block, so
- * small tables stay blocks with a header that has room for its title. For
- * every number of zones per row the zones are shaped twice, like the whole
- * view and like their share of it, and the best of all these arrangements
- * wins.
+ * small tables stay blocks with a header that has room for its title.
+ *
+ * Every column count from the compact one up to one row is measured with the
+ * real card heights: a row is as high as its highest card, so with cards of
+ * different heights a count that leaves the last row short can be the lowest
+ * of all. Of two counts that fit equally the narrower one wins; with cards
+ * of one height that is the one whose rows are full.
+ *
+ * For every number of zones per row the zones are shaped twice, like the
+ * whole view and like their share of it, and the best of all these
+ * arrangements wins.
  *
  * @param {{id: string, cards: {id: string, h: number, floating?: boolean}[]}[]} zones
  * @param {number} aspect Width / height of the view.
@@ -262,11 +252,13 @@ function packRows(sizes, perRow) {
 function automaticArrangement(zones, aspect) {
     const shapes = zones.map((zone) => {
         const count = zone.cards.filter(card => !card.floating).length;
-        return columnChoices(count)
-            .filter(columns => columns >= compactColumns(count))
-            .map(columns => ({ columns, size: automaticFrameSize(zone, columns) }));
+        const choices = [];
+        for (let columns = compactColumns(count); columns <= Math.max(1, count); columns++) {
+            choices.push({ columns, size: automaticFrameSize(zone, columns) });
+        }
+        return choices;
     });
-    // The shape of a zone that fits a cell of the given aspect ratio best; the wider one when two fit equally.
+    // The shape of a zone that fits a cell of the given aspect ratio best. Narrowest first, so a tie keeps the narrower.
     const shapeFor = (choices, cell) => choices.reduce((best, shape) => (
         fitHeight(shape.size, cell) < fitHeight(best.size, cell) ? shape : best
     ));

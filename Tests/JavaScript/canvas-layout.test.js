@@ -14,7 +14,6 @@ import {
     bounds,
     centring,
     clampZoom,
-    columnChoices,
     detailLevel,
     fitView,
     frameAround,
@@ -186,11 +185,28 @@ describe('automatic layout', () => {
         assert.equal(positions['news:4'].x, positions['news:1'].x);
     });
 
-    it('tries only column counts that fill every row but the last', () => {
-        assert.deepEqual(columnChoices(10), [10, 5, 4, 3, 2, 1]);
-        assert.deepEqual(columnChoices(7), [7, 4, 3, 2, 1]);
-        assert.deepEqual(columnChoices(1), [1]);
-        assert.deepEqual(columnChoices(0), [1]);
+    it('keeps the rows of equal cards full', () => {
+        // Ten cards of one height can be 10, 5 or 4 wide (4 + 4 + 2), never 9 with a single card in the second
+        // row or 7 with three: a count that leaves the same number of rows is only wider, never better.
+        const zones = [zone('news', 10)];
+        for (const aspect of [0.3, 0.8, 1.2, 16 / 9, 2.5, 4, 8, 20]) {
+            const { positions } = layout(zones, {}, { aspect });
+            const columns = new Set(Object.values(positions).map(position => position.x)).size;
+            assert.ok([10, 5, 4].includes(columns), `${columns} columns at ${aspect}`);
+        }
+    });
+
+    it('tries every column count when cards differ in height', () => {
+        // 36 cards of 112 px, of which the 8th, 9th, 22nd and 25th are 320 px high. In six columns the high
+        // cards stand in three different rows (frame 1808 x 1472), in seven columns in two (2104 x 1264),
+        // which fits a 16:9 view at a larger zoom. Seven leaves one card for a last row.
+        const cards = Array.from({ length: 36 }, (_, index) => card(`news:${index + 1}`, [7, 8, 21, 24].includes(index) ? 320 : 112));
+        const zones = [{ id: 'news', cards }];
+        const { positions } = layout(zones, {}, { aspect: 16 / 9 });
+        const frame = zoneFrames(zones, positions).news;
+        assert.equal(new Set(Object.values(positions).map(position => position.x)).size, 7);
+        assert.deepEqual({ w: frame.w, h: frame.h }, { w: 2104, h: 1264 });
+        assertNoOverlap(zones, positions);
     });
 
     it('shapes a large table like the view instead of a strip', () => {
