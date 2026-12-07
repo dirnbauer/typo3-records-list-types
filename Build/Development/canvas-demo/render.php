@@ -832,7 +832,9 @@ namespace Webconsulting\RecordsListTypes\Demo {
         $paths->setTemplatePathAndFilename(ROOT . '/Resources/Private/Templates/CanvasView.html');
         $context->getCache()?->flush();
         $view->assignMultiple($variables);
-        $content = trim((string)$view->render());
+        // Fluid leaves a blank line for every tag of its own. They mean nothing in HTML and
+        // would fill the committed pages with trailing whitespace.
+        $content = trim((string)preg_replace(['/[ \t]+$/m', '/\n{2,}/'], ['', "\n"], (string)$view->render()));
 
         $labels = json_encode(Labels::forJavaScript(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_HEX_TAG | JSON_THROW_ON_ERROR);
         $language = htmlspecialchars(Labels::$language);
