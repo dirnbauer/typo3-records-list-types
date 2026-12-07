@@ -2136,10 +2136,22 @@ class CanvasView {
      * its sheet) above the view. In the single-table canvas it joins the row
      * of the pagination, so there is one toolbar instead of a stray button
      * above it. Without the canvas script it stays where its extension put it.
+     *
+     * The editor is found by its table, not by its place: the search box, a
+     * notice or the content of another extension can sit between it and the
+     * view. The compact editors above the view of all tables are not meant.
      */
     adoptFilterEditor() {
-        const editor = this.root.closest('records-list-types-actions')?.previousElementSibling;
-        if (this.el.context && this.config.isSingleTable && editor?.localName === 'recordlist-filter-editor') {
+        if (!this.el.context || !this.config.isSingleTable) {
+            return;
+        }
+        const container = this.root.closest('.module-body') ?? document.body;
+        const editor = Array.from(container.querySelectorAll('recordlist-filter-editor')).find(element => (
+            !element.hasAttribute('compact')
+            && element.getAttribute('table') === this.config.scope
+            && !this.root.contains(element)
+        ));
+        if (editor) {
             this.el.context.prepend(editor);
         }
     }

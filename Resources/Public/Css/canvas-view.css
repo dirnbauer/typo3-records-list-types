@@ -342,12 +342,14 @@
 
 /* The filter editor of EXT:recordlist_filter. Its own listener renders it above the view; on
    the canvas the script takes it into this row, where the pagination is. Where the script
-   does not run it stays above and keeps the distance of a toolbar row. */
+   does not run it stays above and keeps the distance of a toolbar row: the one right before
+   the view, and the editor of the table also when the search box or a notice follows it. */
 .canvasview-toolbar__row--context > recordlist-filter-editor {
     display: inline-flex;
 }
 
-recordlist-filter-editor:has(+ records-list-types-actions > .recordlist-canvasview-container) {
+recordlist-filter-editor:has(+ records-list-types-actions > .recordlist-canvasview-container),
+recordlist-filter-editor:not([compact]):has(~ records-list-types-actions > .recordlist-canvasview-container) {
     display: block;
     margin-bottom: 0.5rem;
 }
