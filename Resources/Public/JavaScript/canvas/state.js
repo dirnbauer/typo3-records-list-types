@@ -400,6 +400,154 @@ export function savePayloads(saved, cardIds, size = SAVE_CHUNK) {
     return payloads;
 }
 
+// ---------------------------------------------------------------------------
+// Journal of unconfirmed positions
+// ---------------------------------------------------------------------------
+//
+// The committed positions that the server has not confirmed yet, as
+// `{ "<cardId>": { at, held } }`:
+//
+// - `at`    the committed position `[x, y]`
+// - `held`  what the server may hold for the card as long as `at` is not
+//           confirmed: the position it had before the card was moved (null:
+//           none), followed by every position that was sent since
+//
+// The canvas keeps it in session storage, so it outlasts the document. When
+// the module reloads while a save is on its way (after saving in the
+// contextual editor, for example), the next load finds in it what was
+// committed last and makes sure that this, and not an earlier position that
+// happened to arrive later, is what is shown and stored.
+
+const isPoint = value => Array.isArray(value) && value.length === 2 && isNumber(value[0]) && isNumber(value[1]);
+const samePoint = (a, b) => (a === null || b === null ? a === b : a[0] === b[0] && a[1] === b[1]);
+
+/**
+ * A card was moved and the move was committed.
+ *
+ * @param {Object<string, {at: [number, number], held: Array<[number, number]|null>}>} journal Changed in place.
+ * @param {[number, number]} at The committed position.
+ * @param {[number, number]|null|undefined} before The position the server holds for the card, when it is not in the journal yet.
+ */
+export function journalCommit(journal, cardId, at, before) {
+    const entry = journal[cardId];
+    if (entry) {
+        entry.at = [at[0], at[1]];
+    } else {
+        journal[cardId] = { at: [at[0], at[1]], held: [isPoint(before) ? [before[0], before[1]] : null] };
+    }
+    return journal;
+}
+
+/**
+ * A request with these positions has left.
+ *
+ * @param {Object<string, [number, number]>} positions One payload of `savePayloads()`.
+ */
+export function journalSent(journal, positions) {
+    for (const [cardId, point] of Object.entries(positions)) {
+        const entry = journal[cardId];
+        if (entry && !samePoint(entry.held.at(-1) ?? null, point)) {
+            entry.held.push([point[0], point[1]]);
+        }
+    }
+    return journal;
+}
+
+/**
+ * The server has stored these positions. A card whose committed position is
+ * among them is settled; of a card that was moved again in the meantime the
+ * server now holds the confirmed position, and the later one is still owed.
+ *
+ * @param {Object<string, [number, number]>} positions The payload of the request that was answered.
+ */
+export function journalConfirm(journal, positions) {
+    for (const [cardId, point] of Object.entries(positions)) {
+        const entry = journal[cardId];
+        if (!entry) {
+            continue;
+        }
+        if (samePoint(entry.at, point)) {
+            delete journal[cardId];
+            continue;
+        }
+        const index = entry.held.findLastIndex(held => samePoint(held, point));
+        entry.held = [[point[0], point[1]], ...(index === -1 ? [] : entry.held.slice(index + 1))];
+    }
+    return journal;
+}
+
+/**
+ * What a journal that a former document left behind means for the canvas
+ * that loads now.
+ *
+ * For every card of the journal that is on the canvas, the position the
+ * server sent is compared with what the journal knows:
+ *
+ * - It is the committed position, or one the server may hold instead (the
+ *   one from before the move, or an earlier one that was sent): the card
+ *   belongs to this journal. Its committed position is shown and sent again,
+ *   also when it has arrived already, because an older request may still be
+ *   on its way and would otherwise have the last word.
+ * - It is anything else: the card was arranged somewhere else in the
+ *   meantime (another window, a reset). That position stands.
+ *
+ * @param {Object<string, {at: [number, number], held: Array<[number, number]|null>}>} journal
+ * @param {Object<string, [number, number]>} server The positions the server sent with the page.
+ * @param {(cardId: string) => boolean} has Whether a card is on the canvas.
+ * @returns {{positions: Object<string, [number, number]>, journal: Object}} The positions to show and send,
+ *          and the journal that remains (entries of cards that are not on the canvas wait for their visit).
+ */
+export function journalReplay(journal, server, has) {
+    const positions = {};
+    const remaining = {};
+    for (const [cardId, entry] of Object.entries(journal)) {
+        if (!has(cardId)) {
+            remaining[cardId] = entry;
+            continue;
+        }
+        const current = isPoint(server[cardId]) ? server[cardId] : null;
+        if (samePoint(current, entry.at) || entry.held.some(held => samePoint(held, current))) {
+            positions[cardId] = [entry.at[0], entry.at[1]];
+            remaining[cardId] = entry;
+        }
+    }
+    return { positions, journal: remaining };
+}
+
+/**
+ * Reads a journal from storage. Whatever is not a journal entry is dropped.
+ *
+ * @param {string|null|undefined} raw
+ */
+export function parseJournal(raw) {
+    const journal = {};
+    let data;
+    try {
+        data = JSON.parse(raw ?? '');
+    } catch {
+        return journal;
+    }
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+        return journal;
+    }
+    for (const [cardId, entry] of Object.entries(data)) {
+        if (entry === null || typeof entry !== 'object' || !isPoint(entry.at) || !Array.isArray(entry.held)) {
+            continue;
+        }
+        journal[cardId] = {
+            at: [entry.at[0], entry.at[1]],
+            held: entry.held
+                .filter(point => point === null || isPoint(point))
+                .map(point => (point === null ? null : [point[0], point[1]])),
+        };
+    }
+    return journal;
+}
+
+export function serializeJournal(journal) {
+    return JSON.stringify(journal);
+}
+
 /**
  * How far an arrow key moves a card or zone in move mode.
  *

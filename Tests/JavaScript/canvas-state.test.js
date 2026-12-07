@@ -11,17 +11,23 @@ import {
     fitsLayerBudget,
     indexLinks,
     isFilterActive,
+    journalCommit,
+    journalConfirm,
+    journalReplay,
+    journalSent,
     linksToDraw,
     matchesFilter,
     neighbours,
     normalizeText,
     nudge,
+    parseJournal,
     parsePositions,
     parseSession,
     parseViewState,
     resolveRelationsMode,
     sameContent,
     savePayloads,
+    serializeJournal,
     serializeSession,
     serializeViewState,
     stateAfterToggle,
@@ -355,6 +361,93 @@ describe('arrangement', () => {
         assert.deepEqual(nudge('ArrowUp', true), { dx: 0, dy: -64 });
         assert.deepEqual(nudge('ArrowDown', true), { dx: 0, dy: 64 });
         assert.equal(nudge('Enter'), null);
+    });
+});
+
+describe('journal of unconfirmed positions', () => {
+    const has = () => true;
+
+    it('holds a committed position until the server has confirmed exactly that position', () => {
+        const journal = {};
+        journalCommit(journal, 'news:1', [16, 32], null);
+        assert.deepEqual(journal, { 'news:1': { at: [16, 32], held: [null] } });
+        journalSent(journal, { 'news:1': [16, 32] });
+        assert.deepEqual(journal['news:1'].held, [null, [16, 32]]);
+        journalConfirm(journal, { 'news:1': [16, 32] });
+        assert.deepEqual(journal, {});
+    });
+
+    it('keeps a card that was moved again while its earlier position was on its way', () => {
+        const journal = {};
+        journalCommit(journal, 'news:1', [16, 32], [0, 0]);
+        journalSent(journal, { 'news:1': [16, 32] });
+        journalCommit(journal, 'news:1', [48, 32], [16, 32]);
+        // The answer to the first request: the server holds [16, 32] now, the later position is still owed.
+        journalConfirm(journal, { 'news:1': [16, 32] });
+        assert.deepEqual(journal, { 'news:1': { at: [48, 32], held: [[16, 32]] } });
+        journalSent(journal, { 'news:1': [48, 32] });
+        journalConfirm(journal, { 'news:1': [48, 32] });
+        assert.deepEqual(journal, {});
+    });
+
+    it('ignores answers for cards it does not hold and positions sent twice', () => {
+        const journal = {};
+        journalConfirm(journal, { 'news:9': [1, 1] });
+        journalSent(journal, { 'news:9': [1, 1] });
+        assert.deepEqual(journal, {});
+        journalCommit(journal, 'news:1', [8, 8], null);
+        journalSent(journal, { 'news:1': [8, 8] });
+        journalSent(journal, { 'news:1': [8, 8] });
+        assert.deepEqual(journal['news:1'].held, [null, [8, 8]]);
+    });
+
+    it('replays on the next load what the server did not get, and what it may yet lose to an older request', () => {
+        const journal = {
+            // Never arrived: the server still has what it had before the move.
+            'news:1': { at: [48, 32], held: [[0, 0]] },
+            // An earlier position arrived, the later one did not.
+            'news:2': { at: [96, 0], held: [null, [64, 0]] },
+            // Arrived. An older request may still be on its way, so it is sent once more.
+            'news:3': { at: [8, 8], held: [null, [4, 4]] },
+        };
+        const server = { 'news:1': [0, 0], 'news:2': [64, 0], 'news:3': [8, 8] };
+        const replay = journalReplay(journal, server, has);
+        assert.deepEqual(replay.positions, { 'news:1': [48, 32], 'news:2': [96, 0], 'news:3': [8, 8] });
+        assert.deepEqual(Object.keys(replay.journal), ['news:1', 'news:2', 'news:3']);
+    });
+
+    it('lets a position stand that somebody else stored in the meantime', () => {
+        // The server holds a position this journal never sent: the card was arranged in another window.
+        const journal = { 'news:1': { at: [48, 32], held: [[0, 0], [16, 32]] } };
+        const replay = journalReplay(journal, { 'news:1': [500, 500] }, has);
+        assert.deepEqual(replay.positions, {});
+        assert.deepEqual(replay.journal, {});
+        // The same when the arrangement was reset elsewhere after the journal had sent something.
+        const sent = { 'news:2': { at: [8, 8], held: [[4, 4]] } };
+        assert.deepEqual(journalReplay(sent, {}, has).positions, {});
+    });
+
+    it('replays a first move when the server has no arrangement yet', () => {
+        const journal = { 'news:1': { at: [24, 72], held: [null] } };
+        assert.deepEqual(journalReplay(journal, {}, has).positions, { 'news:1': [24, 72] });
+    });
+
+    it('keeps entries of cards that are not on the canvas for the visit that shows them', () => {
+        const journal = { 'news:1': { at: [8, 8], held: [null] }, 'news:2': { at: [16, 16], held: [null] } };
+        const replay = journalReplay(journal, {}, cardId => cardId === 'news:2');
+        assert.deepEqual(replay.positions, { 'news:2': [16, 16] });
+        assert.deepEqual(Object.keys(replay.journal), ['news:1', 'news:2']);
+    });
+
+    it('survives storage: round trip, and nothing usable gives an empty journal', () => {
+        const journal = { 'news:1': { at: [48, 32], held: [null, [16, 32]] } };
+        assert.deepEqual(parseJournal(serializeJournal(journal)), journal);
+        assert.deepEqual(parseJournal(null), {});
+        assert.deepEqual(parseJournal('not json'), {});
+        assert.deepEqual(parseJournal('[1,2]'), {});
+        assert.deepEqual(parseJournal('{"news:1":{"at":[1],"held":[]},"news:2":{"at":[1,2],"held":"x"},"news:3":{"at":[1,2],"held":[null,[3,"4"],[5,6]]}}'), {
+            'news:3': { at: [1, 2], held: [null, [5, 6]] },
+        });
     });
 });
 

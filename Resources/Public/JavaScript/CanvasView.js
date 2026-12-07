@@ -34,17 +34,23 @@ import {
     fitsLayerBudget,
     indexLinks,
     isFilterActive,
+    journalCommit,
+    journalConfirm,
+    journalReplay,
+    journalSent,
     linksToDraw,
     matchesFilter,
     neighbours,
     normalizeText,
     nudge,
+    parseJournal,
     parsePositions,
     parseSession,
     parseViewState,
     resolveRelationsMode,
     sameContent,
     savePayloads,
+    serializeJournal,
     serializeSession,
     serializeViewState,
     stateAfterToggle,
@@ -83,6 +89,12 @@ const DRAG_THRESHOLD = 4;
 const SETTLE_DELAY = 160;
 /** A move is saved this long after it was made, and at once when Arrange mode is left. */
 const SAVE_DELAY = 400;
+/** What a former document left unconfirmed is sent again this long after the canvas has loaded: a request of that document that is still on its way should arrive first. */
+const REPLAY_DELAY = 1500;
+/** A request that got no answer is looked at again after this time: was it cut off because the document goes away? */
+const CUT_OFF_GRACE = 100;
+/** After the browser has announced that the document may go away, a request without an answer counts as cut off for this long. */
+const LEAVING_WINDOW = 5000;
 const VIEW_ANIMATION = 220;
 /** Dragging this close to an edge of the surface scrolls it. */
 const EDGE_ZONE = 40;
@@ -176,6 +188,11 @@ class CanvasView {
 
         /** Cards whose committed position (in `saved`) still has to reach the server. */
         this.unsaved = new Set();
+        /** The committed positions the server has not confirmed yet; kept in session storage (see canvas/state.js). */
+        this.journal = {};
+        /** The document has gone (`pagehide`), or the browser announced that it may go (`beforeunload`, as a time). */
+        this.left = false;
+        this.leavingSince = -Infinity;
         this.saveTimer = 0;
         this.saveRequest = null;
         this.saveQueued = false;
@@ -195,6 +212,7 @@ class CanvasView {
         this.readModel();
         /** What the canvas holds, as a fingerprint: a stored view is restored only for the content it was stored for. */
         this.content = contentFingerprint(this.records().map(card => card.id));
+        this.replayJournal();
         this.bind();
 
         this.wide = window.matchMedia(WIDE_SCREEN);
@@ -1088,10 +1106,22 @@ class CanvasView {
         window.addEventListener('pointermove', event => this.onPointerMove(event));
         window.addEventListener('pointerup', event => this.onPointerUp(event));
         window.addEventListener('pointercancel', () => this.cancelPress());
+        window.addEventListener('beforeunload', () => {
+            this.leavingSince = performance.now();
+        });
         window.addEventListener('pagehide', () => {
+            this.left = true;
             this.persist();
             this.rememberSession();
-            this.flushSave({ keepalive: true });
+            this.flushSave({ unloading: true });
+        });
+        // A document that is taken out of the back/forward cache never saw the answers to what it sent on its way in.
+        window.addEventListener('pageshow', (event) => {
+            this.left = false;
+            this.leavingSince = -Infinity;
+            if (event.persisted) {
+                this.resendUnconfirmed(SAVE_DELAY);
+            }
         });
 
         let resizeFrame = 0;
@@ -2356,20 +2386,90 @@ class CanvasView {
             const position = this.positions[card.id];
             const saved = this.saved[card.id];
             if (!saved || saved[0] !== position.x || saved[1] !== position.y) {
+                journalCommit(this.journal, card.id, [position.x, position.y], saved);
                 this.saved[card.id] = [position.x, position.y];
                 this.unsaved.add(card.id);
             }
         }
+        this.writeJournal();
         this.hasSavedLayout = true;
         this.updateArrangeControls();
         window.clearTimeout(this.saveTimer);
         this.saveTimer = window.setTimeout(() => this.flushSave(), SAVE_DELAY);
     }
 
-    post(url, body, keepalive = false) {
+    journalKey() {
+        return `recordsListTypes.canvas.journal.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
+    }
+
+    writeJournal(journal = this.journal) {
+        try {
+            if (Object.keys(journal).length > 0) {
+                window.sessionStorage.setItem(this.journalKey(), serializeJournal(journal));
+            } else {
+                window.sessionStorage.removeItem(this.journalKey());
+            }
+        } catch {
+            // No session storage: a move that is on its way when the page goes away is then in the hands of its request alone.
+        }
+    }
+
+    /**
+     * A former document of this canvas may have gone away while positions were
+     * on their way to the server: the module reloads itself after saving in
+     * the contextual editor, for example. What that document had committed is
+     * in the journal. It is shown instead of what the server sent with the
+     * page, and it is sent again, so the last move has the last word whatever
+     * became of the requests of the former document.
+     */
+    replayJournal() {
+        if (!this.config.saveUrl) {
+            return;
+        }
+        let raw = null;
+        try {
+            raw = window.sessionStorage.getItem(this.journalKey());
+        } catch {
+            return;
+        }
+        const replay = journalReplay(
+            parseJournal(raw),
+            this.saved,
+            cardId => this.cards.has(cardId) && !this.cards.get(cardId).floating,
+        );
+        this.journal = replay.journal;
+        Object.assign(this.saved, replay.positions);
+        this.writeJournal();
+        this.resendUnconfirmed(REPLAY_DELAY);
+    }
+
+    /** What the server has not confirmed is owed (again): the positions of the journal whose cards are on the canvas. */
+    oweUnconfirmed() {
+        for (const cardId of Object.keys(this.journal)) {
+            if (this.saved[cardId] && this.cards.has(cardId)) {
+                this.unsaved.add(cardId);
+            }
+        }
+    }
+
+    /** Sends the positions of the journal (again) after `delay`. */
+    resendUnconfirmed(delay) {
+        this.oweUnconfirmed();
+        if (this.unsaved.size > 0) {
+            this.hasSavedLayout = true;
+            window.clearTimeout(this.saveTimer);
+            this.saveTimer = window.setTimeout(() => this.flushSave(), delay);
+        }
+    }
+
+    /**
+     * A request to one of the two arrangement routes. It is sent "keepalive":
+     * the browser completes it also when the document goes away meanwhile.
+     */
+    post(url, body) {
         return new AjaxRequest(url).post(body, {
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            keepalive,
+            keepalive: true,
         });
     }
 
@@ -2379,17 +2479,29 @@ class CanvasView {
      * right now may still go back to where it was. Requests are serialised:
      * while one is on its way the next waits and then sends the latest state,
      * so an older answer can never overwrite a newer arrangement on the server.
+     *
+     * `unloading`: the document goes away. Nobody will be here to send a next
+     * portion or to read an answer, and a request that is on its way cannot
+     * be waited for: the browser may cut it off with the document, and tells
+     * the script so only afterwards. So everything the server has not
+     * confirmed leaves at once, what is on its way included. The order in
+     * which the server gets the requests is then no longer certain; the
+     * journal knows what was sent, and the next load of this canvas puts it
+     * right (see `replayJournal()`).
      */
-    flushSave({ keepalive = false } = {}) {
+    flushSave({ unloading = false } = {}) {
         window.clearTimeout(this.saveTimer);
         this.saveTimer = 0;
         if (this.resetting) {
             // What is pending goes out when the reset failed or was called off, and is void when it succeeded.
             return Promise.resolve();
         }
-        if (this.saveRequest) {
+        if (this.saveRequest && !unloading) {
             this.saveQueued = true;
             return this.saveRequest;
+        }
+        if (unloading) {
+            this.oweUnconfirmed();
         }
         if (this.unsaved.size === 0 || !this.config.saveUrl) {
             return Promise.resolve();
@@ -2397,28 +2509,40 @@ class CanvasView {
         const cardIds = Array.from(this.unsaved);
         this.unsaved.clear();
         const payloads = savePayloads(this.saved, cardIds);
+        const send = (positions) => {
+            journalSent(this.journal, positions);
+            this.writeJournal();
+            return this.post(this.config.saveUrl, { pageId: this.config.pageId, scope: this.config.scope, positions });
+        };
+        if (unloading) {
+            for (const positions of payloads) {
+                send(positions).catch(() => {});
+            }
+            return Promise.resolve();
+        }
         this.saveRequest = (async () => {
             try {
                 for (const positions of payloads) {
-                    const response = await this.post(
-                        this.config.saveUrl,
-                        { pageId: this.config.pageId, scope: this.config.scope, positions },
-                        keepalive,
-                    );
+                    const response = await send(positions);
                     const answer = await response.resolve();
                     if (answer?.success !== true) {
                         throw new Error(answer?.message || '');
                     }
+                    journalConfirm(this.journal, positions);
+                    this.writeJournal();
                 }
             } catch (error) {
-                // The arrangement stays as it is on screen and goes out again with the next move.
+                // The arrangement stays as it is on screen and goes out again with the next move,
+                // or with the document when that is what cut the request off.
                 cardIds.forEach(cardId => this.unsaved.add(cardId));
                 this.saveQueued = false;
-                Notification.error(
-                    this.lang('canvas.save.failed', 'The arrangement was not saved'),
-                    await this.errorMessage(error)
-                        || this.lang('canvas.save.failed.message', 'It stays on screen as it is and is saved with your next move.'),
-                );
+                if (!(await this.cutOff(error))) {
+                    Notification.error(
+                        this.lang('canvas.save.failed', 'The arrangement was not saved'),
+                        await this.errorMessage(error)
+                            || this.lang('canvas.save.failed.message', 'It stays on screen as it is and is saved with your next move.'),
+                    );
+                }
             } finally {
                 this.saveRequest = null;
             }
@@ -2441,6 +2565,26 @@ class CanvasView {
             }
         }
         return error instanceof Error ? error.message : '';
+    }
+
+    /**
+     * Whether a request failed because this document is going away. A browser
+     * cuts the requests of a frame off when the frame reloads or leaves for
+     * another page, and the script hears of that before `pagehide`. So the
+     * answer is given a moment later: in a document that is gone that moment
+     * never comes, and in one that is leaving the signs of it are there by then.
+     *
+     * Only a request that got no answer at all can have been cut off. When the
+     * server answered and said no, that is a failure like any other.
+     */
+    async cutOff(error) {
+        if (!(error instanceof TypeError)) {
+            return false;
+        }
+        await new Promise((resolve) => {
+            window.setTimeout(resolve, CUT_OFF_GRACE);
+        });
+        return this.left || performance.now() - this.leavingSince < LEAVING_WINDOW;
     }
 
     /**
@@ -2467,6 +2611,9 @@ class CanvasView {
             window.clearTimeout(this.saveTimer);
             this.saveTimer = 0;
             await this.saveRequest;
+            // While the reset is on its way the journal is out of storage: should the document go away now,
+            // the next one must not bring back what the reset was meant to discard.
+            this.writeJournal({});
             try {
                 const response = await this.post(this.config.resetUrl, { pageId: this.config.pageId, scope: this.config.scope });
                 const answer = await response.resolve();
@@ -2474,6 +2621,13 @@ class CanvasView {
                     throw new Error(answer?.message || '');
                 }
             } catch (error) {
+                if (await this.cutOff(error)) {
+                    // Whether the reset arrived is not known. What was pending is void all the same: the reset was asked for.
+                    this.unsaved.clear();
+                    this.journal = {};
+                    return;
+                }
+                this.writeJournal();
                 Notification.error(
                     this.lang('canvas.reset.failed', 'The arrangement was not reset'),
                     await this.errorMessage(error) || this.lang('notification.requestFailed', 'Request failed'),
@@ -2482,6 +2636,7 @@ class CanvasView {
             }
             this.saved = {};
             this.unsaved.clear();
+            this.journal = {};
             this.saveQueued = false;
             this.hasSavedLayout = false;
             if (this.interactive) {
