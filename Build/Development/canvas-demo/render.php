@@ -13,7 +13,7 @@ declare(strict_types=1);
  * TYPO3 (f:translate, f:sanitize.html, f:format.crop, core:icon) have small
  * stand-ins that produce the same HTML.
  *
- *   php Build/Development/canvas-demo/render.php              writes index.html and single.html
+ *   php Build/Development/canvas-demo/render.php              writes index.html, single.html and empty.html
  *   php Build/Development/canvas-demo/render.php --check      fails when they are out of date
  *   php Build/Development/canvas-demo/render.php --perf       writes perf.html (300 cards, 600 links)
  *   php Build/Development/canvas-demo/render.php --language=de
@@ -408,6 +408,16 @@ namespace Webconsulting\RecordsListTypes\Demo {
                 'positions' => [],
                 'hasSavedLayout' => false,
             ], []) + ['currentTable' => 'tx_news_domain_model_news'];
+        }
+
+        /**
+         * A page without records: the notice of the other views, no surface.
+         *
+         * @return array<string, mixed>
+         */
+        public function emptyPage(): array
+        {
+            return $this->variables([], ['scope' => '*', 'isSingleTable' => false, 'positions' => [], 'hasSavedLayout' => false], []);
         }
 
         /**
@@ -882,6 +892,7 @@ namespace Webconsulting\RecordsListTypes\Demo {
                 <span class="demo-docheader__links">
                     <a href="index.html">All tables</a>
                     <a href="single.html">Single table</a>
+                    <a href="empty.html">No records</a>
                     <button type="button" class="btn btn-default btn-sm" data-demo-action="scheme">Light / dark</button>
                 </span>
             </div>
@@ -918,6 +929,7 @@ namespace Webconsulting\RecordsListTypes\Demo {
             : [
                 'index' . $suffix . '.html' => [(new Fixture())->overview(), 'Canvas demo: all tables'],
                 'single' . $suffix . '.html' => [(new Fixture())->singleTable(), 'Canvas demo: single table'],
+                'empty' . $suffix . '.html' => [(new Fixture())->emptyPage(), 'Canvas demo: page without records'],
             ];
 
         $stale = 0;

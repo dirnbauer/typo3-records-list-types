@@ -1469,6 +1469,8 @@
     box-shadow: var(--typo3-shadow-28);
     cursor: grabbing;
     transition: none;
+    /* A layer of its own while it moves: the card and its shadow are not painted again for every step. */
+    will-change: transform;
 }
 
 /* Picked up with the Move button: the arrow keys move it. */

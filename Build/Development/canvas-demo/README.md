@@ -8,6 +8,7 @@ with fixture data; nothing in this directory ships with the extension.
 |---|---|
 | `index.html` | All-tables canvas: five tables, 59 cards in every state, 78 relations, a "+22 more" card, a table without matches, a table narrowed by the other filter provider, and saved positions for seven of the nine categories. |
 | `single.html` | Single-table canvas: the filter panel above the surface and the pagination. |
+| `empty.html` | A page without records: the notice of the other views instead of a surface. |
 | `render.php` | Generates the pages. See "How the pages are made". |
 | `stubs/`, `demo.js` | Stand-ins for the `@typo3/*` modules and for the server. |
 | `demo.css` | Fallback for the backend tokens when `vendor/` is missing. |
@@ -34,7 +35,7 @@ does; the button in the header switches it.
 
 ## How the pages are made
 
-`index.html` and `single.html` are not written by hand. `render.php` runs
+`index.html`, `single.html` and `empty.html` are not written by hand. `render.php` runs
 `Resources/Private/Templates/CanvasView.html` and its partials through
 standalone Fluid with the fixture data in the script, so the markup is what
 the backend will emit for the same data. Four view helpers need a running
@@ -43,7 +44,7 @@ TYPO3 and have stand-ins in the script that produce the same HTML:
 (sprite markup of the core icon API), `f:sanitize.html` and `f:format.crop`.
 
 ```sh
-php Build/Development/canvas-demo/render.php                # index.html, single.html
+php Build/Development/canvas-demo/render.php                # index.html, single.html, empty.html
 php Build/Development/canvas-demo/render.php --check        # exits 1 when they are out of date
 php Build/Development/canvas-demo/render.php --language=de  # index.de.html, single.de.html (not committed)
 php Build/Development/canvas-demo/render.php --perf         # perf.html: 300 cards, 600 links (not committed)
