@@ -20,6 +20,7 @@ use TYPO3\CMS\Core\Schema\Field\GroupFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordSortingService;
 use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
@@ -42,6 +43,7 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         private TcaSchemaFactory $tcaSchemaFactory,
         private TcaTableConfigurationService $tcaConfigurationService,
         private RecordSortingService $recordSortingService,
+        private RecordFieldPermissionService $fieldPermissionService,
     ) {}
 
     /**
@@ -1291,33 +1293,8 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         if (!$backendUser instanceof BackendUserAuthentication) {
             return false;
         }
-        if ($backendUser->isAdmin()) {
-            return true;
-        }
-        if (!$backendUser->check('tables_select', $table)) {
-            return false;
-        }
 
-        if ($this->isExcludeField($table, $field)) {
-            return $backendUser->check('non_exclude_fields', $table . ':' . $field);
-        }
-
-        return true;
-    }
-
-    private function isExcludeField(string $table, string $field): bool
-    {
-        if ($this->tcaSchemaFactory->has($table)) {
-            $schema = $this->tcaSchemaFactory->get($table);
-            if ($schema->hasField($field)) {
-                return $schema->getField($field)->supportsAccessControl();
-            }
-        }
-
-        $columns = $this->tcaConfigurationService->getTcaForTable($table)['columns'];
-        $column = is_array($columns[$field] ?? null) ? $columns[$field] : [];
-
-        return (bool)($column['exclude'] ?? false);
+        return $this->fieldPermissionService->canUserReadField($table, $field, $backendUser);
     }
 
     private function resolveFieldLabel(string $table, string $field): string

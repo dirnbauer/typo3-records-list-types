@@ -16,6 +16,7 @@ use Webconsulting\RecordsListTypes\Service\Canvas\CanvasConfigurationService;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutRepository;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasZoneBuilder;
 use Webconsulting\RecordsListTypes\Service\Canvas\RecordRelationGraphService;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 use Webconsulting\RecordsListTypes\Service\RecordListRequestParameterService;
@@ -41,6 +42,7 @@ final readonly class CanvasViewVariablesListener
         private RecordListRequestParameterService $requestParameterService,
         private UriBuilder $uriBuilder,
         private LanguageServiceFactory $languageServiceFactory,
+        private RecordFieldPermissionService $fieldPermissionService,
     ) {}
 
     public function __invoke(ModifyRecordViewVariablesEvent $event): void
@@ -95,6 +97,7 @@ final readonly class CanvasViewVariablesListener
 
         $scope = $isSingleTable ? $currentTable : '*';
         $layoutState = $this->resolveLayoutState($pageId, $scope, $canvasConfig['persistLayout'], $zones);
+        $zones = $this->sanitizeZoneRawRecords($zones);
 
         $event->setVariable('canvas', [
             'config' => [
@@ -255,6 +258,65 @@ final readonly class CanvasViewVariablesListener
         }
 
         return $visible;
+    }
+
+    /**
+     * Strip unreadable exclude fields and password hashes from rawRecord
+     * payloads inside Canvas zones before template assignment.
+     *
+     * @param list<array<string, mixed>> $zones
+     * @return list<array<string, mixed>>
+     */
+    private function sanitizeZoneRawRecords(array $zones): array
+    {
+        foreach ($zones as $zoneIndex => $zone) {
+            $tableName = ArrayUtility::stringValue($zone['tableName'] ?? null);
+            if ($tableName === '') {
+                continue;
+            }
+            if (is_array($zone['records'] ?? null)) {
+                $zone['records'] = $this->sanitizeRecordList($tableName, $zone['records']);
+            }
+            if (is_array($zone['table'] ?? null) && is_array($zone['table']['records'] ?? null)) {
+                $zone['table']['records'] = $this->sanitizeRecordList($tableName, $zone['table']['records']);
+            }
+            $zones[$zoneIndex] = $zone;
+        }
+
+        return $zones;
+    }
+
+    /**
+     * @param array<mixed, mixed> $records
+     * @return array<mixed, mixed>
+     */
+    private function sanitizeRecordList(string $tableName, array $records): array
+    {
+        foreach ($records as $recordIndex => $record) {
+            if (!is_array($record)) {
+                continue;
+            }
+            if (is_array($record['rawRecord'] ?? null)) {
+                $record['rawRecord'] = $this->fieldPermissionService->filterRawRecordForView(
+                    $tableName,
+                    ArrayUtility::stringKeyArray($record['rawRecord']),
+                );
+            }
+            if (is_array($record['translations'] ?? null)) {
+                foreach ($record['translations'] as $slotIndex => $slot) {
+                    if (is_array($slot) && is_array($slot['rawRecord'] ?? null)) {
+                        $slot['rawRecord'] = $this->fieldPermissionService->filterRawRecordForView(
+                            $tableName,
+                            ArrayUtility::stringKeyArray($slot['rawRecord']),
+                        );
+                        $record['translations'][$slotIndex] = $slot;
+                    }
+                }
+            }
+            $records[$recordIndex] = $record;
+        }
+
+        return $records;
     }
 
     private function buildAjaxRouteUrl(string $routeIdentifier): string

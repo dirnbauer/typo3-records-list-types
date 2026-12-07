@@ -7,15 +7,19 @@ namespace Webconsulting\RecordsListTypes\Tests\Unit\Service\Canvas;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Context\DateTimeAspect;
 use TYPO3\CMS\Core\Schema\Field\CheckboxFieldType;
 use TYPO3\CMS\Core\Schema\Field\DateTimeFieldType;
 use TYPO3\CMS\Core\Schema\Field\FieldCollection;
+use TYPO3\CMS\Core\Schema\Field\TextFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasZoneBuilder;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordSortingService;
+use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 
 final class CanvasZoneBuilderTest extends TestCase
 {
@@ -31,6 +35,10 @@ final class CanvasZoneBuilderTest extends TestCase
         string $expectedState,
         string $expectedStateWhenShown,
     ): void {
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+        $GLOBALS['BE_USER'] = $admin;
+
         $subject = $this->createSubject([
             'tt_content' => $this->createSchema('tt_content', 'hidden', 'starttime', 'endtime'),
         ]);
@@ -156,6 +164,10 @@ final class CanvasZoneBuilderTest extends TestCase
     #[Test]
     public function buildZoneEnrichesRecordsComputesCountsAndLeavesTableEntryUnchanged(): void
     {
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+        $GLOBALS['BE_USER'] = $admin;
+
         $subject = $this->createSubject([
             'tt_content' => $this->createSchema('tt_content', 'hidden', 'starttime', 'endtime'),
         ]);
@@ -275,6 +287,47 @@ final class CanvasZoneBuilderTest extends TestCase
         self::assertSame('', $noFiltersZone['filterUrl']);
     }
 
+    protected function tearDown(): void
+    {
+        unset($GLOBALS['BE_USER']);
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function buildSearchTextOmitsUnreadableExcludeFieldsFromDisplayValues(): void
+    {
+        $schema = new TcaSchema('pages', new FieldCollection([
+            'title' => new TextFieldType('title', ['type' => 'text']),
+            'abstract' => new TextFieldType('abstract', ['type' => 'text', 'exclude' => true]),
+        ]), []);
+
+        $editor = self::createStub(BackendUserAuthentication::class);
+        $editor->method('isAdmin')->willReturn(false);
+        $editor->method('check')->willReturnCallback(
+            static fn(string $type, string $value): bool => $type === 'tables_select' && $value === 'pages',
+        );
+        $GLOBALS['BE_USER'] = $editor;
+
+        $subject = $this->createSubject(['pages' => $schema]);
+        $zone = $subject->buildZone([
+            'tableName' => 'pages',
+            'tableLabel' => 'Pages',
+            'recordCount' => 1,
+            'records' => [[
+                'uid' => 7,
+                'title' => 'Public Page',
+                'displayValues' => [
+                    'title' => ['field' => 'title', 'isLabelField' => true, 'formatted' => 'Public Page'],
+                    'abstract' => ['field' => 'abstract', 'isLabelField' => false, 'formatted' => 'Secret Abstract'],
+                ],
+                'rawRecord' => ['uid' => 7, 't3ver_oid' => 0],
+            ]],
+        ], false, false);
+
+        self::assertStringNotContainsString('secret abstract', (string)$zone['records'][0]['searchText']);
+        self::assertStringContainsString('public page', (string)$zone['records'][0]['searchText']);
+    }
+
     /**
      * @param array<string, TcaSchema> $schemata
      */
@@ -295,6 +348,7 @@ final class CanvasZoneBuilderTest extends TestCase
             $tcaSchemaFactory,
             $context,
             new RecordSortingService(),
+            new RecordFieldPermissionService($tcaSchemaFactory, new TcaTableConfigurationService()),
         );
     }
 

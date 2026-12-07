@@ -453,6 +453,39 @@ TS;
         self::assertContains(['tt_content:' . $source, 'pages:' . $subPage, 'Startingpoint'], $permittedWsLinks);
     }
 
+    #[Test]
+    public function relatedCardTitlesDoNotLeakExcludedTitleFieldValues(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        $groupUid = $this->add('fe_groups', 'secretGroup', ['title' => 'Editors Group'], self::SECOND_STORAGE);
+        $userUid = $this->add('fe_users', 'secretUser', [
+            'username' => 'public_handle',
+            'name' => 'Secret Full Name',
+            'usergroup' => (string)$groupUid,
+        ], self::SECOND_STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,fe_users,fe_groups';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $restrictedRecords = $this->recordsByCardIdAcrossZones($this->renderCanvasPayload(self::SECOND_STORAGE));
+        $restrictedUserCard = $restrictedRecords['fe_users:' . $userUid];
+        $restrictedGroupCard = $restrictedRecords['fe_groups:' . $groupUid];
+
+        self::assertSame('public_handle', $restrictedUserCard['title']);
+        self::assertSame([
+            ['label' => 'Used by Website User', 'titles' => ['public_handle']],
+        ], $restrictedGroupCard['related']);
+
+        $editor->groupData['non_exclude_fields'] = 'fe_users:name';
+        $grantedRecords = $this->recordsByCardIdAcrossZones($this->renderCanvasPayload(self::SECOND_STORAGE));
+        self::assertSame('Secret Full Name', $grantedRecords['fe_users:' . $userUid]['title']);
+        self::assertSame([
+            ['label' => 'Used by Website User', 'titles' => ['Secret Full Name']],
+        ], $grantedRecords['fe_groups:' . $groupUid]['related']);
+    }
+
     /**
      * @param array<string, mixed> $additionalQuery
      * @return array<string, mixed>

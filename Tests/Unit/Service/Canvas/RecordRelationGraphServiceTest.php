@@ -20,6 +20,7 @@ use TYPO3\CMS\Core\Schema\Field\SelectRelationFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Service\Canvas\RecordRelationGraphService;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordSortingService;
 use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 
@@ -501,12 +502,15 @@ final class RecordRelationGraphServiceTest extends TestCase
             static fn(string $name): TcaSchema => $schemata[$name],
         );
 
+        $tcaConfigService = new TcaTableConfigurationService();
+
         return new RecordRelationGraphService(
             self::createStub(ConnectionPool::class),
             new Context(),
             $tcaSchemaFactory,
-            new TcaTableConfigurationService(),
+            $tcaConfigService,
             new RecordSortingService(),
+            new RecordFieldPermissionService($tcaSchemaFactory, $tcaConfigService),
         );
     }
 

@@ -11,6 +11,7 @@ use TYPO3\CMS\Core\Schema\Exception\UndefinedFieldException;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use TYPO3\CMS\Core\SingletonInterface;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordSortingService;
 use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 
@@ -29,6 +30,7 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
         private TcaSchemaFactory $tcaSchemaFactory,
         private Context $context,
         private RecordSortingService $recordSortingService,
+        private RecordFieldPermissionService $fieldPermissionService,
     ) {}
 
     /**
@@ -193,7 +195,7 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
         $record['cardId'] = $tableName . ':' . $identityUid;
         $record['state'] = $states['state'];
         $record['stateWhenShown'] = $states['stateWhenShown'];
-        $record['searchText'] = $this->buildSearchText($record, $uid, $identityUid);
+        $record['searchText'] = $this->buildSearchText($tableName, $record, $uid, $identityUid);
         $record['relationCount'] = 0;
         $record['related'] = [];
 
@@ -275,7 +277,7 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
     /**
      * @param array<string, mixed> $record
      */
-    private function buildSearchText(array $record, int $uid, string $identityUid): string
+    private function buildSearchText(string $tableName, array $record, int $uid, string $identityUid): string
     {
         $parts = [];
 
@@ -285,9 +287,19 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
         }
 
         $displayValues = is_array($record['displayValues'] ?? null) ? $record['displayValues'] : [];
-        foreach ($displayValues as $displayValue) {
+        foreach ($displayValues as $key => $displayValue) {
             if (!is_array($displayValue)) {
                 continue;
+            }
+            $isLabelField = (bool)($displayValue['isLabelField'] ?? false);
+            $fieldName = ArrayUtility::stringValue($displayValue['field'] ?? (is_string($key) ? $key : null));
+            if ($tableName !== '' && $fieldName !== '') {
+                if ($this->fieldPermissionService->isPasswordField($tableName, $fieldName)) {
+                    continue;
+                }
+                if (!$isLabelField && !$this->fieldPermissionService->canUserReadField($tableName, $fieldName)) {
+                    continue;
+                }
             }
             $formatted = ArrayUtility::stringValue($displayValue['formatted'] ?? null);
             if ($formatted !== '') {

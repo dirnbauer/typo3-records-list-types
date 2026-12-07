@@ -553,6 +553,41 @@ TS;
         return $tables;
     }
 
+    #[Test]
+    public function canvasCardsAndSearchTextOmitUnreadableExcludeFields(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $secretPageUid = $this->add('pages', 'secretCanvasPage', [
+            'title' => 'Visible Canvas Page',
+            'abstract' => 'Confidential Canvas Abstract',
+            'doktype' => 1,
+            'perms_everybody' => 31,
+        ], self::SECOND_STORAGE);
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages';
+        $editor->groupData['non_exclude_fields'] = '';
+
+        $restrictedPayload = $this->extractCanvasPayload(
+            $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+        );
+        $restrictedRecord = $this->recordsByCardId($this->zonesByTable($restrictedPayload)['pages'])['pages:' . $secretPageUid];
+
+        self::assertSame('Visible Canvas Page', $restrictedRecord['title']);
+        self::assertStringNotContainsString('confidential canvas abstract', strtolower($this->asString($restrictedRecord['searchText'] ?? null)));
+        self::assertArrayNotHasKey('abstract', $this->asAssoc($restrictedRecord['displayValues'] ?? null));
+        self::assertArrayNotHasKey('abstract', $this->asAssoc($restrictedRecord['rawRecord'] ?? null));
+
+        $editor->groupData['non_exclude_fields'] = 'pages:abstract';
+        $grantedPayload = $this->extractCanvasPayload(
+            $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+        );
+        $grantedRecord = $this->recordsByCardId($this->zonesByTable($grantedPayload)['pages'])['pages:' . $secretPageUid];
+
+        self::assertStringContainsString('confidential canvas abstract', strtolower($this->asString($grantedRecord['searchText'] ?? null)));
+        self::assertArrayHasKey('abstract', $this->asAssoc($grantedRecord['displayValues'] ?? null));
+    }
+
     /**
      * @return array<string, mixed>
      */
