@@ -14,6 +14,7 @@ import {
     bounds,
     centring,
     clampZoom,
+    columnChoices,
     detailLevel,
     fitView,
     frameAround,
@@ -176,8 +177,8 @@ describe('automatic layout', () => {
 
     it('keeps list order as reading order inside a zone', () => {
         const zones = [zone('news', 6)];
-        const { positions } = layout(zones);
-        // Six cards: three columns, two rows.
+        const { positions } = layout(zones, {}, { aspect: 2 });
+        // Six cards in a view twice as wide as high: three columns, two rows.
         assert.equal(positions['news:1'].y, positions['news:2'].y);
         assert.equal(positions['news:2'].y, positions['news:3'].y);
         assert.ok(positions['news:1'].x < positions['news:2'].x && positions['news:2'].x < positions['news:3'].x);
@@ -185,11 +186,45 @@ describe('automatic layout', () => {
         assert.equal(positions['news:4'].x, positions['news:1'].x);
     });
 
-    it('uses at most four columns', () => {
-        const zones = [zone('news', 40)];
-        const { positions } = layout(zones);
-        const columns = new Set(Object.values(positions).map(position => position.x));
-        assert.equal(columns.size, 4);
+    it('tries only column counts that fill every row but the last', () => {
+        assert.deepEqual(columnChoices(10), [10, 5, 4, 3, 2, 1]);
+        assert.deepEqual(columnChoices(7), [7, 4, 3, 2, 1]);
+        assert.deepEqual(columnChoices(1), [1]);
+        assert.deepEqual(columnChoices(0), [1]);
+    });
+
+    it('shapes a large table like the view instead of a strip', () => {
+        const zones = [zone('news', 100)];
+        const columns = aspect => new Set(Object.values(layout(zones, {}, { aspect }).positions).map(position => position.x)).size;
+        // A hundred cards of 280 x 120 px. In a landscape view they are ten wide and ten high ...
+        assert.equal(columns(1.9), 10);
+        // ... in a portrait view fewer columns and more rows ...
+        assert.equal(columns(0.7), 6);
+        // ... and in a very wide view more columns than rows.
+        assert.equal(columns(4), 15);
+    });
+
+    it('shows a large table at a larger zoom than four columns would', () => {
+        const zones = [zone('news', 100)];
+        const viewport = { width: 1200, height: 630 };
+        const frame = zoneFrames(zones, layout(zones, {}, { aspect: viewport.width / viewport.height }).positions).news;
+        // Four columns and 25 rows would be 1216 x 3480 px: 16 % to see all of it. The layout needs no less than the smallest zoom.
+        const strip = { x: 0, y: 0, w: 1216, h: 3480 };
+        const whole = box => fitView(box, viewport, worldBox([box]), { minZoom: 0.01 }).zoom;
+        assert.ok(whole(strip) < MIN_ZOOM);
+        assert.ok(whole(frame) > MIN_ZOOM, `the whole table fits at ${whole(frame)}`);
+        assert.ok(frame.w > frame.h, 'a landscape view gets a landscape zone');
+    });
+
+    it('keeps small tables compact blocks', () => {
+        const columns = (count, aspect = 1.9) => {
+            const zones = [zone('news', count)];
+            return new Set(Object.values(layout(zones, {}, { aspect }).positions).map(position => position.x)).size;
+        };
+        assert.deepEqual([1, 2, 3, 4, 6, 9, 10, 16, 20].map(count => columns(count)), [1, 2, 2, 2, 3, 3, 4, 4, 4]);
+        // Never narrower than as many columns as rows (four at most), however high the view is:
+        // the header of a zone needs the width for its title.
+        assert.deepEqual([3, 9, 16, 40].map(count => columns(count, 0.2)), [2, 3, 4, 4]);
     });
 
     it('lets a row be as high as its highest card', () => {
@@ -202,13 +237,33 @@ describe('automatic layout', () => {
 
     it('wraps zones into rows that follow the aspect ratio of the viewport', () => {
         const zones = Array.from({ length: 6 }, (_, index) => zone(`t${index}`, 4));
-        const rows = aspect => new Set(
-            Object.values(zoneFrames(zones, layout(zones, {}, { aspect }).positions)).map(frame => frame.y),
-        ).size;
-        // Six zones of 624 x 352 px: one row is 11.3 : 1, two rows of three are 2.6 : 1, a column is 0.27 : 1.
-        assert.equal(rows(12), 1);
-        assert.equal(rows(2.5), 2);
-        assert.equal(rows(0.3), 6);
+        const arrangement = (aspect) => {
+            const { positions } = layout(zones, {}, { aspect });
+            return {
+                rows: new Set(Object.values(zoneFrames(zones, positions)).map(frame => frame.y)).size,
+                columns: new Set(zones[0].cards.map(card => positions[card.id].x)).size,
+            };
+        };
+        // Six zones of four cards. As 2 x 2 blocks of 624 x 352 px, one row is 11.3 : 1 and two rows of three are 2.6 : 1.
+        assert.deepEqual(arrangement(12), { rows: 1, columns: 2 });
+        assert.deepEqual(arrangement(2.5), { rows: 2, columns: 2 });
+        // A narrow, high view: one zone per row. The zones stay 2 x 2 blocks.
+        assert.deepEqual(arrangement(0.3), { rows: 6, columns: 2 });
+    });
+
+    it('shapes zones for their share of the view when that shows more', () => {
+        // Two tables of twenty cards. As 4 x 5 blocks they would be a ribbon side by side (2480 x 760 px) or a
+        // tower one above the other. Each is given half the height of the view instead: seven columns, stacked.
+        const zones = [zone('news', 20), zone('category', 20)];
+        const { positions } = layout(zones, {}, { aspect: 1.9 });
+        const frames = zoneFrames(zones, positions);
+        assert.equal(frames.news.x, frames.category.x);
+        assert.ok(frames.category.y >= frames.news.y + frames.news.h + ZONE_GAP);
+        assert.equal(new Set(zones[0].cards.map(card => positions[card.id].x)).size, 7);
+        const whole = bounds(Object.values(frames));
+        assert.ok(Math.max(whole.w / 1.9, whole.h) < Math.max(2480 / 1.9, 760), 'it fits the view at a larger zoom than the ribbon');
+        assertNoOverlap(zones, positions);
+        assertZonesApart(zones, positions);
     });
 
     it('skips zones without cards', () => {
@@ -220,7 +275,7 @@ describe('automatic layout', () => {
     it('puts a placeholder into a row of its own below the records', () => {
         // Ten records fill 4 + 4 + 2 places; the "more" card does not take the free third place.
         const zones = [{ id: 'news', cards: [...zone('news', 10).cards, card('more:news', 56, { floating: true })] }];
-        const { positions } = layout(zones);
+        const { positions } = layout(zones, {}, { aspect: 16 / 9 });
         assert.equal(positions['more:news'].x, positions['news:1'].x);
         assert.equal(positions['more:news'].y, positions['news:9'].y + 120 + CARD_GAP);
         assertNoOverlap(zones, positions);

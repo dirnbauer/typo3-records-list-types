@@ -35,7 +35,8 @@ export const DETAIL_FULL = 0.75;
 /** At and above: compact cards. Below: overview blocks. */
 export const DETAIL_COMPACT = 0.45;
 
-const MAX_COLUMNS = 4;
+/** A compact block of cards is as wide as it is high, but not wider than this. */
+const COMPACT_COLUMNS = 4;
 
 // ---------------------------------------------------------------------------
 // Boxes
@@ -141,7 +142,35 @@ const isPoint = value => Array.isArray(value)
     && Number.isFinite(value[0])
     && Number.isFinite(value[1]);
 
-const columnsFor = count => Math.min(MAX_COLUMNS, Math.max(1, Math.ceil(Math.sqrt(count))));
+/**
+ * Columns of a compact block of `count` cards: as many columns as rows, four
+ * at most. A block of new cards that joins an arranged zone has this shape,
+ * and no zone is laid out narrower than this.
+ */
+const compactColumns = count => Math.min(COMPACT_COLUMNS, Math.max(1, Math.ceil(Math.sqrt(count))));
+
+/**
+ * The column counts worth trying for `count` cards: one per number of rows,
+ * each with as few columns as that number of rows needs. Ten cards can be
+ * 10, 5, 4, 3, 2 or 1 wide, never 9 with a single card in the second row.
+ * Widest first.
+ */
+export function columnChoices(count) {
+    const choices = [];
+    for (let rows = 1; rows <= count; rows++) {
+        const columns = Math.ceil(count / rows);
+        if (choices[choices.length - 1] !== columns) {
+            choices.push(columns);
+        }
+    }
+    return choices.length > 0 ? choices : [1];
+}
+
+/**
+ * How high a view of the given aspect ratio (width / height) must be to hold
+ * a box. The smaller, the larger the zoom at which the box fits the view.
+ */
+const fitHeight = (size, aspect) => Math.max(size.w / aspect, size.h);
 
 /**
  * Places cards in rows of `columns` below (left, top), in the given order.
@@ -162,26 +191,27 @@ function placeGrid(cards, left, top, columns, positions) {
 }
 
 /**
- * Places the cards of a zone below (left, top): the records as a grid in list
- * order, the placeholders ("more", "empty") in a row of their own below them.
- * A placeholder therefore sits at the same place whether the records above it
- * were placed automatically or by hand. Returns the size of the block.
+ * Places the cards of a zone below (left, top): the records as a grid of
+ * `columns` in list order, the placeholders ("more", "empty") in a row of
+ * their own below them. A placeholder therefore sits at the same place
+ * whether the records above it were placed automatically or by hand.
+ * Returns the size of the block.
  */
-function placeCards(cards, left, top, positions) {
+function placeCards(cards, left, top, columns, positions) {
     const records = cards.filter(card => !card.floating);
     const placeholders = cards.filter(card => card.floating);
-    const grid = placeGrid(records, left, top, columnsFor(records.length), positions);
+    const grid = placeGrid(records, left, top, Math.max(1, columns), positions);
     if (placeholders.length === 0) {
         return grid;
     }
     const offset = records.length > 0 ? grid.h + CARD_GAP : 0;
-    const row = placeGrid(placeholders, left, top + offset, columnsFor(placeholders.length), positions);
+    const row = placeGrid(placeholders, left, top + offset, placeholders.length, positions);
     return { w: Math.max(grid.w, row.w), h: offset + row.h };
 }
 
-/** Size of the frame of a zone whose cards are laid out automatically. */
-function automaticFrameSize(zone) {
-    const inner = placeCards(zone.cards, 0, 0, {});
+/** Size of the frame of a zone whose records are laid out automatically in `columns`. */
+function automaticFrameSize(zone, columns) {
+    const inner = placeCards(zone.cards, 0, 0, columns, {});
     return {
         w: Math.max(inner.w, CARD_WIDTH) + ZONE_PADDING * 2,
         h: inner.h + ZONE_HEADER + ZONE_PADDING * 2,
@@ -189,8 +219,8 @@ function automaticFrameSize(zone) {
 }
 
 /**
- * Packs frames into rows from left to right. `breakAfter` frames per row at
- * most; returns the frames' top-left corners and the size of the whole block.
+ * Packs frames into rows from left to right, `perRow` frames per row at most.
+ * Returns the frames' top-left corners and the size of the whole block.
  */
 function packRows(sizes, perRow) {
     const places = [];
@@ -213,18 +243,44 @@ function packRows(sizes, perRow) {
 }
 
 /**
- * How many zones go into one row so that the block comes closest to the
- * aspect ratio of the viewport.
+ * The automatic arrangement of zones that have no saved card: how many
+ * columns each zone gets and how many zones share a row.
+ *
+ * The aim is the arrangement that shows everything at the largest zoom in a
+ * view of the given aspect ratio, so the canvas uses the width it has: a
+ * table with a hundred cards becomes a block shaped like the view, not a
+ * strip four cards wide. A zone is never narrower than a compact block, so
+ * small tables stay blocks with a header that has room for its title. For
+ * every number of zones per row the zones are shaped twice, like the whole
+ * view and like their share of it, and the best of all these arrangements
+ * wins.
+ *
+ * @param {{id: string, cards: {id: string, h: number, floating?: boolean}[]}[]} zones
+ * @param {number} aspect Width / height of the view.
+ * @returns {{columns: number[], block: {places: {x: number, y: number}[], w: number, h: number}}}
  */
-function zonesPerRow(sizes, aspect) {
-    let best = 1;
-    let bestError = Infinity;
-    for (let perRow = 1; perRow <= sizes.length; perRow++) {
-        const block = packRows(sizes, perRow);
-        const error = Math.abs(Math.log((block.w / block.h) / aspect));
-        if (error < bestError) {
-            best = perRow;
-            bestError = error;
+function automaticArrangement(zones, aspect) {
+    const shapes = zones.map((zone) => {
+        const count = zone.cards.filter(card => !card.floating).length;
+        return columnChoices(count)
+            .filter(columns => columns >= compactColumns(count))
+            .map(columns => ({ columns, size: automaticFrameSize(zone, columns) }));
+    });
+    // The shape of a zone that fits a cell of the given aspect ratio best; the wider one when two fit equally.
+    const shapeFor = (choices, cell) => choices.reduce((best, shape) => (
+        fitHeight(shape.size, cell) < fitHeight(best.size, cell) ? shape : best
+    ));
+
+    let best = null;
+    for (let perRow = 1; perRow <= zones.length; perRow++) {
+        const rows = Math.ceil(zones.length / perRow);
+        for (const cell of new Set([aspect, (aspect * rows) / perRow])) {
+            const chosen = shapes.map(choices => shapeFor(choices, cell));
+            const block = packRows(chosen.map(shape => shape.size), perRow);
+            const height = fitHeight(block, aspect);
+            if (best === null || height < best.height) {
+                best = { height, block, columns: chosen.map(shape => shape.columns) };
+            }
         }
     }
     return best;
@@ -300,11 +356,12 @@ export function layout(zones, saved = {}, options = {}) {
         if (rest.length > 0) {
             const before = frames.get(zone.id);
             const others = [...frames].filter(([zoneId]) => zoneId !== zone.id).map(([, frame]) => frame);
-            const spot = blockSpot(placeCards(rest, 0, 0, {}), box, block => {
+            const columns = compactColumns(rest.filter(card => !card.floating).length);
+            const spot = blockSpot(placeCards(rest, 0, 0, columns, {}), box, block => {
                 const grown = frameAround(bounds([box, block]));
                 return others.every(other => crowding(grown, other, ZONE_GAP) <= crowding(before, other, ZONE_GAP));
             });
-            placeCards(rest, spot.x, spot.y, positions);
+            placeCards(rest, spot.x, spot.y, columns, positions);
             box = bounds([box, spot]);
             frames.set(zone.id, frameAround(box));
         }
@@ -312,8 +369,7 @@ export function layout(zones, saved = {}, options = {}) {
     }
 
     if (fresh.length > 0) {
-        const sizes = fresh.map(automaticFrameSize);
-        const block = packRows(sizes, zonesPerRow(sizes, aspect));
+        const { columns, block } = automaticArrangement(fresh, aspect);
         // Zones without any saved card go below everything that was arranged by hand.
         const top = arrangedBottom === null ? 0 : snapUp(arrangedBottom + ZONE_GAP);
         const left = arrangedBottom === null
@@ -325,6 +381,7 @@ export function layout(zones, saved = {}, options = {}) {
                 zone.cards,
                 left + place.x + ZONE_PADDING,
                 top + place.y + ZONE_HEADER + ZONE_PADDING,
+                columns[index],
                 positions,
             );
         });
