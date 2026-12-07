@@ -944,6 +944,83 @@ PHP;
     }
 
     #[Test]
+    public function saveAndResetRejectOtherWorkspacePageVersionAndKeyByLivePageUid(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $repository = $this->get(CanvasLayoutRepository::class);
+
+        // Modify the readable live page STORAGE in OTHER_WORKSPACE (ws 2) and WORKSPACE (ws 1).
+        $this->switchWorkspace(self::OTHER_WORKSPACE);
+        $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS2']);
+        $ws2Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::OTHER_WORKSPACE);
+        self::assertCount(1, $ws2Rows);
+        $ws2VersionUid = (int)$ws2Rows[0]['uid'];
+        self::assertGreaterThan(0, $ws2VersionUid);
+        self::assertNotSame(self::STORAGE, $ws2VersionUid);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS1']);
+        $ws1Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::WORKSPACE);
+        self::assertCount(1, $ws1Rows);
+        $ws1VersionUid = (int)$ws1Rows[0]['uid'];
+        self::assertGreaterThan(0, $ws1VersionUid);
+        self::assertNotSame(self::STORAGE, $ws1VersionUid);
+
+        // 1. In LIVE, passing a page version uid from either workspace must be rejected (403) for editor and admin.
+        $this->switchWorkspace(self::LIVE);
+        foreach ([self::EDITOR, self::ADMIN] as $userId) {
+            $this->logIn($userId);
+            $this->switchWorkspace(self::LIVE);
+            foreach ([$ws2VersionUid, $ws1VersionUid] as $foreignVersionUid) {
+                $this->assertErrorResponse($this->callSave([
+                    'pageId' => $foreignVersionUid,
+                    'scope' => '*',
+                    'positions' => ['tt_content:1' => [10, 20]],
+                ]), 403);
+                $this->assertErrorResponse($this->callReset([
+                    'pageId' => $foreignVersionUid,
+                    'scope' => '*',
+                ]), 403);
+                self::assertFalse($repository->load($userId, $foreignVersionUid, '*')['hasSavedLayout']);
+            }
+        }
+
+        // 2. In WORKSPACE (1), OTHER_WORKSPACE's page version uid must be rejected (403),
+        //    while WORKSPACE's own page version uid maps to and keys by the live page uid (STORAGE).
+        $this->logIn(self::EDITOR);
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => $ws2VersionUid,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ]), 403);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => $ws2VersionUid,
+            'scope' => '*',
+        ]), 403);
+        self::assertFalse($repository->load(self::EDITOR, $ws2VersionUid, '*')['hasSavedLayout']);
+
+        $ownVersionSave = $this->callSave([
+            'pageId' => $ws1VersionUid,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [55, 66]],
+        ]);
+        self::assertSame(200, $ownVersionSave['status']);
+        self::assertFalse($repository->load(self::EDITOR, $ws1VersionUid, '*')['hasSavedLayout']);
+        self::assertSame(
+            ['tt_content:1' => [55, 66]],
+            $repository->load(self::EDITOR, self::STORAGE, '*')['positions'],
+        );
+
+        $ownVersionReset = $this->callReset([
+            'pageId' => $ws1VersionUid,
+            'scope' => '*',
+        ]);
+        self::assertSame(200, $ownVersionReset['status']);
+        self::assertFalse($repository->load(self::EDITOR, self::STORAGE, '*')['hasSavedLayout']);
+    }
+
+    #[Test]
     public function missingTableDegradesCleanlyWithAdminOnlyNoticeAndConflictFromEndpoints(): void
     {
         $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
