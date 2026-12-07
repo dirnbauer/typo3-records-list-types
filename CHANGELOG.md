@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.0.5 — 2026-12-07
+
+### Fixed
+
+- Downloads export the filtered records. Version 2.0.4 announced this, but in
+  the browser the active filter was never attached to the download, so the file
+  still contained the whole table. Core's download form has a field named
+  `id`, which hid the form's own id from the script that adds the filter. Found
+  by trying the download in a real backend; a JavaScript test now covers it.
+
+### Changed
+
+- The JavaScript tests run in CI (`Build/Scripts/runTests.sh -s js`, Node.js,
+  no dependencies to install).
+
 ## 2.0.4 — 2026-12-07
 
 A release for the record filters. They had no functional tests; an audit with
