@@ -95,6 +95,8 @@ const NATIVE_TAB_STOPS = 'a[href], button, input, select, textarea, summary';
 /** Core pseudo-buttons: custom elements that set their own tabindex when they are upgraded. */
 const PSEUDO_BUTTONS = ['typo3-backend-contextual-record-edit-trigger', 'typo3-backend-localization-button'];
 const TEXT_FIELDS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** The title of a card: core's trigger of the contextual editor. */
+const TITLE_TRIGGER = '.canvasview-card__title typo3-backend-contextual-record-edit-trigger';
 
 let instances = 0;
 
@@ -1171,6 +1173,10 @@ class CanvasView {
                 this.follow(card);
             } else if (!target.closest(CONTROLS)) {
                 this.select(card);
+            } else if (target.closest(TITLE_TRIGGER)) {
+                // The title opens the editor (core's trigger does that). The record that is edited is the
+                // selected card from here on: it is the one to come back to when the editor closes.
+                this.select(card, { silent: true });
             }
             return;
         }
@@ -1683,9 +1689,18 @@ class CanvasView {
         this.el.selectionBadges?.replaceChildren(...badges);
     }
 
-    /** Opens the record in the contextual editor, like a click on its title. */
+    /**
+     * Opens the record in the contextual editor, like a click on its title,
+     * and selects its card: after saving, the module reloads and comes back
+     * with the selected card (see `restoreSession()`).
+     */
     edit(card) {
-        card.el.querySelector('.canvasview-card__title typo3-backend-contextual-record-edit-trigger')?.click();
+        const trigger = card.el.querySelector(TITLE_TRIGGER);
+        if (!trigger) {
+            return;
+        }
+        this.select(card, { silent: true });
+        trigger.click();
     }
 
     /** Selects a card and fits the view to it and the cards it is related to. */
