@@ -97,10 +97,14 @@ TS;
         self::assertSame(self::STORAGE, $config['pageId']);
         self::assertSame('*', $config['scope']);
         self::assertFalse($config['isSingleTable']);
-        self::assertFalse($config['canArrange']);
+        self::assertTrue($config['canArrange']);
         self::assertFalse($config['hasSavedLayout']);
-        self::assertSame('', $config['saveUrl']);
-        self::assertSame('', $config['resetUrl']);
+        $saveUrl = $this->asString($config['saveUrl'] ?? null);
+        $resetUrl = $this->asString($config['resetUrl'] ?? null);
+        self::assertStringContainsString('/records-list-types/canvas-layout/save', $saveUrl);
+        self::assertStringContainsString('token=', $saveUrl);
+        self::assertStringContainsString('/records-list-types/canvas-layout/reset', $resetUrl);
+        self::assertStringContainsString('token=', $resetUrl);
         self::assertSame('selected', $config['relationsMode']);
         self::assertSame([], $payload['notices']);
 

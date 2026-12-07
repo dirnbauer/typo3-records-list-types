@@ -17,6 +17,12 @@ final class Constants
     /** Backend module route identifier. */
     public const string MODULE_ROUTE = 'records';
 
+    /** AJAX route identifier for saving a canvas card arrangement. */
+    public const string AJAX_ROUTE_CANVAS_LAYOUT_SAVE = 'ajax_records_list_types_canvas_layout_save';
+
+    /** AJAX route identifier for resetting a canvas card arrangement. */
+    public const string AJAX_ROUTE_CANVAS_LAYOUT_RESET = 'ajax_records_list_types_canvas_layout_reset';
+
     /** Module identifiers for route matching. */
     public const array MODULE_IDENTIFIERS = ['records', 'web_list'];
 

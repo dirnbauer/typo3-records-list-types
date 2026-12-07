@@ -47,3 +47,7 @@ services:
   Webconsulting\RecordsListTypes\Controller\Ajax\ViewModeController:
     public: true
     tags: ['backend.controller']
+
+  Webconsulting\RecordsListTypes\Controller\Ajax\CanvasLayoutController:
+    public: true
+    tags: ['backend.controller']

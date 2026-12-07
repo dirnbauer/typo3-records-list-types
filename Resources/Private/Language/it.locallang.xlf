@@ -859,6 +859,87 @@
         <target>Modifica le colonne mostrate</target>
       </segment>
     </unit>
+    <unit id="canvasLayout.notice.schemaMissing">
+      <notes>
+        <note>Warning shown to administrators on the canvas and returned by the layout endpoint when the storage table has not been created yet.</note>
+      </notes>
+      <segment state="translated">
+        <source>Card arrangements cannot be saved until the database schema is updated.</source>
+        <target>Le disposizioni delle schede non possono essere salvate finché lo schema del database non viene aggiornato.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.methodNotAllowed">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when called with an unsupported request method.</note>
+      </notes>
+      <segment state="translated">
+        <source>Method not allowed.</source>
+        <target>Metodo non consentito.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.authenticationRequired">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when no backend user is signed in.</note>
+      </notes>
+      <segment state="translated">
+        <source>A backend login is required.</source>
+        <target>È richiesto l’accesso al backend.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.accessDenied">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when the user lacks module, page or table access.</note>
+      </notes>
+      <segment state="translated">
+        <source>Access to this canvas arrangement is denied.</source>
+        <target>L’accesso a questa disposizione del canvas è negato.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.persistenceDisabled">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when the canvas view or layout persistence is disabled on the page.</note>
+      </notes>
+      <segment state="translated">
+        <source>Saving card arrangements is disabled on this page.</source>
+        <target>Il salvataggio delle disposizioni delle schede è disattivato in questa pagina.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.invalidRequest">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when the request body, page identifier or scope is invalid.</note>
+      </notes>
+      <segment state="translated">
+        <source>The arrangement request is invalid.</source>
+        <target>La richiesta di disposizione non è valida.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.invalidPositions">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when submitted card positions fail validation.</note>
+      </notes>
+      <segment state="translated">
+        <source>The submitted card positions are invalid.</source>
+        <target>Le posizioni delle schede inviate non sono valide.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.tooManyPositions">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when a save request exceeds the maximum number of positions; {limit} is the maximum.</note>
+      </notes>
+      <segment state="translated">
+        <source>At most {limit} card positions may be saved per request.</source>
+        <target>È possibile salvare al massimo {limit} posizioni di schede per richiesta.</target>
+      </segment>
+    </unit>
+    <unit id="canvasLayout.error.storageFailed">
+      <notes>
+        <note>Error returned by the canvas arrangement endpoint when an unexpected storage error occurs.</note>
+      </notes>
+      <segment state="translated">
+        <source>The card arrangement could not be updated.</source>
+        <target>Non è stato possibile aggiornare la disposizione delle schede.</target>
+      </segment>
+    </unit>
     <unit id="filter.warning.unknownType">
       <notes>
         <note>Warning in the filter panel when a configured filter uses an unsupported type; {filter} is the filter identifier and {type} is the configured type.</note>
