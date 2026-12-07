@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+    CONTENT_SAMPLE,
     COORDINATE_LIMIT,
+    contentFingerprint,
     countStates,
     createFilter,
     cycle,
@@ -18,6 +20,7 @@ import {
     parseSession,
     parseViewState,
     resolveRelationsMode,
+    sameContent,
     savePayloads,
     serializeSession,
     serializeViewState,
@@ -211,13 +214,25 @@ describe('view state', () => {
         });
         assert.deepEqual(parseViewState(raw, limits), {
             view: { zoom: 0.679, x: 120, y: -34 },
+            content: null,
             collapsed: ['tx_news_domain_model_news'],
             relations: 'all',
         });
     });
 
+    it('round-trips the fingerprint of the content the view was stored for', () => {
+        const content = contentFingerprint(['news:1', 'news:2', 'category:7']);
+        const raw = serializeViewState({ view: { zoom: 0.5, x: 0, y: 0 }, content, collapsed: [], relations: null });
+        assert.deepEqual(parseViewState(raw, limits).content, content);
+        // A fingerprint that cannot be right is dropped: the view is then treated as stored for other content.
+        assert.equal(parseViewState('{"zoom":1,"x":0,"y":0,"cards":2,"sample":"a.b.c"}', limits).content, null);
+        assert.equal(parseViewState('{"zoom":1,"x":0,"y":0,"cards":-1,"sample":""}', limits).content, null);
+        assert.equal(parseViewState('{"zoom":1,"x":0,"y":0,"cards":3,"sample":"a.?.c"}', limits).content, null);
+        assert.equal(parseViewState('{"zoom":1,"x":0,"y":0,"cards":3}', limits).content, null);
+    });
+
     it('starts empty when nothing usable is stored', () => {
-        const empty = { view: null, collapsed: [], relations: null };
+        const empty = { view: null, content: null, collapsed: [], relations: null };
         assert.deepEqual(parseViewState(null, limits), empty);
         assert.deepEqual(parseViewState('', limits), empty);
         assert.deepEqual(parseViewState('{not json', limits), empty);
@@ -230,7 +245,7 @@ describe('view state', () => {
             JSON.stringify({ zoom: 'big', x: 1, y: 2, collapsed: ['a', 7, 'a', null], relations: 'everything' }),
             limits,
         );
-        assert.deepEqual(state, { view: null, collapsed: ['a'], relations: null });
+        assert.deepEqual(state, { view: null, content: null, collapsed: ['a'], relations: null });
     });
 
     it('clamps a stored zoom into the allowed range', () => {
@@ -240,6 +255,57 @@ describe('view state', () => {
 
     it('stores no view before the canvas has one', () => {
         assert.equal(serializeViewState({ view: null, collapsed: [], relations: null }), '{"collapsed":[]}');
+    });
+});
+
+describe('content of a canvas', () => {
+    const ids = (table, from, to) => Array.from({ length: to - from + 1 }, (_, index) => `${table}:${from + index}`);
+
+    it('gives the same cards the same fingerprint in any order', () => {
+        const a = contentFingerprint(['news:3', 'news:1', 'category:2']);
+        const b = contentFingerprint(['category:2', 'news:1', 'news:3', 'news:1']);
+        assert.deepEqual(a, b);
+        assert.equal(a.count, 3);
+        assert.equal(a.sample.length, 3);
+        assert.deepEqual([...a.sample].sort((x, y) => x - y), a.sample);
+    });
+
+    it('keeps a sample of a large canvas, not every card', () => {
+        const large = contentFingerprint(ids('news', 1, 300));
+        assert.equal(large.count, 300);
+        assert.equal(large.sample.length, CONTENT_SAMPLE);
+    });
+
+    it('calls the content the same when a few cards came or went', () => {
+        const before = contentFingerprint(ids('news', 1, 20));
+        assert.equal(sameContent(before, contentFingerprint(ids('news', 1, 20))), true);
+        assert.equal(sameContent(before, contentFingerprint(ids('news', 1, 21))), true, 'one record more');
+        assert.equal(sameContent(before, contentFingerprint(ids('news', 2, 20))), true, 'one record fewer');
+        assert.equal(sameContent(before, contentFingerprint(ids('news', 1, 12))), true, 'a filter that keeps more than half');
+        // The same for a canvas that is larger than the sample.
+        const large = contentFingerprint(ids('news', 1, 300));
+        assert.equal(sameContent(large, contentFingerprint(ids('news', 1, 301))), true);
+        assert.equal(sameContent(large, contentFingerprint(ids('news', 4, 300))), true);
+    });
+
+    it('calls the content different when little or nothing is left of it', () => {
+        const before = contentFingerprint(ids('news', 1, 100));
+        assert.equal(sameContent(before, contentFingerprint(ids('news', 101, 150))), false, 'the next page of the table');
+        assert.equal(sameContent(before, contentFingerprint(ids('news', 1, 3))), false, 'a filter that keeps three of a hundred');
+        assert.equal(sameContent(contentFingerprint(ids('news', 1, 3)), before), false, 'and the way back');
+        assert.equal(sameContent(before, contentFingerprint(ids('category', 1, 100))), false, 'another table');
+        assert.equal(sameContent(contentFingerprint(ids('news', 1, 10)), contentFingerprint(ids('news', 1, 4))), false, 'four of ten');
+    });
+
+    it('compares empty canvases and missing fingerprints', () => {
+        const none = contentFingerprint([]);
+        assert.deepEqual(none, { count: 0, sample: [] });
+        assert.equal(sameContent(none, contentFingerprint([])), true);
+        assert.equal(sameContent(none, contentFingerprint(['news:1'])), false);
+        assert.equal(sameContent(contentFingerprint(['news:1']), none), false);
+        // A view stored by a version without fingerprints is treated as stored for other content.
+        assert.equal(sameContent(null, contentFingerprint(['news:1'])), false);
+        assert.equal(sameContent(contentFingerprint(['news:1']), null), false);
     });
 });
 

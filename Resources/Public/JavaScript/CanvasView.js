@@ -27,6 +27,7 @@ import {
 } from '@webconsulting/records-list-types/canvas/layout.js';
 import {
     RELATION_MODES,
+    contentFingerprint,
     countStates,
     createFilter,
     cycle,
@@ -42,6 +43,7 @@ import {
     parseSession,
     parseViewState,
     resolveRelationsMode,
+    sameContent,
     savePayloads,
     serializeSession,
     serializeViewState,
@@ -189,6 +191,8 @@ class CanvasView {
         this.linksFrame = 0;
 
         this.readModel();
+        /** What the canvas holds, as a fingerprint: a stored view is restored only for the content it was stored for. */
+        this.content = contentFingerprint(this.records().map(card => card.id));
         this.bind();
 
         this.wide = window.matchMedia(WIDE_SCREEN);
@@ -357,11 +361,10 @@ class CanvasView {
         // The core pseudo-buttons set their own tabindex when they are upgraded: adjust it again afterwards.
         PSEUDO_BUTTONS.forEach(name => customElements.whenDefined(name).then(() => this.syncTabStops()));
 
-        // The view of the last visit, unless it shows everything smaller than it has to be: then it was
-        // saved for other content (another page of the table, a filter), and the canvas is fitted anew.
-        const whole = bounds(this.zones.map(zone => this.displayFrame(zone)).filter(Boolean));
-        const fitting = whole ? fitView(whole, this.viewport, this.world).zoom : 1;
-        if (stored.view && stored.view.zoom >= fitting - 0.002) {
+        // The view of the last visit, exactly as it was left, as long as the canvas holds the cards it
+        // was stored for (give or take a few). Other content under the same key (another page of the
+        // table, a search, a filter) is fitted like a first visit: its zoom and place would mean nothing.
+        if (stored.view && sameContent(stored.content, this.content)) {
             this.setView(stored.view.zoom, 0, 0);
             if (this.measureViewport()) {
                 // A scrollbar appeared with the world: without this the view would drift by half its width on every visit.
@@ -369,7 +372,7 @@ class CanvasView {
             }
             this.centreOn(stored.view.x, stored.view.y);
         } else {
-            this.fit({ minZoom: stored.view ? MIN_ZOOM : READABLE_ZOOM, animate: false });
+            this.fit({ minZoom: READABLE_ZOOM, animate: false });
         }
         this.settle({ silent: true });
         this.restoreSession();
@@ -1009,6 +1012,7 @@ class CanvasView {
         try {
             ClientStorage.set(this.storageKey(), serializeViewState({
                 view: { zoom: this.zoom, ...this.centre() },
+                content: this.content,
                 collapsed: this.zones.filter(zone => zone.collapsed).map(zone => zone.id),
                 relations: this.relationsChosen ? this.relationsMode : this.storedRelations,
             }));

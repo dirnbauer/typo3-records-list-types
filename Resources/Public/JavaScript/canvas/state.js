@@ -198,16 +198,73 @@ export function resolveRelationsMode(configured, stored) {
 
 const isNumber = value => typeof value === 'number' && Number.isFinite(value);
 
+/** How many cards stand for the content of a canvas in its fingerprint. */
+export const CONTENT_SAMPLE = 32;
+
+/** FNV-1a, 32 bit: a small, even hash for card ids. */
+function hashText(text) {
+    let hash = 0x811c9dc5;
+    for (let index = 0; index < text.length; index++) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return hash >>> 0;
+}
+
+/**
+ * A fingerprint of what a canvas holds: the number of its cards and a sample
+ * of them, namely the smallest hashes of their ids. The same cards always
+ * give the same sample, in any order, and two samples tell how much two sets
+ * of cards have in common without keeping every id (see `sameContent()`).
+ *
+ * @param {Iterable<string>} cardIds The record cards on the canvas.
+ * @returns {{count: number, sample: number[]}} The sample is sorted.
+ */
+export function contentFingerprint(cardIds, size = CONTENT_SAMPLE) {
+    const hashes = [...new Set([...cardIds].map(cardId => hashText(String(cardId))))].sort((a, b) => a - b);
+    return { count: hashes.length, sample: hashes.slice(0, size) };
+}
+
+/**
+ * Whether two fingerprints stand for the same content, give or take a few
+ * cards: at least half of the cards of both together are in both. A record
+ * that was added, deleted or filtered away leaves the content the same;
+ * another page of a table, a search or a filter that keeps little does not.
+ *
+ * With every card in the sample this is exact. Larger sets are compared by
+ * the smallest hashes of both samples together, which is the usual estimate
+ * of the overlap of two sets from such samples.
+ *
+ * @param {{count: number, sample: number[]}|null} a
+ * @param {{count: number, sample: number[]}|null} b
+ */
+export function sameContent(a, b, size = CONTENT_SAMPLE) {
+    if (!a || !b) {
+        return false;
+    }
+    if (a.count === 0 || b.count === 0) {
+        return a.count === b.count;
+    }
+    const complete = a.count === a.sample.length && b.count === b.sample.length;
+    const union = [...new Set([...a.sample, ...b.sample])].sort((x, y) => x - y);
+    const compared = complete ? union : union.slice(0, size);
+    const inA = new Set(a.sample);
+    const inB = new Set(b.sample);
+    const shared = compared.filter(hash => inA.has(hash) && inB.has(hash)).length;
+    return shared * 2 >= compared.length;
+}
+
 /**
  * Reads the view state from storage. Anything unexpected is dropped, so a
  * value written by another version never breaks the canvas.
  *
  * @param {string|null|undefined} raw
  * @param {{minZoom: number, maxZoom: number}} limits
- * @returns {{view: {zoom: number, x: number, y: number}|null, collapsed: string[], relations: string|null}}
+ * @returns {{view: {zoom: number, x: number, y: number}|null, content: {count: number, sample: number[]}|null, collapsed: string[], relations: string|null}}
+ *          `content` is the fingerprint of the cards the view was stored for.
  */
 export function parseViewState(raw, limits) {
-    const state = { view: null, collapsed: [], relations: null };
+    const state = { view: null, content: null, collapsed: [], relations: null };
     let data;
     try {
         data = JSON.parse(raw ?? '');
@@ -224,6 +281,12 @@ export function parseViewState(raw, limits) {
             y: data.y,
         };
     }
+    if (Number.isInteger(data.cards) && data.cards >= 0 && typeof data.sample === 'string') {
+        const sample = data.sample === '' ? [] : data.sample.split('.').map(part => Number.parseInt(part, 36));
+        if (sample.every(hash => Number.isInteger(hash) && hash >= 0) && sample.length <= data.cards) {
+            state.content = { count: data.cards, sample: sample.sort((a, b) => a - b) };
+        }
+    }
     if (Array.isArray(data.collapsed)) {
         state.collapsed = [...new Set(data.collapsed.filter(zoneId => typeof zoneId === 'string'))];
     }
@@ -234,7 +297,7 @@ export function parseViewState(raw, limits) {
 }
 
 /**
- * @param {{view: {zoom: number, x: number, y: number}|null, collapsed: Iterable<string>, relations: string|null}} state
+ * @param {{view: {zoom: number, x: number, y: number}|null, content?: {count: number, sample: number[]}|null, collapsed: Iterable<string>, relations: string|null}} state
  */
 export function serializeViewState(state) {
     const data = { collapsed: [...state.collapsed] };
@@ -242,6 +305,10 @@ export function serializeViewState(state) {
         data.zoom = Math.round(state.view.zoom * 1000) / 1000;
         data.x = Math.round(state.view.x);
         data.y = Math.round(state.view.y);
+    }
+    if (state.content) {
+        data.cards = state.content.count;
+        data.sample = state.content.sample.map(hash => hash.toString(36)).join('.');
     }
     if (RELATION_MODES.includes(state.relations)) {
         data.relations = state.relations;
