@@ -40,6 +40,7 @@ import {
     nudge,
     parsePositions,
     parseViewState,
+    resolveRelationsMode,
     savePayloads,
     serializeViewState,
     stateAfterToggle,
@@ -140,9 +141,12 @@ class CanvasView {
         this.selectedId = null;
         this.hoveredId = null;
         this.focusedId = null;
-        this.relationsMode = RELATION_MODES.includes(this.config.relationsMode) ? this.config.relationsMode : 'selected';
+        /** The configured mode; `off` means the server sent no relations and the control is not offered. */
+        this.relationsMode = resolveRelationsMode(this.config.relationsMode, null).mode;
         /** Whether the user picked the relations mode; only then it is remembered instead of the configured default. */
         this.relationsChosen = false;
+        /** The choice found in storage: kept as it is while relations are switched off. */
+        this.storedRelations = null;
         this.linkIndex = { links: [], byCard: new Map() };
         /** @type {Map<number, SVGPathElement>} The lines that are drawn, by link index. */
         this.linkPaths = new Map();
@@ -305,10 +309,10 @@ class CanvasView {
         }
         performance.mark('canvasview:enhance');
         const stored = parseViewState(this.readStorage(), { minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM });
-        if (stored.relations !== null) {
-            this.relationsMode = stored.relations;
-            this.relationsChosen = true;
-        }
+        this.storedRelations = stored.relations;
+        const relations = resolveRelationsMode(this.config.relationsMode, stored.relations);
+        this.relationsMode = relations.mode;
+        this.relationsChosen = relations.chosen;
 
         this.measure();
         this.root.classList.add('canvasview--interactive');
@@ -849,7 +853,7 @@ class CanvasView {
             ClientStorage.set(this.storageKey(), serializeViewState({
                 view: { zoom: this.zoom, ...this.centre() },
                 collapsed: this.zones.filter(zone => zone.collapsed).map(zone => zone.id),
-                relations: this.relationsChosen ? this.relationsMode : null,
+                relations: this.relationsChosen ? this.relationsMode : this.storedRelations,
             }));
         } catch {
             // Storage is full or blocked: the view is simply not remembered.
@@ -1017,6 +1021,8 @@ class CanvasView {
         if (input instanceof HTMLInputElement && input.name === 'canvasview-relations' && input.checked) {
             this.relationsMode = RELATION_MODES.includes(input.value) ? input.value : 'selected';
             this.relationsChosen = true;
+            this.storedRelations = this.relationsMode;
+            this.applyDimming();
             this.updateLinks();
             this.persistSoon();
         }

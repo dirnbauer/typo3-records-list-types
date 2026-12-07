@@ -16,6 +16,7 @@ import {
     nudge,
     parsePositions,
     parseViewState,
+    resolveRelationsMode,
     savePayloads,
     serializeViewState,
     stateAfterToggle,
@@ -178,6 +179,22 @@ describe('relations', () => {
         const drawable = cardId => !cardId.startsWith('category:');
         assert.deepEqual(linksToDraw(index, 'all', [], drawable), [{ index: 3, active: false }]);
         assert.deepEqual(linksToDraw(index, 'selected', ['news:1'], drawable), []);
+    });
+});
+
+describe('relations mode', () => {
+    it('starts with the configured mode and lets the stored choice win', () => {
+        assert.deepEqual(resolveRelationsMode('selected', null), { mode: 'selected', available: true, chosen: false });
+        assert.deepEqual(resolveRelationsMode('all', null), { mode: 'all', available: true, chosen: false });
+        assert.deepEqual(resolveRelationsMode('selected', 'all'), { mode: 'all', available: true, chosen: true });
+        assert.deepEqual(resolveRelationsMode('all', 'off'), { mode: 'off', available: true, chosen: true });
+        // Anything unexpected: the documented default.
+        assert.deepEqual(resolveRelationsMode(undefined, 'sometimes'), { mode: 'selected', available: true, chosen: false });
+    });
+
+    it('treats "off" in the configuration as a switch that no stored choice overrides', () => {
+        assert.deepEqual(resolveRelationsMode('off', 'all'), { mode: 'off', available: false, chosen: false });
+        assert.deepEqual(resolveRelationsMode('off', null), { mode: 'off', available: false, chosen: false });
     });
 });
 

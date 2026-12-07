@@ -170,6 +170,28 @@ export function linksToDraw(index, mode, activeCards, isDrawable = () => true) {
         .map(linkIndex => ({ index: linkIndex, active: active.has(linkIndex) }));
 }
 
+/**
+ * The relations mode a canvas starts with.
+ *
+ * The configured mode is the default and the user's stored choice wins over
+ * it, with one exception: `off` is not a default but a switch. The server
+ * sends no relations then, so the control is not offered and a stored choice
+ * does not apply (it is kept for the day relations are switched on again).
+ *
+ * @param {string} configured `mod.web_list.canvasView.relations` as the server resolved it.
+ * @param {string|null} stored The mode the user picked on an earlier visit.
+ * @returns {{mode: string, available: boolean, chosen: boolean}} `chosen`: the mode is the user's, not the default.
+ */
+export function resolveRelationsMode(configured, stored) {
+    const fallback = RELATION_MODES.includes(configured) ? configured : 'selected';
+    if (fallback === 'off') {
+        return { mode: 'off', available: false, chosen: false };
+    }
+    return RELATION_MODES.includes(stored)
+        ? { mode: stored, available: true, chosen: true }
+        : { mode: fallback, available: true, chosen: false };
+}
+
 // ---------------------------------------------------------------------------
 // View state (zoom, scroll position, collapsed zones, relations mode)
 // ---------------------------------------------------------------------------

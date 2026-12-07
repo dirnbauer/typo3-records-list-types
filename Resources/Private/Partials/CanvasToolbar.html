@@ -72,30 +72,33 @@
         </div>
 
         <div class="canvasview-toolbar__group canvasview-toolbar__group--end">
-            <div class="canvasview-relations canvasview-enhanced"
-                 role="radiogroup"
-                 aria-labelledby="canvasview-relations-label">
-                <span class="canvasview-toolbar__label" id="canvasview-relations-label">
-                    <f:translate key="records_list_types.messages:canvas.relations" />
-                </span>
-                <div class="btn-group">
-                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
-                           {f:if(condition: '{canvas.config.relationsMode} == \'off\'', then: 'checked')} />
-                    <label class="btn btn-default btn-sm" for="canvasview-relations-off">
-                        <f:translate key="records_list_types.messages:canvas.relations.off" />
-                    </label>
-                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
-                           {f:if(condition: '{canvas.config.relationsMode} == \'selected\'', then: 'checked')} />
-                    <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
-                        <f:translate key="records_list_types.messages:canvas.relations.selected" />
-                    </label>
-                    <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
-                           {f:if(condition: '{canvas.config.relationsMode} == \'all\'', then: 'checked')} />
-                    <label class="btn btn-default btn-sm" for="canvasview-relations-all">
-                        <f:translate key="records_list_types.messages:canvas.relations.all" />
-                    </label>
+            <f:comment>With relations = off the server sends none: there is nothing to choose.</f:comment>
+            <f:if condition="{canvas.config.relationsMode} != 'off'">
+                <div class="canvasview-relations canvasview-enhanced"
+                     role="radiogroup"
+                     aria-labelledby="canvasview-relations-label">
+                    <span class="canvasview-toolbar__label" id="canvasview-relations-label">
+                        <f:translate key="records_list_types.messages:canvas.relations" />
+                    </span>
+                    <div class="btn-group">
+                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
+                               {f:if(condition: '{canvas.config.relationsMode} == \'off\'', then: 'checked')} />
+                        <label class="btn btn-default btn-sm" for="canvasview-relations-off">
+                            <f:translate key="records_list_types.messages:canvas.relations.off" />
+                        </label>
+                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
+                               {f:if(condition: '{canvas.config.relationsMode} == \'selected\'', then: 'checked')} />
+                        <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
+                            <f:translate key="records_list_types.messages:canvas.relations.selected" />
+                        </label>
+                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
+                               {f:if(condition: '{canvas.config.relationsMode} == \'all\'', then: 'checked')} />
+                        <label class="btn btn-default btn-sm" for="canvasview-relations-all">
+                            <f:translate key="records_list_types.messages:canvas.relations.all" />
+                        </label>
+                    </div>
                 </div>
-            </div>
+            </f:if>
 
             <f:if condition="{canvas.config.canArrange}">
                 <div class="canvasview-arrange canvasview-enhanced">
