@@ -106,6 +106,10 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
 
     public function isNonDisplayableFieldType(string $table, string $field): bool
     {
+        if ($this->isIdentityOrDateField($table, $field)) {
+            return false;
+        }
+
         if ($this->tcaSchemaFactory->has($table)) {
             try {
                 $schema = $this->tcaSchemaFactory->get($table);
@@ -193,6 +197,10 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
 
     public function isNoneField(string $table, string $field): bool
     {
+        if ($this->isIdentityOrDateField($table, $field)) {
+            return false;
+        }
+
         if ($this->tcaSchemaFactory->has($table)) {
             try {
                 $schema = $this->tcaSchemaFactory->get($table);
@@ -243,6 +251,44 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
+    /**
+     * The uid, the pid and the creation and change date of a record. Core shows
+     * and sorts them for every user, whatever type their TCA column has: tables
+     * often declare `crdate` and `tstamp` as `passthrough` only to map them.
+     */
+    public function isIdentityOrDateField(string $table, string $field): bool
+    {
+        if ($field === 'uid' || $field === 'pid') {
+            return true;
+        }
+
+        $ctrl = $this->tcaConfigurationService->getTcaForTable($table)['ctrl'];
+        foreach (['crdate', 'tstamp'] as $ctrlKey) {
+            if (is_string($ctrl[$ctrlKey] ?? null) && $ctrl[$ctrlKey] !== '' && $ctrl[$ctrlKey] === $field) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A `passthrough` or `none` field carries data that no form shows; only
+     * admins get to see it.
+     */
+    public function isWithheldByTypeFromUser(
+        string $table,
+        string $field,
+        ?BackendUserAuthentication $backendUser = null,
+    ): bool {
+        $resolvedUser = $backendUser ?? $this->getBackendUser();
+        if ($resolvedUser instanceof BackendUserAuthentication && $resolvedUser->isAdmin()) {
+            return false;
+        }
+
+        return $this->isNonDisplayableFieldType($table, $field);
+    }
+
     public function filterRawRecordForView(
         string $table,
         array $row,

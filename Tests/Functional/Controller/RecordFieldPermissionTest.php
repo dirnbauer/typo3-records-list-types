@@ -12,8 +12,10 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\EventDispatcher\ListenerProvider;
 use TYPO3\CMS\Core\Pagination\PaginatorInterface;
 use TYPO3\CMS\Core\Pagination\SlidingWindowPagination;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
+use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
 use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentContext;
 use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentService;
@@ -98,6 +100,83 @@ final class RecordFieldPermissionTest extends AbstractRecordFilterTestCase
     {
         yield 'grid' => ['grid'];
         yield 'compact' => ['compact'];
+    }
+
+    #[Test]
+    public function creationAndChangeDateStaySortableAndShownWhenTheirColumnsArePassthrough(): void
+    {
+        $alpha = $this->add(self::PLAIN_TABLE, 'alpha', ['title' => 'Alpha']);
+        $beta = $this->add(self::PLAIN_TABLE, 'beta', ['title' => 'Beta']);
+        $gamma = $this->add(self::PLAIN_TABLE, 'gamma', ['title' => 'Gamma']);
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::PLAIN_TABLE);
+        $connection->update(self::PLAIN_TABLE, ['crdate' => 3000], ['uid' => $alpha]);
+        $connection->update(self::PLAIN_TABLE, ['crdate' => 1000], ['uid' => $beta]);
+        $connection->update(self::PLAIN_TABLE, ['crdate' => 2000], ['uid' => $gamma]);
+
+        // Many tables declare the two dates as passthrough columns only to map them (Extbase).
+        $originalTca = $GLOBALS['TCA'];
+        foreach (['crdate', 'tstamp'] as $field) {
+            $GLOBALS['TCA'][self::PLAIN_TABLE]['columns'][$field] = ['label' => $field, 'config' => ['type' => 'passthrough']];
+        }
+        $this->get(TcaSchemaFactory::class)->rebuild($GLOBALS['TCA']);
+
+        try {
+            foreach ([self::ADMIN, self::EDITOR] as $userUid) {
+                $this->logIn($userUid);
+
+                self::assertContains(
+                    'crdate',
+                    array_column($this->get(RecordGridDataProvider::class)->getSortableFields(self::PLAIN_TABLE), 'field'),
+                    'The creation date is offered for sorting to user ' . $userUid . '.',
+                );
+                self::assertContains(
+                    'crdate',
+                    array_column($this->get(RecordDisplayColumnResolver::class)->getTeaserDisplayColumns(self::PLAIN_TABLE), 'field'),
+                    'The Teaser view keeps its date line for user ' . $userUid . '.',
+                );
+
+                $sorted = $this->renderList(self::STORAGE, [
+                    'displayMode' => 'compact',
+                    'table' => self::PLAIN_TABLE,
+                    'sortingMode' => [self::PLAIN_TABLE => 'field'],
+                    'sort' => [self::PLAIN_TABLE => ['field' => 'crdate', 'direction' => 'asc']],
+                ]);
+                self::assertSame(
+                    [$beta, $gamma, $alpha],
+                    $sorted->uids(self::PLAIN_TABLE),
+                    'Sorting by creation date is applied for user ' . $userUid . '.',
+                );
+            }
+        } finally {
+            $GLOBALS['TCA'] = $originalTca;
+            $this->get(TcaSchemaFactory::class)->rebuild($originalTca);
+        }
+    }
+
+    #[Test]
+    public function passthroughFieldIsNoTitleDescriptionOrFilterFieldForAnEditor(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, <<<'TS'
+mod.web_list.gridView.table.tt_content {
+    titleField = l10n_source
+    descriptionField = l10n_source
+}
+TS);
+        $uid = $this->add('tt_content', 'record', ['header' => 'Shown title', 'CType' => 'text']);
+        $this->get(ConnectionPool::class)->getConnectionForTable('tt_content')
+            ->update('tt_content', ['l10n_source' => 471100], ['uid' => $uid]);
+        $query = ['table' => 'tt_content', 'displayMode' => 'grid'];
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages,tt_content';
+        $restricted = $this->renderList(self::STORAGE, $query);
+        self::assertStringContainsString('Shown title', $restricted->html);
+        self::assertStringNotContainsString('471100', $restricted->html);
+        self::assertFalse($this->get(RecordFilterConfigurationService::class)->canUserReadField('tt_content', 'l10n_source'));
+
+        $this->logIn(self::ADMIN);
+        self::assertStringContainsString('471100', $this->renderList(self::STORAGE, $query)->html);
+        self::assertTrue($this->get(RecordFilterConfigurationService::class)->canUserReadField('tt_content', 'l10n_source'));
     }
 
     #[Test]
