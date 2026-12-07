@@ -179,6 +179,17 @@ final class FilterPermissionTest extends AbstractRecordFilterTestCase
 
         $this->assertListed([], $list, 'tt_content');
         self::assertStringNotContainsString('Record on restricted page', $list->html);
+        self::assertFalse($list->hasFilterPanel(), 'Inaccessible pages must not render the native filter panel.');
+    }
+
+    #[Test]
+    public function nativeFilterPanelIsNotRenderedForNonAdminOnRootPage(): void
+    {
+        $this->logIn(self::EDITOR);
+
+        $list = $this->renderList(0, self::listQuery('tt_content', 'list'));
+
+        self::assertFalse($list->hasFilterPanel(), 'Page 0 is not accessible for a non-admin and must not render the native filter panel.');
     }
 
     #[Test]

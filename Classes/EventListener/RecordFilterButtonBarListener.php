@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\EventListener;
 
 use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Module\ModuleInterface;
 use TYPO3\CMS\Backend\Routing\Route;
 use TYPO3\CMS\Backend\Template\Components\ButtonBar;
@@ -37,7 +38,12 @@ final readonly class RecordFilterButtonBarListener
             return;
         }
 
-        $pageId = $this->getPageIdFromRequest($request);
+        $pageContext = $request->getAttribute('pageContext');
+        if (!$pageContext instanceof PageContext || !$pageContext->isAccessible()) {
+            return;
+        }
+
+        $pageId = $pageContext->pageId;
         if (!$this->configurationService->isEnabled($pageId)) {
             return;
         }
@@ -121,13 +127,6 @@ final readonly class RecordFilterButtonBarListener
         $module = $request->getAttribute('module');
         return $module instanceof ModuleInterface
             && in_array($module->getIdentifier(), Constants::MODULE_IDENTIFIERS, true);
-    }
-
-    private function getPageIdFromRequest(ServerRequestInterface $request): int
-    {
-        $params = $this->stateService->getMergedParameters($request);
-        $id = $params['id'] ?? null;
-        return is_numeric($id) ? (int)$id : 0;
     }
 
     private function getLanguageService(): ?LanguageService

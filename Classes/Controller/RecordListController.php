@@ -207,7 +207,10 @@ final class RecordListController extends CoreRecordListController
         // Get view mode resolver
 
         $requestParams = ArrayUtility::mergedRequestParameters($request);
-        $pageId = ArrayUtility::intValue($requestParams['id'] ?? null);
+        $pageContextAttr = $request->getAttribute('pageContext');
+        $pageId = $pageContextAttr instanceof PageContext
+            ? $pageContextAttr->pageId
+            : ArrayUtility::intValue($requestParams['id'] ?? null);
         $requestedTable = ArrayUtility::stringValue($requestParams['table'] ?? null);
 
         // Get the active view mode
@@ -224,13 +227,13 @@ final class RecordListController extends CoreRecordListController
         // =========================================================================
 
         // Initialize from parent's flow - type-narrow attributes for PHPStan
-        $pageContextAttr = $request->getAttribute('pageContext');
         $moduleDataAttr = $request->getAttribute('moduleData');
         if (!$pageContextAttr instanceof PageContext
             || !$moduleDataAttr instanceof ModuleData) {
             return parent::mainAction($request);
         }
         $this->pageContext = $pageContextAttr;
+        $pageId = $this->pageContext->pageId;
         $moduleData = $moduleDataAttr;
         $this->moduleData = $moduleData;
 
@@ -314,12 +317,17 @@ final class RecordListController extends CoreRecordListController
         // Store clipboard state for renderViewContent()
         $this->clipboardEnabled = (bool)$moduleData->get('clipBoard');
 
-        // Dispatch additional content event
-        $additionalRecordListEvent = new RenderAdditionalContentToRecordListEvent($request);
-        $this->eventDispatcher->dispatch($additionalRecordListEvent);
-
         // Create module template (this sets up the backend frame)
         $view = $this->moduleTemplateFactory->create($request);
+
+        $additionalContentTop = '';
+        $additionalContentBottom = '';
+        if ($this->pageContext->isAccessible()) {
+            $additionalRecordListEvent = new RenderAdditionalContentToRecordListEvent($request);
+            $this->eventDispatcher->dispatch($additionalRecordListEvent);
+            $additionalContentTop = $additionalRecordListEvent->getAdditionalContentAbove();
+            $additionalContentBottom = $additionalRecordListEvent->getAdditionalContentBelow();
+        }
 
         $customContent = '';
         if ($this->pageContext->isAccessible()
@@ -328,7 +336,7 @@ final class RecordListController extends CoreRecordListController
                 $this->deleteRecords($request, $clipboard);
             }
             $dbList->start($this->pageContext->pageId, $this->table, $pointer, $this->searchTerm, $searchLevels);
-            $customContent = $this->renderViewContent($request, $dbList, $pageId, $this->table, $this->searchTerm, $searchLevels, $viewMode);
+            $customContent = $this->renderViewContent($request, $dbList, $this->pageContext->pageId, $this->table, $this->searchTerm, $searchLevels, $viewMode);
         }
 
         // Page title
@@ -393,12 +401,12 @@ final class RecordListController extends CoreRecordListController
             'pageId' => $this->pageContext->pageId,
             'pageTitle' => $title,
             'isPageEditable' => $this->isPageEditable(),
-            'additionalContentTop' => $additionalRecordListEvent->getAdditionalContentAbove(),
+            'additionalContentTop' => $additionalContentTop,
             'pageTranslationsHtml' => $pageTranslationsHtml,
             'searchBoxHtml' => $searchBoxHtml,
             'tableListHtml' => $customContent, // Custom view content instead of table
             'clipboardHtml' => $clipboardHtml,
-            'additionalContentBottom' => $additionalRecordListEvent->getAdditionalContentBelow(),
+            'additionalContentBottom' => $additionalContentBottom,
         ]);
 
         return $view->renderResponse('RecordList');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\EventListener;
 
 use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Module\ModuleInterface;
 use TYPO3\CMS\Backend\Routing\Route;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
@@ -203,6 +204,11 @@ final readonly class GridViewButtonBarListener
      */
     private function getPageIdFromRequest(ServerRequestInterface $request): int
     {
+        $pageContext = $request->getAttribute('pageContext');
+        if ($pageContext instanceof PageContext) {
+            return $pageContext->pageId;
+        }
+
         $idParam = ArrayUtility::mergedRequestParameters($request)['id'] ?? null;
         if ($idParam !== null) {
             return is_numeric($idParam) ? (int)$idParam : 0;

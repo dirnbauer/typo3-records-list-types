@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\EventListener;
 
+use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\Page\PageRenderer;
@@ -27,13 +28,17 @@ final readonly class RecordFilterAdditionalContentListener
     public function __invoke(RenderAdditionalContentToRecordListEvent $event): void
     {
         $request = $event->getRequest();
+        $pageContext = $request->getAttribute('pageContext');
+        if (!$pageContext instanceof PageContext || !$pageContext->isAccessible()) {
+            return;
+        }
+
         $table = $this->stateService->getSelectedTable($request);
         if ($table === '') {
             return;
         }
 
-        $params = $this->stateService->getMergedParameters($request);
-        $pageId = is_numeric($params['id'] ?? null) ? (int)$params['id'] : 0;
+        $pageId = $pageContext->pageId;
 
         $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $table);
         if ($viewMode !== 'list') {

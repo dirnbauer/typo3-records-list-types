@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Integration\RecordlistFilter;
 
 use Psr\Container\ContainerInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
@@ -13,12 +15,14 @@ use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 
 /**
  * Replaces georgringer/recordlist-filter's `recordlist-filter/render` listener
- * registration and gates it by the resolved filter provider and active view mode.
+ * registration and gates it by page accessibility, resolved filter provider,
+ * and active view mode.
  *
  * In classic List View or any single-table view, delegates to recordlist_filter's
- * own render listener. In multi-table alternative views, skips its script (which
- * relies on Core's table markup) and renders a saved-filter notice instead.
- * Adds the workspace notice whenever applicable.
+ * own render listener with the validated PageContext page id. In multi-table
+ * alternative views, skips its script (which relies on Core's table markup) and
+ * renders a saved-filter notice instead. Adds the workspace notice whenever
+ * applicable.
  */
 #[AsEventListener(
     identifier: 'recordlist-filter/render',
@@ -38,12 +42,17 @@ final readonly class RecordlistFilterRenderGate
     public function __invoke(RenderAdditionalContentToRecordListEvent $event): void
     {
         $request = $event->getRequest();
-        $params = ArrayUtility::mergedRequestParameters($request);
-        $pageId = ArrayUtility::intValue($params['id'] ?? null);
+        $pageContext = $request->getAttribute('pageContext');
+        if (!$pageContext instanceof PageContext || !$pageContext->isAccessible()) {
+            return;
+        }
+
+        $pageId = $pageContext->pageId;
         if (!$this->providerResolver->isRecordlistFilterActive($pageId)) {
             return;
         }
 
+        $params = ArrayUtility::mergedRequestParameters($request);
         $table = trim(ArrayUtility::stringValue($params['table'] ?? null));
         $viewMode = $this->viewModeResolver->getActiveViewMode($request, $pageId, $table);
         $isAlternativeView = $viewMode !== 'list' && $this->viewModeResolver->isModeAllowed($viewMode, $pageId);
@@ -52,7 +61,16 @@ final readonly class RecordlistFilterRenderGate
             if ($this->container->has(self::DELEGATE_SERVICE)) {
                 $delegate = $this->container->get(self::DELEGATE_SERVICE);
                 if (is_callable($delegate)) {
-                    $delegate($event);
+                    $delegateEvent = new RenderAdditionalContentToRecordListEvent(
+                        $this->withNormalizedPageId($request, $pageId),
+                    );
+                    $delegate($delegateEvent);
+                    if ($delegateEvent->getAdditionalContentAbove() !== '') {
+                        $event->addContentAbove($delegateEvent->getAdditionalContentAbove());
+                    }
+                    if ($delegateEvent->getAdditionalContentBelow() !== '') {
+                        $event->addContentBelow($delegateEvent->getAdditionalContentBelow());
+                    }
                 }
             }
         } else {
@@ -66,5 +84,24 @@ final readonly class RecordlistFilterRenderGate
         if ($workspaceNotice !== '') {
             $event->addContentAbove($workspaceNotice);
         }
+    }
+
+    /**
+     * Ensure the delegated listener reads the exact validated PageContext page
+     * id even if query string and POST body carried conflicting `id` values.
+     */
+    private function withNormalizedPageId(ServerRequestInterface $request, int $pageId): ServerRequestInterface
+    {
+        $queryParams = $request->getQueryParams();
+        $queryParams['id'] = (string)$pageId;
+        $normalized = $request->withQueryParams($queryParams);
+
+        $parsedBody = $normalized->getParsedBody();
+        if (is_array($parsedBody) && array_key_exists('id', $parsedBody)) {
+            $parsedBody['id'] = (string)$pageId;
+            $normalized = $normalized->withParsedBody($parsedBody);
+        }
+
+        return $normalized;
     }
 }

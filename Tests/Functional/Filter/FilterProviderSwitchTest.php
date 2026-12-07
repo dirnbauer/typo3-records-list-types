@@ -355,6 +355,63 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
     }
 
     #[Test]
+    #[DataProvider('viewModes')]
+    public function inaccessiblePageNeverRendersRecordlistFilterEditorOrNotices(string $viewMode): void
+    {
+        $this->setPageTsConfig(self::RESTRICTED_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
+        $this->setUserTsConfig(self::EDITOR, 'page.mod.web_list.filters.provider = recordlist_filter');
+        $this->add('tt_content', 'secret', ['header' => 'Restricted content'], self::RESTRICTED_STORAGE);
+
+        $this->logIn(self::EDITOR);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'Restricted', overview: true);
+
+        // Non-admin on page 0 (root): PageContext is not accessible.
+        $rootSingle = $this->renderList(0, ['table' => 'tt_content', 'displayMode' => $viewMode]);
+        self::assertSame(0, $rootSingle->count('recordlist-filter-editor'));
+        self::assertSame(0, $rootSingle->count('recordlist-filter-triggers'));
+        self::assertNull($rootSingle->text('[data-records-list-types-notice="saved-filters"]'));
+
+        // Non-admin on restricted page (single-table and all-tables).
+        $restrictedSingle = $this->renderList(self::RESTRICTED_STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode]);
+        self::assertSame(0, $restrictedSingle->count('recordlist-filter-editor'));
+        self::assertSame(0, $restrictedSingle->count('recordlist-filter-triggers'));
+
+        $restrictedAll = $this->renderList(self::RESTRICTED_STORAGE, ['displayMode' => $viewMode]);
+        self::assertSame(0, $restrictedAll->count('recordlist-filter-editor'));
+        self::assertSame(0, $restrictedAll->count('recordlist-filter-triggers'));
+        self::assertNull($restrictedAll->text('[data-records-list-types-notice="saved-filters"]'));
+    }
+
+    #[Test]
+    public function mismatchedQueryAndBodyPageIdsAlwaysFollowAccessiblePageContext(): void
+    {
+        // STORAGE uses native provider; SECOND_STORAGE uses recordlist_filter.
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = native');
+        $this->setPageTsConfig(self::SECOND_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
+        $this->add('tt_content', 'storageItem', ['header' => 'Storage item'], self::STORAGE);
+
+        $this->logIn(self::EDITOR);
+
+        // 1. PageContext is RESTRICTED_STORAGE (inaccessible), while POST body tries to pass accessible SECOND_STORAGE.
+        $inaccessibleList = $this->renderList(
+            self::RESTRICTED_STORAGE,
+            ['table' => 'tt_content', 'displayMode' => 'list'],
+            ['id' => self::SECOND_STORAGE],
+        );
+        self::assertSame(0, $inaccessibleList->count('recordlist-filter-editor'));
+        self::assertSame(0, $inaccessibleList->count('recordlist-filter-triggers'));
+
+        // 2. PageContext is STORAGE (accessible, native), while POST body tries to pass SECOND_STORAGE (recordlist_filter).
+        $nativeList = $this->renderList(
+            self::STORAGE,
+            ['table' => 'tt_content', 'displayMode' => 'list'],
+            ['id' => self::SECOND_STORAGE],
+        );
+        self::assertSame(0, $nativeList->count('recordlist-filter-editor'));
+        self::assertSame(0, $nativeList->count('recordlist-filter-triggers'));
+    }
+
+    #[Test]
     public function queryAdminModuleIsHiddenFromMenuByDefaultAndCanBeRestored(): void
     {
         $moduleProvider = $this->get(ModuleProvider::class);
