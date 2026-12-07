@@ -43,6 +43,12 @@ const MAX_COLUMNS = 4;
 
 export const snap = (value, grid = GRID) => Math.round(value / grid) * grid;
 
+/** The next grid line at or after `value`. */
+export const snapUp = (value, grid = GRID) => Math.ceil(value / grid) * grid;
+
+/** The last grid line at or before `value`. */
+export const snapDown = (value, grid = GRID) => Math.floor(value / grid) * grid;
+
 /** True when the two boxes keep at least `gap` between them. */
 export function apart(a, b, gap = 0) {
     return a.x >= b.x + b.w + gap
@@ -90,21 +96,31 @@ function crowding(a, b, gap) {
  * Returns null when no candidate is free.
  */
 export function freeSpot(box, others, gap = CARD_GAP, fits = () => true) {
-    const isFree = candidate => fits(candidate) && others.every(other => apart(candidate, other, gap));
+    const isFree = candidate => others.every(other => apart(candidate, other, gap)) && fits(candidate);
     if (isFree(box)) {
         return box;
     }
-    const up = value => Math.ceil(value / GRID) * GRID;
-    const down = value => Math.floor(value / GRID) * GRID;
-    const xs = [box.x, ...others.flatMap(other => [down(other.x - box.w - gap), up(other.x + other.w + gap)])];
-    const ys = [box.y, ...others.flatMap(other => [down(other.y - box.h - gap), up(other.y + other.h + gap)])];
+    // Nearest first, so the search can stop as soon as nothing nearer is left. With a few
+    // hundred cards on the canvas this runs on every pointer move of a drag.
+    const nearestFirst = (values, origin) => [...new Set(values)].sort((a, b) => Math.abs(a - origin) - Math.abs(b - origin));
+    const xs = nearestFirst(
+        [box.x, ...others.flatMap(other => [snapDown(other.x - box.w - gap), snapUp(other.x + other.w + gap)])],
+        box.x,
+    );
+    const ys = nearestFirst(
+        [box.y, ...others.flatMap(other => [snapDown(other.y - box.h - gap), snapUp(other.y + other.h + gap)])],
+        box.y,
+    );
     let best = null;
     let bestDistance = Infinity;
     for (const x of xs) {
+        if (Math.abs(x - box.x) >= bestDistance) {
+            break;
+        }
         for (const y of ys) {
             const distance = Math.hypot(x - box.x, y - box.y);
             if (distance >= bestDistance) {
-                continue;
+                break;
             }
             const candidate = { ...box, x, y };
             if (isFree(candidate)) {
@@ -145,10 +161,27 @@ function placeGrid(cards, left, top, columns, positions) {
     return { w: width, h: cards.length > 0 ? y - CARD_GAP - top : 0 };
 }
 
+/**
+ * Places the cards of a zone below (left, top): the records as a grid in list
+ * order, the placeholders ("more", "empty") in a row of their own below them.
+ * A placeholder therefore sits at the same place whether the records above it
+ * were placed automatically or by hand. Returns the size of the block.
+ */
+function placeCards(cards, left, top, positions) {
+    const records = cards.filter(card => !card.floating);
+    const placeholders = cards.filter(card => card.floating);
+    const grid = placeGrid(records, left, top, columnsFor(records.length), positions);
+    if (placeholders.length === 0) {
+        return grid;
+    }
+    const offset = records.length > 0 ? grid.h + CARD_GAP : 0;
+    const row = placeGrid(placeholders, left, top + offset, columnsFor(placeholders.length), positions);
+    return { w: Math.max(grid.w, row.w), h: offset + row.h };
+}
+
 /** Size of the frame of a zone whose cards are laid out automatically. */
 function automaticFrameSize(zone) {
-    const scratch = {};
-    const inner = placeGrid(zone.cards, 0, 0, columnsFor(zone.cards.length), scratch);
+    const inner = placeCards(zone.cards, 0, 0, {});
     return {
         w: Math.max(inner.w, CARD_WIDTH) + ZONE_PADDING * 2,
         h: inner.h + ZONE_HEADER + ZONE_PADDING * 2,
@@ -198,6 +231,28 @@ function zonesPerRow(sizes, aspect) {
 }
 
 /**
+ * Where a block of cards without a saved position goes: directly next to the
+ * saved cards of its zone. Below them is preferred; when `fits` rejects that
+ * because the zone would grow into another arranged zone, the block goes to
+ * their right, then to their left, then above them. Without any free side it
+ * stays below: saved cards are never moved to make room.
+ *
+ * @param {{w: number, h: number}} size Size of the block.
+ * @param {{x: number, y: number, w: number, h: number}} saved Bounding box of the saved cards.
+ * @param {(block: {x: number, y: number, w: number, h: number}) => boolean} fits
+ */
+function blockSpot(size, saved, fits) {
+    const below = { x: saved.x, y: snapUp(saved.y + saved.h + CARD_GAP), w: size.w, h: size.h };
+    const sides = [
+        below,
+        { ...below, x: snapUp(saved.x + saved.w + CARD_GAP), y: saved.y },
+        { ...below, x: snapDown(saved.x - size.w - CARD_GAP), y: saved.y },
+        { ...below, y: snapDown(saved.y - size.h - CARD_GAP) },
+    ];
+    return sides.find(fits) ?? below;
+}
+
+/**
  * Positions for every card.
  *
  * @param {{id: string, cards: {id: string, h: number, floating?: boolean}[]}[]} zones
@@ -213,7 +268,8 @@ export function layout(zones, saved = {}, options = {}) {
     const positions = {};
     const arranged = [];
     const fresh = [];
-    let arrangedBottom = null;
+    /** The saved cards of every arranged zone, as boxes. */
+    const savedBoxes = new Map();
 
     for (const zone of zones) {
         const fixed = zone.cards.filter(card => !card.floating && isPoint(saved[card.id]));
@@ -227,31 +283,48 @@ export function layout(zones, saved = {}, options = {}) {
         for (const card of fixed) {
             positions[card.id] = { x: saved[card.id][0], y: saved[card.id][1] };
         }
-        const fixedBox = bounds(fixed.map(card => ({ ...positions[card.id], w: CARD_WIDTH, h: card.h })));
-        // Cards without a saved position: a grid below the saved ones, so no saved card is covered or moved.
+        savedBoxes.set(zone.id, fixed.map(card => ({ ...positions[card.id], w: CARD_WIDTH, h: card.h })));
+    }
+
+    // Cards without a saved position join the saved cards of their zone as one block: no saved
+    // card is covered or moved, and the zone does not grow into another arranged zone.
+    const frames = new Map([...savedBoxes].map(([zoneId, boxes]) => [zoneId, frameAround(bounds(boxes))]));
+    let arrangedBottom = null;
+    for (const zone of zones) {
+        const boxes = savedBoxes.get(zone.id);
+        if (!boxes) {
+            continue;
+        }
+        let box = bounds(boxes);
         const rest = zone.cards.filter(card => !positions[card.id]);
-        const block = placeGrid(rest, fixedBox.x, snap(fixedBox.y + fixedBox.h + CARD_GAP + GRID / 2), columnsFor(rest.length), positions);
-        const bottom = rest.length > 0
-            ? snap(fixedBox.y + fixedBox.h + CARD_GAP + GRID / 2) + block.h
-            : fixedBox.y + fixedBox.h;
-        arrangedBottom = Math.max(arrangedBottom ?? -Infinity, bottom + ZONE_PADDING);
+        if (rest.length > 0) {
+            const before = frames.get(zone.id);
+            const others = [...frames].filter(([zoneId]) => zoneId !== zone.id).map(([, frame]) => frame);
+            const spot = blockSpot(placeCards(rest, 0, 0, {}), box, block => {
+                const grown = frameAround(bounds([box, block]));
+                return others.every(other => crowding(grown, other, ZONE_GAP) <= crowding(before, other, ZONE_GAP));
+            });
+            placeCards(rest, spot.x, spot.y, positions);
+            box = bounds([box, spot]);
+            frames.set(zone.id, frameAround(box));
+        }
+        arrangedBottom = Math.max(arrangedBottom ?? -Infinity, box.y + box.h + ZONE_PADDING);
     }
 
     if (fresh.length > 0) {
         const sizes = fresh.map(automaticFrameSize);
         const block = packRows(sizes, zonesPerRow(sizes, aspect));
         // Zones without any saved card go below everything that was arranged by hand.
-        const top = arrangedBottom === null ? 0 : snap(arrangedBottom + ZONE_GAP + GRID / 2);
+        const top = arrangedBottom === null ? 0 : snapUp(arrangedBottom + ZONE_GAP);
         const left = arrangedBottom === null
             ? 0
             : Math.min(...Object.values(positions).map(position => position.x)) - ZONE_PADDING;
         fresh.forEach((zone, index) => {
             const place = block.places[index];
-            placeGrid(
+            placeCards(
                 zone.cards,
                 left + place.x + ZONE_PADDING,
                 top + place.y + ZONE_HEADER + ZONE_PADDING,
-                columnsFor(zone.cards.length),
                 positions,
             );
         });

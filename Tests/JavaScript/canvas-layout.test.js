@@ -22,6 +22,8 @@ import {
     placeCard,
     placeZone,
     snap,
+    snapDown,
+    snapUp,
     worldBox,
     zoneFrames,
     zoomAt,
@@ -79,6 +81,15 @@ describe('boxes', () => {
         assert.equal(snap(12), 16);
         assert.equal(snap(-5), -8);
     });
+
+    it('snaps up and down without leaving a grid line', () => {
+        assert.equal(snapUp(16), 16);
+        assert.equal(snapUp(17), 24);
+        assert.equal(snapUp(-17), -16);
+        assert.equal(snapDown(16), 16);
+        assert.equal(snapDown(23), 16);
+        assert.equal(snapDown(-17), -24);
+    });
 });
 
 describe('freeSpot', () => {
@@ -108,6 +119,43 @@ describe('freeSpot', () => {
 
     it('returns null when the extra rule rejects every candidate', () => {
         assert.equal(freeSpot({ x: 10, y: 10, w: CARD_WIDTH, h: 120 }, [obstacle], CARD_GAP, () => false), null);
+    });
+
+    it('finds the same distance as an exhaustive search among many obstacles', () => {
+        // A 6 x 6 block of cards with a deterministic scatter; the box is dropped into the middle of it.
+        const obstacles = [];
+        for (let row = 0; row < 6; row++) {
+            for (let column = 0; column < 6; column++) {
+                obstacles.push({
+                    x: column * 296 + ((row * 37 + column * 11) % 5) * 8,
+                    y: row * 152 + ((row * 13 + column * 29) % 4) * 8,
+                    w: CARD_WIDTH,
+                    h: 96 + ((row + column) % 3) * 16,
+                });
+            }
+        }
+        const up = value => Math.ceil(value / GRID) * GRID;
+        const down = value => Math.floor(value / GRID) * GRID;
+        const exhaustive = box => {
+            const xs = [box.x, ...obstacles.flatMap(o => [down(o.x - box.w - CARD_GAP), up(o.x + o.w + CARD_GAP)])];
+            const ys = [box.y, ...obstacles.flatMap(o => [down(o.y - box.h - CARD_GAP), up(o.y + o.h + CARD_GAP)])];
+            let best = Infinity;
+            for (const x of xs) {
+                for (const y of ys) {
+                    if (obstacles.every(o => apart({ ...box, x, y }, o, CARD_GAP))) {
+                        best = Math.min(best, Math.hypot(x - box.x, y - box.y));
+                    }
+                }
+            }
+            return best;
+        };
+        for (const [x, y] of [[700, 400], [8, 8], [1500, 760], [433, 291], [-200, 300]]) {
+            const box = { x, y, w: CARD_WIDTH, h: 120 };
+            const spot = freeSpot(box, obstacles);
+            assert.ok(spot, `a free place exists for ${x}, ${y}`);
+            assert.ok(obstacles.every(o => apart(spot, o, CARD_GAP)));
+            assert.equal(Math.hypot(spot.x - x, spot.y - y), exhaustive(box));
+        }
     });
 });
 
@@ -165,6 +213,24 @@ describe('automatic layout', () => {
         const { positions } = layout(zones);
         assert.deepEqual(Object.keys(zoneFrames(zones, positions)), ['news']);
     });
+
+    it('puts a placeholder into a row of its own below the records', () => {
+        // Ten records fill 4 + 4 + 2 places; the "more" card does not take the free third place.
+        const zones = [{ id: 'news', cards: [...zone('news', 10).cards, card('more:news', 56, { floating: true })] }];
+        const { positions } = layout(zones);
+        assert.equal(positions['more:news'].x, positions['news:1'].x);
+        assert.equal(positions['more:news'].y, positions['news:9'].y + 120 + CARD_GAP);
+        assertNoOverlap(zones, positions);
+    });
+
+    it('gives a zone that holds only a placeholder a frame', () => {
+        const zones = [zone('news', 2), { id: 'tag', cards: [card('empty:tag', 160, { floating: true })] }];
+        const { positions } = layout(zones);
+        const frames = zoneFrames(zones, positions);
+        assert.deepEqual(Object.keys(frames), ['news', 'tag']);
+        assert.equal(frames.tag.w, CARD_WIDTH + ZONE_PADDING * 2);
+        assertZonesApart(zones, positions);
+    });
 });
 
 describe('layout with saved positions', () => {
@@ -210,6 +276,61 @@ describe('layout with saved positions', () => {
         const { positions } = layout(withMore, { 'news:1': [80, 80], 'more:news': [900, 900] });
         assert.notDeepEqual(positions['more:news'], { x: 900, y: 900 });
         assert.ok(positions['more:news'].y >= 80 + 120 + CARD_GAP);
+    });
+
+    it('keeps everything in place when the automatic layout is saved as it is', () => {
+        // The first move on a canvas saves every record card. Nothing may jump on the next load.
+        const withMore = [
+            { id: 'news', cards: [...zone('news', 6).cards, card('more:news', 56, { floating: true })] },
+            zone('category', 3, 96),
+        ];
+        const automatic = layout(withMore, {}, { aspect: 1.6 }).positions;
+        const saved = Object.fromEntries(
+            withMore.flatMap(z => z.cards).filter(c => !c.floating).map(c => [c.id, [automatic[c.id].x, automatic[c.id].y]]),
+        );
+        const { positions, arranged } = layout(withMore, saved, { aspect: 0.5 });
+        assert.deepEqual(positions, automatic);
+        assert.deepEqual(arranged, ['news', 'category']);
+    });
+
+    it('does not let new cards grow a zone into the arranged zone below it', () => {
+        // Two arranged zones, one above the other with exactly the zone gap between their frames.
+        const lowerTop = 120 + ZONE_PADDING + ZONE_GAP + ZONE_HEADER + ZONE_PADDING;
+        const stacked = [zone('news', 3), zone('category', 2)];
+        const saved = {
+            'news:1': [0, 0],
+            'news:2': [296, 0],
+            'category:1': [0, lowerTop],
+            'category:2': [296, lowerTop],
+        };
+        const { positions } = layout(stacked, saved);
+        for (const [id, point] of Object.entries(saved)) {
+            assert.deepEqual(positions[id], { x: point[0], y: point[1] }, `${id} is saved and must not move`);
+        }
+        assertNoOverlap(stacked, positions);
+        assertZonesApart(stacked, positions);
+        // Below is taken, so the new card sits beside the saved cards of its zone.
+        assert.deepEqual(positions['news:3'], { x: 592, y: 0 });
+    });
+
+    it('still puts new cards below when no side of the zone is free', () => {
+        const side = 1000;
+        const hemmed = [zone('news', 2), zone('a', 1), zone('b', 1), zone('c', 1), zone('d', 1)];
+        const saved = {
+            'news:1': [0, 0],
+            'a:1': [0, -side],
+            'b:1': [0, side],
+            'c:1': [-side, 0],
+            'd:1': [side, 0],
+        };
+        // Neighbours that are far away leave every side free: below wins.
+        assert.deepEqual(layout(hemmed, saved).positions['news:2'], { x: 0, y: 136 });
+        // Neighbours on all four sides that are too close for another card: below is kept.
+        const near = 120 + ZONE_PADDING + ZONE_GAP + ZONE_HEADER + ZONE_PADDING;
+        const tight = { ...saved, 'a:1': [0, -near], 'b:1': [0, near], 'c:1': [-376, 0], 'd:1': [376, 0] };
+        const { positions } = layout(hemmed, tight);
+        assert.deepEqual(positions['news:2'], { x: 0, y: 136 });
+        assert.deepEqual(positions['news:1'], { x: 0, y: 0 });
     });
 });
 

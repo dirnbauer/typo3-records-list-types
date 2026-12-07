@@ -1,0 +1,319 @@
+/**
+ * Canvas view: everything that is not geometry.
+ *
+ * Quick filter, relations, view state and the bookkeeping for saving an
+ * arrangement. Like layout.js these are pure functions without imports and
+ * without DOM access, so they run in the backend and under `node --test`.
+ */
+
+/** The states a card can be in; a record is "visible" when it is none of the others. */
+export const CARD_STATES = ['visible', 'hidden', 'scheduled', 'expired'];
+/** The state chips of the quick filter. `workspace` matches every card that differs in the workspace. */
+export const FILTER_STATES = [...CARD_STATES, 'workspace'];
+export const RELATION_MODES = ['off', 'selected', 'all'];
+
+/** The server accepts this many positions in one request. */
+export const SAVE_CHUNK = 500;
+/** Coordinates outside this range are not accepted by the server. */
+export const COORDINATE_LIMIT = 100000;
+
+// ---------------------------------------------------------------------------
+// Quick filter
+// ---------------------------------------------------------------------------
+
+/** Lower case, without diacritics and with single spaces, so "arger" finds "Ärger". */
+export function normalizeText(text) {
+    return String(text ?? '')
+        .normalize('NFKD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * @param {string} term What the user typed. Words are combined with AND.
+ * @param {Iterable<string>} states The pressed state chips. They are combined with OR.
+ */
+export function createFilter(term = '', states = []) {
+    const normalized = normalizeText(term);
+    return {
+        words: normalized === '' ? [] : normalized.split(' '),
+        states: new Set([...states].filter(state => FILTER_STATES.includes(state))),
+    };
+}
+
+export const isFilterActive = filter => filter.words.length > 0 || filter.states.size > 0;
+
+/**
+ * @param {{search: string, state: string, workspace: boolean}} card `search` is already normalised.
+ */
+export function matchesFilter(card, filter) {
+    if (!filter.words.every(word => card.search.includes(word))) {
+        return false;
+    }
+    if (filter.states.size === 0) {
+        return true;
+    }
+    return filter.states.has(card.state) || (card.workspace && filter.states.has('workspace'));
+}
+
+/** How many cards are in each state; the keys are FILTER_STATES. */
+export function countStates(cards) {
+    const counts = Object.fromEntries(FILTER_STATES.map(state => [state, 0]));
+    for (const card of cards) {
+        if (CARD_STATES.includes(card.state)) {
+            counts[card.state]++;
+        }
+        if (card.workspace) {
+            counts.workspace++;
+        }
+    }
+    return counts;
+}
+
+/**
+ * The state of a card after its record was hidden or shown.
+ *
+ * @param {boolean} hidden Whether the record is hidden now.
+ * @param {string} whenShown The state the server announced for the record once it is not hidden:
+ *        a record can still be scheduled or expired then.
+ */
+export function stateAfterToggle(hidden, whenShown) {
+    if (hidden) {
+        return 'hidden';
+    }
+    return CARD_STATES.includes(whenShown) && whenShown !== 'hidden' ? whenShown : 'visible';
+}
+
+/**
+ * The entry `step` places after `current` in `ids`, wrapping around.
+ * Without a current entry: the first one going forward, the last one going back.
+ */
+export function cycle(ids, current, step = 1) {
+    if (ids.length === 0) {
+        return null;
+    }
+    const index = ids.indexOf(current);
+    if (index === -1) {
+        return step < 0 ? ids[ids.length - 1] : ids[0];
+    }
+    return ids[(index + step + ids.length) % ids.length];
+}
+
+// ---------------------------------------------------------------------------
+// Relations
+// ---------------------------------------------------------------------------
+
+/**
+ * @param {Array<[string, string, string]>} links `[from, to, label]`: "from" uses "to".
+ * @param {(cardId: string) => boolean} has Whether a card is on the canvas.
+ * @returns {{links: {index: number, from: string, to: string, label: string}[], byCard: Map<string, number[]>}}
+ */
+export function indexLinks(links, has) {
+    const index = { links: [], byCard: new Map() };
+    const seen = new Set();
+    for (const entry of Array.isArray(links) ? links : []) {
+        if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
+            continue;
+        }
+        const [from, to] = entry;
+        const label = typeof entry[2] === 'string' ? entry[2] : '';
+        const key = `${from}\u0000${to}\u0000${label}`;
+        if (from === to || !has(from) || !has(to) || seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const link = { index: index.links.length, from, to, label };
+        index.links.push(link);
+        for (const cardId of [from, to]) {
+            if (!index.byCard.has(cardId)) {
+                index.byCard.set(cardId, []);
+            }
+            index.byCard.get(cardId).push(link.index);
+        }
+    }
+    return index;
+}
+
+/** The cards that share a link with `cardId`. */
+export function neighbours(index, cardId) {
+    const result = new Set();
+    for (const linkIndex of index.byCard.get(cardId) ?? []) {
+        const link = index.links[linkIndex];
+        result.add(link.from === cardId ? link.to : link.from);
+    }
+    return result;
+}
+
+/**
+ * The links to draw.
+ *
+ * @param {'off'|'selected'|'all'} mode
+ * @param {Iterable<string>} activeCards The selected, hovered and focused cards.
+ * @param {(cardId: string) => boolean} isDrawable False for cards of a collapsed zone.
+ * @returns {{index: number, active: boolean}[]} `active` links belong to an active card.
+ */
+export function linksToDraw(index, mode, activeCards, isDrawable = () => true) {
+    if (mode === 'off') {
+        return [];
+    }
+    const active = new Set();
+    for (const cardId of activeCards) {
+        for (const linkIndex of index.byCard.get(cardId) ?? []) {
+            active.add(linkIndex);
+        }
+    }
+    const candidates = mode === 'all' ? index.links.map(link => link.index) : [...active].sort((a, b) => a - b);
+    return candidates
+        .filter(linkIndex => isDrawable(index.links[linkIndex].from) && isDrawable(index.links[linkIndex].to))
+        .map(linkIndex => ({ index: linkIndex, active: active.has(linkIndex) }));
+}
+
+// ---------------------------------------------------------------------------
+// View state (zoom, scroll position, collapsed zones, relations mode)
+// ---------------------------------------------------------------------------
+
+const isNumber = value => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Reads the view state from storage. Anything unexpected is dropped, so a
+ * value written by another version never breaks the canvas.
+ *
+ * @param {string|null|undefined} raw
+ * @param {{minZoom: number, maxZoom: number}} limits
+ * @returns {{view: {zoom: number, x: number, y: number}|null, collapsed: string[], relations: string|null}}
+ */
+export function parseViewState(raw, limits) {
+    const state = { view: null, collapsed: [], relations: null };
+    let data;
+    try {
+        data = JSON.parse(raw ?? '');
+    } catch {
+        return state;
+    }
+    if (data === null || typeof data !== 'object') {
+        return state;
+    }
+    if (isNumber(data.zoom) && isNumber(data.x) && isNumber(data.y)) {
+        state.view = {
+            zoom: Math.min(limits.maxZoom, Math.max(limits.minZoom, data.zoom)),
+            x: data.x,
+            y: data.y,
+        };
+    }
+    if (Array.isArray(data.collapsed)) {
+        state.collapsed = [...new Set(data.collapsed.filter(zoneId => typeof zoneId === 'string'))];
+    }
+    if (RELATION_MODES.includes(data.relations)) {
+        state.relations = data.relations;
+    }
+    return state;
+}
+
+/**
+ * @param {{view: {zoom: number, x: number, y: number}|null, collapsed: Iterable<string>, relations: string|null}} state
+ */
+export function serializeViewState(state) {
+    const data = { collapsed: [...state.collapsed] };
+    if (state.view) {
+        data.zoom = Math.round(state.view.zoom * 1000) / 1000;
+        data.x = Math.round(state.view.x);
+        data.y = Math.round(state.view.y);
+    }
+    if (RELATION_MODES.includes(state.relations)) {
+        data.relations = state.relations;
+    }
+    return JSON.stringify(data);
+}
+
+// ---------------------------------------------------------------------------
+// Arrangement
+// ---------------------------------------------------------------------------
+
+/**
+ * The saved positions as the server sent them: `{ "<table>:<uid>": [x, y] }`.
+ * An empty PHP array arrives as `[]`; malformed entries are dropped.
+ */
+export function parsePositions(raw) {
+    const positions = {};
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+        return positions;
+    }
+    for (const [cardId, point] of Object.entries(raw)) {
+        if (Array.isArray(point) && point.length === 2 && isNumber(point[0]) && isNumber(point[1])) {
+            positions[cardId] = [point[0], point[1]];
+        }
+    }
+    return positions;
+}
+
+/**
+ * The positions to send to the server: integers inside the accepted range,
+ * in portions the server takes in one request.
+ *
+ * @param {Object<string, {x: number, y: number}>} positions
+ * @param {Iterable<string>} cardIds The cards to save.
+ * @returns {Object<string, [number, number]>[]}
+ */
+export function savePayloads(positions, cardIds, size = SAVE_CHUNK) {
+    const clamp = value => Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, Math.round(value)));
+    const entries = [];
+    for (const cardId of new Set(cardIds)) {
+        const position = positions[cardId];
+        if (position && isNumber(position.x) && isNumber(position.y)) {
+            entries.push([cardId, [clamp(position.x), clamp(position.y)]]);
+        }
+    }
+    const payloads = [];
+    for (let start = 0; start < entries.length; start += size) {
+        payloads.push(Object.fromEntries(entries.slice(start, start + size)));
+    }
+    return payloads;
+}
+
+/**
+ * How far an arrow key moves a card or zone in move mode.
+ *
+ * @returns {{dx: number, dy: number}|null} null for any other key.
+ */
+export function nudge(key, large = false) {
+    const step = large ? 64 : 16;
+    switch (key) {
+        case 'ArrowLeft':
+            return { dx: -step, dy: 0 };
+        case 'ArrowRight':
+            return { dx: step, dy: 0 };
+        case 'ArrowUp':
+            return { dx: 0, dy: -step };
+        case 'ArrowDown':
+            return { dx: 0, dy: step };
+        default:
+            return null;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Zoom gesture
+// ---------------------------------------------------------------------------
+
+/**
+ * The factor one wheel event changes the zoom by. A trackpad pinch sends many
+ * small deltas, a mouse wheel few large ones; large ones are limited so one
+ * notch is a step and not a jump.
+ */
+export function wheelZoomFactor(deltaY, deltaMode = 0) {
+    const pixels = deltaMode === 1 ? deltaY * 16 : deltaY;
+    const limited = Math.max(-24, Math.min(24, pixels));
+    return Math.exp(-limited * 0.01);
+}
+
+/**
+ * Whether the world may get a compositor layer of its own while it is zoomed.
+ * The layer is as large as the scaled world in device pixels; beyond the
+ * budget the texture costs more than re-rastering does.
+ */
+export function fitsLayerBudget(world, zoom, devicePixelRatio = 1, budget = 16_000_000) {
+    const ratio = devicePixelRatio > 0 ? devicePixelRatio : 1;
+    return world.w * zoom * ratio * world.h * zoom * ratio <= budget;
+}

@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+    COORDINATE_LIMIT,
+    countStates,
+    createFilter,
+    cycle,
+    fitsLayerBudget,
+    indexLinks,
+    isFilterActive,
+    linksToDraw,
+    matchesFilter,
+    neighbours,
+    normalizeText,
+    nudge,
+    parsePositions,
+    parseViewState,
+    savePayloads,
+    serializeViewState,
+    stateAfterToggle,
+    wheelZoomFactor,
+} from '../../Resources/Public/JavaScript/canvas/state.js';
+
+const card = (search, state = 'visible', workspace = false) => ({ search: normalizeText(search), state, workspace });
+
+describe('quick filter', () => {
+    it('normalises text so case, accents and spacing do not matter', () => {
+        assert.equal(normalizeText('  Ärger   im\tBüro '), 'arger im buro');
+        assert.equal(normalizeText(null), '');
+        assert.equal(normalizeText(42), '42');
+    });
+
+    it('is inactive without a term and without state chips', () => {
+        assert.equal(isFilterActive(createFilter('   ')), false);
+        assert.equal(isFilterActive(createFilter('news')), true);
+        assert.equal(isFilterActive(createFilter('', ['hidden'])), true);
+    });
+
+    it('matches every card while it is inactive', () => {
+        assert.equal(matchesFilter(card('Anything', 'expired', true), createFilter()), true);
+    });
+
+    it('requires every word of the term, in any order', () => {
+        const summer = card('Summer festival 2026 uid 12');
+        assert.equal(matchesFilter(summer, createFilter('festival summer')), true);
+        assert.equal(matchesFilter(summer, createFilter('SUMMER 12')), true);
+        assert.equal(matchesFilter(summer, createFilter('summer winter')), false);
+    });
+
+    it('finds accented text with a plain term and the other way round', () => {
+        assert.equal(matchesFilter(card('Ärger im Büro'), createFilter('arger buro')), true);
+        assert.equal(matchesFilter(card('Arger'), createFilter('Ärger')), true);
+    });
+
+    it('combines the state chips with OR and the term with AND', () => {
+        const filter = createFilter('news', ['hidden', 'scheduled']);
+        assert.equal(matchesFilter(card('News one', 'hidden'), filter), true);
+        assert.equal(matchesFilter(card('News two', 'scheduled'), filter), true);
+        assert.equal(matchesFilter(card('News three', 'visible'), filter), false);
+        assert.equal(matchesFilter(card('Category', 'hidden'), filter), false);
+    });
+
+    it('treats the workspace chip independently of the record state', () => {
+        const workspace = createFilter('', ['workspace']);
+        assert.equal(matchesFilter(card('Changed', 'visible', true), workspace), true);
+        assert.equal(matchesFilter(card('Changed and hidden', 'hidden', true), workspace), true);
+        assert.equal(matchesFilter(card('Live', 'visible', false), workspace), false);
+        // "Visible" is a state of its own: none of hidden, scheduled, expired.
+        const visible = createFilter('', ['visible']);
+        assert.equal(matchesFilter(card('Live', 'visible'), visible), true);
+        assert.equal(matchesFilter(card('Later', 'scheduled'), visible), false);
+    });
+
+    it('ignores state chips it does not know', () => {
+        assert.equal(isFilterActive(createFilter('', ['deleted'])), false);
+    });
+
+    it('counts the cards per state chip', () => {
+        const counts = countStates([
+            card('a'),
+            card('b', 'hidden'),
+            card('c', 'hidden', true),
+            card('d', 'scheduled'),
+            card('e', 'expired'),
+            card('f', 'visible', true),
+            card('g', 'unknown'),
+        ]);
+        assert.deepEqual(counts, { visible: 2, hidden: 2, scheduled: 1, expired: 1, workspace: 2 });
+    });
+
+    it('knows the state of a card after hiding and showing its record', () => {
+        assert.equal(stateAfterToggle(true, 'visible'), 'hidden');
+        assert.equal(stateAfterToggle(true, 'scheduled'), 'hidden');
+        assert.equal(stateAfterToggle(false, 'visible'), 'visible');
+        assert.equal(stateAfterToggle(false, 'scheduled'), 'scheduled');
+        assert.equal(stateAfterToggle(false, 'expired'), 'expired');
+        // Without the announcement of the server a shown record counts as visible.
+        assert.equal(stateAfterToggle(false, undefined), 'visible');
+        assert.equal(stateAfterToggle(false, 'hidden'), 'visible');
+    });
+
+    it('steps through matches and wraps around', () => {
+        const ids = ['a', 'b', 'c'];
+        assert.equal(cycle(ids, null), 'a');
+        assert.equal(cycle(ids, 'a'), 'b');
+        assert.equal(cycle(ids, 'c'), 'a');
+        assert.equal(cycle(ids, 'a', -1), 'c');
+        assert.equal(cycle(ids, null, -1), 'c');
+        assert.equal(cycle(ids, 'gone'), 'a');
+        assert.equal(cycle([], 'a'), null);
+    });
+});
+
+describe('relations', () => {
+    const cards = new Set(['news:1', 'news:2', 'category:1', 'category:2', 'tag:1']);
+    const index = indexLinks(
+        [
+            ['news:1', 'category:1', 'Categories'],
+            ['news:1', 'category:2', 'Categories'],
+            ['news:2', 'category:1', 'Categories'],
+            ['news:2', 'tag:1', 'Tags'],
+            ['news:2', 'tag:9', 'Tags'],
+            ['news:1', 'news:1', 'Related'],
+            ['news:1', 'category:1', 'Categories'],
+            ['broken'],
+            null,
+        ],
+        cardId => cards.has(cardId),
+    );
+
+    it('keeps the links whose two ends are cards on the canvas', () => {
+        assert.equal(index.links.length, 4);
+        assert.deepEqual(index.links[3], { index: 3, from: 'news:2', to: 'tag:1', label: 'Tags' });
+    });
+
+    it('tolerates a missing or malformed list', () => {
+        assert.deepEqual(indexLinks(undefined, () => true).links, []);
+        assert.deepEqual(indexLinks({ a: 1 }, () => true).links, []);
+    });
+
+    it('lists the neighbours of a card in both directions', () => {
+        assert.deepEqual([...neighbours(index, 'news:1')].sort(), ['category:1', 'category:2']);
+        assert.deepEqual([...neighbours(index, 'category:1')].sort(), ['news:1', 'news:2']);
+        assert.deepEqual([...neighbours(index, 'category:9')], []);
+    });
+
+    it('draws nothing when relations are off', () => {
+        assert.deepEqual(linksToDraw(index, 'off', ['news:1']), []);
+    });
+
+    it('draws the links of the active cards in the selected mode', () => {
+        assert.deepEqual(linksToDraw(index, 'selected', []), []);
+        assert.deepEqual(
+            linksToDraw(index, 'selected', ['category:1']),
+            [{ index: 0, active: true }, { index: 2, active: true }],
+        );
+        // A hovered card adds its links; a link is never drawn twice.
+        assert.deepEqual(
+            linksToDraw(index, 'selected', ['category:1', 'news:2']).map(link => link.index),
+            [0, 2, 3],
+        );
+    });
+
+    it('draws every link in the all mode and marks the links of the active cards', () => {
+        assert.deepEqual(
+            linksToDraw(index, 'all', ['tag:1']),
+            [
+                { index: 0, active: false },
+                { index: 1, active: false },
+                { index: 2, active: false },
+                { index: 3, active: true },
+            ],
+        );
+    });
+
+    it('does not draw links to cards of a collapsed zone', () => {
+        const drawable = cardId => !cardId.startsWith('category:');
+        assert.deepEqual(linksToDraw(index, 'all', [], drawable), [{ index: 3, active: false }]);
+        assert.deepEqual(linksToDraw(index, 'selected', ['news:1'], drawable), []);
+    });
+});
+
+describe('view state', () => {
+    const limits = { minZoom: 0.25, maxZoom: 1.5 };
+
+    it('round-trips zoom, position, collapsed zones and the relations mode', () => {
+        const raw = serializeViewState({
+            view: { zoom: 0.6789, x: 120.4, y: -33.6 },
+            collapsed: new Set(['tx_news_domain_model_news']),
+            relations: 'all',
+        });
+        assert.deepEqual(parseViewState(raw, limits), {
+            view: { zoom: 0.679, x: 120, y: -34 },
+            collapsed: ['tx_news_domain_model_news'],
+            relations: 'all',
+        });
+    });
+
+    it('starts empty when nothing usable is stored', () => {
+        const empty = { view: null, collapsed: [], relations: null };
+        assert.deepEqual(parseViewState(null, limits), empty);
+        assert.deepEqual(parseViewState('', limits), empty);
+        assert.deepEqual(parseViewState('{not json', limits), empty);
+        assert.deepEqual(parseViewState('42', limits), empty);
+        assert.deepEqual(parseViewState('null', limits), empty);
+    });
+
+    it('drops what it does not understand and keeps the rest', () => {
+        const state = parseViewState(
+            JSON.stringify({ zoom: 'big', x: 1, y: 2, collapsed: ['a', 7, 'a', null], relations: 'everything' }),
+            limits,
+        );
+        assert.deepEqual(state, { view: null, collapsed: ['a'], relations: null });
+    });
+
+    it('clamps a stored zoom into the allowed range', () => {
+        assert.equal(parseViewState('{"zoom":9,"x":0,"y":0}', limits).view.zoom, 1.5);
+        assert.equal(parseViewState('{"zoom":0.01,"x":0,"y":0}', limits).view.zoom, 0.25);
+    });
+
+    it('stores no view before the canvas has one', () => {
+        assert.equal(serializeViewState({ view: null, collapsed: [], relations: null }), '{"collapsed":[]}');
+    });
+});
+
+describe('arrangement', () => {
+    it('reads the saved positions and drops malformed entries', () => {
+        assert.deepEqual(
+            parsePositions({ 'news:1': [8, -16], 'news:2': ['8', 0], 'news:3': [1], 'news:4': null, 'news:5': [1, 2, 3] }),
+            { 'news:1': [8, -16] },
+        );
+    });
+
+    it('reads an empty arrangement, which PHP sends as a list', () => {
+        assert.deepEqual(parsePositions([]), {});
+        assert.deepEqual(parsePositions(null), {});
+        assert.deepEqual(parsePositions(undefined), {});
+        assert.deepEqual(parsePositions('x'), {});
+    });
+
+    it('sends whole numbers inside the range the server accepts', () => {
+        const payloads = savePayloads(
+            { 'news:1': { x: 8.4, y: -15.6 }, 'news:2': { x: 9e9, y: -9e9 } },
+            ['news:1', 'news:2', 'news:1', 'news:404'],
+        );
+        assert.deepEqual(payloads, [{ 'news:1': [8, -16], 'news:2': [COORDINATE_LIMIT, -COORDINATE_LIMIT] }]);
+    });
+
+    it('splits a large arrangement into the portions the server takes', () => {
+        const positions = Object.fromEntries(
+            Array.from({ length: 1201 }, (_, index) => [`news:${index + 1}`, { x: index * 8, y: 0 }]),
+        );
+        const payloads = savePayloads(positions, Object.keys(positions));
+        assert.deepEqual(payloads.map(payload => Object.keys(payload).length), [500, 500, 201]);
+        assert.deepEqual(payloads[2]['news:1201'], [9600, 0]);
+        assert.deepEqual(savePayloads(positions, []), []);
+    });
+
+    it('moves by 16 px with an arrow key and by 64 px with Shift', () => {
+        assert.deepEqual(nudge('ArrowLeft'), { dx: -16, dy: 0 });
+        assert.deepEqual(nudge('ArrowRight'), { dx: 16, dy: 0 });
+        assert.deepEqual(nudge('ArrowUp', true), { dx: 0, dy: -64 });
+        assert.deepEqual(nudge('ArrowDown', true), { dx: 0, dy: 64 });
+        assert.equal(nudge('Enter'), null);
+    });
+});
+
+describe('zoom gesture', () => {
+    it('zooms in when the wheel moves up and out when it moves down', () => {
+        assert.ok(wheelZoomFactor(-4) > 1);
+        assert.ok(wheelZoomFactor(4) < 1);
+        assert.equal(wheelZoomFactor(0), 1);
+        assert.ok(Math.abs(wheelZoomFactor(-4) * wheelZoomFactor(4) - 1) < 1e-12);
+    });
+
+    it('limits one notch of a mouse wheel to a step', () => {
+        assert.equal(wheelZoomFactor(120), wheelZoomFactor(24));
+        assert.equal(wheelZoomFactor(-120), wheelZoomFactor(-24));
+        // Firefox reports lines instead of pixels.
+        assert.equal(wheelZoomFactor(3, 1), wheelZoomFactor(24));
+        assert.ok(wheelZoomFactor(120) > 0.75 && wheelZoomFactor(-120) < 1.3);
+    });
+
+    it('gives a small world a layer of its own and a large one none', () => {
+        const small = { w: 2400, h: 1600 };
+        const large = { w: 9000, h: 6000 };
+        assert.equal(fitsLayerBudget(small, 1, 1), true);
+        assert.equal(fitsLayerBudget(small, 1.5, 2), false);
+        assert.equal(fitsLayerBudget(large, 1, 1), false);
+        assert.equal(fitsLayerBudget(large, 0.25, 2), true);
+        assert.equal(fitsLayerBudget(small, 1, 0), true);
+    });
+});
