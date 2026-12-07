@@ -216,6 +216,18 @@ final class RecordListController extends CoreRecordListController
         $resolvedForMode = $pageContextAttr instanceof PageContext
             ? $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($pageContextAttr)
             : $this->pageAccessResolver->resolveAccessibleLivePageId($rawPageId);
+        if ($resolvedForMode === null
+            && $pageContextAttr instanceof PageContext
+            && $pageContextAttr->pageId > 0
+            && $pageContextAttr->isAccessible()
+        ) {
+            // Core lets the user open this page, but it is none this extension's
+            // views can show, for example a page deleted in the current workspace.
+            // The List view is core's; it knows what to show here.
+            $this->currentViewMode = 'list';
+
+            return parent::mainAction($request);
+        }
         $pageId = $resolvedForMode ?? 0;
         $requestedTable = ArrayUtility::stringValue($requestParams['table'] ?? null);
 

@@ -517,6 +517,35 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
     // Fixtures and helpers
     // ------------------------------------------------------------------
 
+    #[Test]
+    public function downloadOfAFilteredSearchFromTheRootContainsTheFilteredRecordsOnlyForAnEditor(): void
+    {
+        $this->add('tt_content', 'alpha', ['header' => 'Alpha story', 'CType' => 'text']);
+        $this->add('tt_content', 'beta', ['header' => 'Beta story', 'CType' => 'text']);
+        $this->logIn(self::EDITOR);
+
+        $list = $this->renderList(0, self::listQuery('tt_content', 'list', ['title' => 'Alpha'], [
+            'searchTerm' => 'story',
+            'search_levels' => '4',
+        ]));
+        $this->assertListed(['alpha'], $list, 'tt_content', 'Fixture check: the search from the root is filtered.');
+        $settingsUrl = $list->attributeValues('typo3-recordlist-record-download-button', 'url')[0] ?? null;
+        self::assertIsString($settingsUrl, 'Fixture check: the download button is rendered.');
+
+        $arguments = RenderedRecordList::queryOf($settingsUrl);
+        unset($arguments['token']);
+        $csv = $this->download($arguments + [
+            'format' => 'csv',
+            'filename' => 'export',
+            'allColumns' => '1',
+            'rawValues' => '1',
+            'recordFilters' => ['tt_content' => ['title' => 'Alpha']],
+        ]);
+
+        self::assertStringContainsString('Alpha story', $csv);
+        self::assertStringNotContainsString('Beta story', $csv, 'The file holds what the list shows, not every search result.');
+    }
+
     /**
      * Runs core's record download for the given form values and returns the file content.
      *

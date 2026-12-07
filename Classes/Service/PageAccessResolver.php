@@ -109,16 +109,41 @@ final readonly class PageAccessResolver implements SingletonInterface
         ?BackendUserAuthentication $backendUser = null,
     ): ?int {
         $pageContext = $request->getAttribute('pageContext');
+        if (!$pageContext instanceof PageContext) {
+            // Core's record download has no page context; it exports a search
+            // from the root under the same condition as the module lists it.
+            return $this->isDownloadOfSearchFromRoot($request) ? 0 : null;
+        }
+
         $resolvedPageId = $this->resolveAccessibleLivePageIdFromPageContext($pageContext, $backendUser);
         if ($resolvedPageId !== null) {
             return $resolvedPageId;
         }
 
-        return $pageContext instanceof PageContext
-            && $pageContext->pageId === 0
-            && $this->isSearchFromRoot($request, $pageContext)
-            ? 0
-            : null;
+        return $pageContext->pageId === 0 && $this->isSearchFromRoot($request, $pageContext) ? 0 : null;
+    }
+
+    /**
+     * Mirrors RecordListDownloadController::handleDownloadRequest(): page 0 is
+     * exported when a search string and a search depth are given.
+     */
+    private function isDownloadOfSearchFromRoot(ServerRequestInterface $request): bool
+    {
+        $body = $request->getParsedBody();
+        if (!is_array($body) || ArrayUtility::intValue($body['id'] ?? null) !== 0) {
+            return false;
+        }
+        if (ArrayUtility::stringValue($body['searchString'] ?? null) === '') {
+            return false;
+        }
+
+        $searchLevelDefault = 0;
+        $searchLevelConfig = ArrayUtility::arrayPath(BackendUtility::getPagesTSconfig(0), ['mod.', 'web_list.', 'searchLevel.']);
+        if (is_numeric($searchLevelConfig['default'] ?? null)) {
+            $searchLevelDefault = (int)$searchLevelConfig['default'];
+        }
+
+        return ArrayUtility::intValue($body['searchLevels'] ?? null, $searchLevelDefault) !== 0;
     }
 
     /**

@@ -121,6 +121,7 @@ final readonly class RecordlistFilterRenderGate
         $document = \Dom\HTMLDocument::createFromString(
             '<!DOCTYPE html><html><body>' . $html . '</body></html>',
             LIBXML_NOERROR,
+            'UTF-8',
         );
         $editors = [];
         $tables = [];

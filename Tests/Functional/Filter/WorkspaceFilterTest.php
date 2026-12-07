@@ -146,6 +146,25 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
     }
 
     #[Test]
+    #[DataProvider('alternativeViewModes')]
+    public function pageDeletedInTheWorkspaceIsShownByTheListView(string $viewMode): void
+    {
+        $this->add('tt_content', 'onDeletedPage', [
+            'header' => 'Record on a page deleted in the workspace', 'CType' => 'text',
+        ], self::SUB_STORAGE);
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->deleteRecord('pages', self::SUB_STORAGE);
+
+        $list = $this->renderList(self::SUB_STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode]);
+
+        self::assertStringContainsString(
+            'Record on a page deleted in the workspace',
+            $list->html,
+            'A page deleted in the workspace is handed to core\'s List view instead of an empty module.',
+        );
+    }
+
+    #[Test]
     #[DataProvider('allPropertiesInAlternativeViews')]
     public function filterValuesOfOtherWorkspacesNeverMatter(string $property, string $viewMode): void
     {
