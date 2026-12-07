@@ -14,6 +14,7 @@ use TYPO3\CMS\Core\Schema\Capability\TcaSchemaCapability;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Utility\MathUtility;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Utility\WorkspaceOverlaySqlUtility;
 
 /**
@@ -197,7 +198,10 @@ final class AlternativeDatabaseRecordList extends DatabaseRecordList
         $allowedFields = BackendUtility::getAllowedFieldsForTable($table, false);
         $orderBys = [];
 
-        if ($this->sortField !== '' && in_array($this->sortField, $allowedFields, true)) {
+        if ($this->sortField !== ''
+            && in_array($this->sortField, $allowedFields, true)
+            && $this->isSortFieldReadableForUser($table, $this->sortField, $schema)
+        ) {
             $orderBys[] = [$this->sortField, $this->sortRev ? 'DESC' : 'ASC'];
         } else {
             if ($schema->hasCapability(TcaSchemaCapability::SortByField)) {
@@ -243,6 +247,34 @@ final class AlternativeDatabaseRecordList extends DatabaseRecordList
                 'ASC',
             );
         }
+    }
+
+    private function isSortFieldReadableForUser(string $table, string $field, TcaSchema $schema): bool
+    {
+        $fieldPermissionService = GeneralUtility::makeInstance(RecordFieldPermissionService::class);
+        if (!$fieldPermissionService->canUserReadTable($table)) {
+            return false;
+        }
+        if ($field === 'uid') {
+            return true;
+        }
+        if ($schema->hasCapability(TcaSchemaCapability::SortByField)
+            && $schema->getCapability(TcaSchemaCapability::SortByField)->getFieldName() === $field
+        ) {
+            return true;
+        }
+        if ($schema->hasCapability(TcaSchemaCapability::Label)
+            && $schema->getCapability(TcaSchemaCapability::Label)->getPrimaryFieldName() === $field
+        ) {
+            return true;
+        }
+        if ($fieldPermissionService->isPasswordField($table, $field)
+            || $fieldPermissionService->isNonDisplayableFieldType($table, $field)
+        ) {
+            return false;
+        }
+
+        return $fieldPermissionService->canUserReadField($table, $field);
     }
 
     private function getCurrentWorkspaceId(): int

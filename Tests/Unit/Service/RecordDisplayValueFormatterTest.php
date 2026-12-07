@@ -91,6 +91,31 @@ final class RecordDisplayValueFormatterTest extends TestCase
         self::assertTrue($this->createSubject()->shouldInvertBooleanDisplay('hidden', $tcaColumns));
     }
 
+    #[Test]
+    public function formatFieldValueMasksPasswordFields(): void
+    {
+        $tcaColumns = [
+            'password' => [
+                'config' => [
+                    'type' => 'password',
+                ],
+            ],
+        ];
+
+        self::assertSame(
+            '********',
+            $this->createSubject()->formatFieldValue('$argon2i$secret', 'password', 'password', $tcaColumns),
+        );
+        self::assertSame(
+            '********',
+            $this->createSubject()->formatFieldValue('$argon2i$secret', 'text', 'password', $tcaColumns),
+        );
+        self::assertSame(
+            '',
+            $this->createSubject()->formatFieldValue('', 'password', 'password', $tcaColumns),
+        );
+    }
+
     private function createSubject(): RecordDisplayValueFormatter
     {
         return new RecordDisplayValueFormatter();

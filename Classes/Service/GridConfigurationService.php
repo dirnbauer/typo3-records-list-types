@@ -21,7 +21,7 @@ final class GridConfigurationService implements SingletonInterface
     /** Default number of columns in the grid. */
     private const int DEFAULT_COLS = 4;
 
-    /** @var array<string, array{titleField: ?string, descriptionField: ?string, imageField: ?string, preview: bool, hiddenField: string}> Runtime cache for table configurations */
+    /** @var array<string, array{titleField: ?string, configuredTitleField: ?string, descriptionField: ?string, imageField: ?string, preview: bool, hiddenField: string}> Runtime cache for table configurations */
     private array $tableConfigCache = [];
     public function __construct(
         private readonly TcaSchemaFactory $tcaSchemaFactory,
@@ -32,7 +32,7 @@ final class GridConfigurationService implements SingletonInterface
      *
      * @param string $table The database table name
      * @param int $pageId The page ID for TSconfig resolution
-     * @return array{titleField: ?string, descriptionField: ?string, imageField: ?string, preview: bool}
+     * @return array{titleField: ?string, configuredTitleField: ?string, descriptionField: ?string, imageField: ?string, preview: bool, hiddenField: string}
      */
     public function getTableConfig(string $table, int $pageId): array
     {
@@ -49,6 +49,10 @@ final class GridConfigurationService implements SingletonInterface
 
         $hiddenField = $this->getHiddenFieldName($table);
 
+        $configuredTitleFieldRaw = $tableConfig['titleField'] ?? null;
+        $configuredTitleField = is_string($configuredTitleFieldRaw) && trim($configuredTitleFieldRaw) !== ''
+            ? trim($configuredTitleFieldRaw)
+            : null;
         $descriptionFieldRaw = $tableConfig['descriptionField'] ?? null;
         $imageFieldRaw = $tableConfig['imageField'] ?? null;
         $previewRaw = $tableConfig['preview'] ?? '1';
@@ -58,6 +62,7 @@ final class GridConfigurationService implements SingletonInterface
 
         $config = [
             'titleField' => $this->getTitleField($table, $tableConfig),
+            'configuredTitleField' => $configuredTitleField,
             'descriptionField' => is_string($descriptionFieldRaw) ? $descriptionFieldRaw : null,
             'imageField' => is_string($imageFieldRaw) ? $imageFieldRaw : null,
             'preview' => $preview,

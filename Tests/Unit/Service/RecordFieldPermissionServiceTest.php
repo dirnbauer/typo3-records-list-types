@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Webconsulting\RecordsListTypes\Tests\Unit\Service;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
+use TYPO3\CMS\Core\Schema\Field\FieldCollection;
+use TYPO3\CMS\Core\Schema\Field\InputFieldType;
+use TYPO3\CMS\Core\Schema\Field\PasswordFieldType;
+use TYPO3\CMS\Core\Schema\TcaSchema;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
+use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
+
+final class RecordFieldPermissionServiceTest extends TestCase
+{
+    protected function tearDown(): void
+    {
+        unset($GLOBALS['BE_USER'], $GLOBALS['TCA']['tx_demo']);
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function failsClosedWithoutBackendUser(): void
+    {
+        unset($GLOBALS['BE_USER']);
+        $subject = $this->createSubject();
+
+        self::assertFalse($subject->canUserReadTable('tx_demo'));
+        self::assertFalse($subject->canUserReadField('tx_demo', 'title'));
+        self::assertFalse($subject->canUserReadField('tx_demo', 'secret'));
+    }
+
+    #[Test]
+    public function adminMayReadAllTablesAndExcludeFields(): void
+    {
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+
+        $subject = $this->createSubject();
+
+        self::assertTrue($subject->canUserReadTable('tx_demo', $admin));
+        self::assertTrue($subject->canUserReadField('tx_demo', 'title', $admin));
+        self::assertTrue($subject->canUserReadField('tx_demo', 'secret', $admin));
+    }
+
+    #[Test]
+    public function editorNeedsTablesSelectAndNonExcludeFieldGrant(): void
+    {
+        $editor = $this->createEditor(tablesSelect: ['tx_demo'], nonExcludeFields: []);
+        $subject = $this->createSubject();
+
+        self::assertTrue($subject->canUserReadTable('tx_demo', $editor));
+        self::assertFalse($subject->canUserReadTable('tx_other', $editor));
+        self::assertTrue($subject->canUserReadField('tx_demo', 'title', $editor));
+        self::assertFalse($subject->canUserReadField('tx_demo', 'secret', $editor));
+
+        $granted = $this->createEditor(tablesSelect: ['tx_demo'], nonExcludeFields: ['tx_demo:secret']);
+        self::assertTrue($subject->canUserReadField('tx_demo', 'secret', $granted));
+
+        $noTable = $this->createEditor(tablesSelect: [], nonExcludeFields: ['tx_demo:secret']);
+        self::assertFalse($subject->canUserReadField('tx_demo', 'title', $noTable));
+        self::assertFalse($subject->canUserReadField('tx_demo', 'secret', $noTable));
+    }
+
+    #[Test]
+    public function filterRawRecordForViewRemovesUnreadableExcludeFieldsAndPasswords(): void
+    {
+        $editor = $this->createEditor(tablesSelect: ['tx_demo'], nonExcludeFields: []);
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+
+        $subject = $this->createSubject();
+        $row = [
+            'uid' => 1,
+            'title' => 'Public',
+            'secret' => 'Confidential',
+            'password' => '$argon2i$hash',
+        ];
+
+        self::assertSame(
+            ['uid' => 1, 'title' => 'Public'],
+            $subject->filterRawRecordForView('tx_demo', $row, $editor),
+        );
+        self::assertSame(
+            ['uid' => 1, 'title' => 'Public', 'secret' => 'Confidential'],
+            $subject->filterRawRecordForView('tx_demo', $row, $admin),
+        );
+    }
+
+    private function createSubject(): RecordFieldPermissionService
+    {
+        $schema = new TcaSchema('tx_demo', new FieldCollection([
+            'title' => new InputFieldType('title', ['type' => 'input']),
+            'secret' => new InputFieldType('secret', ['type' => 'input', 'exclude' => true]),
+            'password' => new PasswordFieldType('password', ['type' => 'password']),
+        ]), []);
+
+        $schemaFactory = self::createStub(TcaSchemaFactory::class);
+        $schemaFactory->method('has')->willReturnCallback(static fn(string $table): bool => $table === 'tx_demo');
+        $schemaFactory->method('get')->willReturn($schema);
+
+        return new RecordFieldPermissionService($schemaFactory, new TcaTableConfigurationService());
+    }
+
+    /**
+     * @param list<string> $tablesSelect
+     * @param list<string> $nonExcludeFields
+     */
+    private function createEditor(array $tablesSelect, array $nonExcludeFields): BackendUserAuthentication
+    {
+        $editor = self::createStub(BackendUserAuthentication::class);
+        $editor->method('isAdmin')->willReturn(false);
+        $editor->method('check')->willReturnCallback(
+            static fn(string $type, string $value): bool => match ($type) {
+                'tables_select' => in_array($value, $tablesSelect, true),
+                'non_exclude_fields' => in_array($value, $nonExcludeFields, true),
+                default => false,
+            },
+        );
+
+        return $editor;
+    }
+}

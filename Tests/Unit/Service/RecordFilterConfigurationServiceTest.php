@@ -10,6 +10,7 @@ use Doctrine\DBAL\Types\IntegerType;
 use Doctrine\DBAL\Types\StringType;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
@@ -18,15 +19,24 @@ use TYPO3\CMS\Core\Schema\Field\FieldCollection;
 use TYPO3\CMS\Core\Schema\Field\NoneFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchema;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
+use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 
 final class RecordFilterConfigurationServiceTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+        $GLOBALS['BE_USER'] = $admin;
+    }
+
     protected function tearDown(): void
     {
-        unset($GLOBALS['TCA']['tx_demo']);
+        unset($GLOBALS['TCA']['tx_demo'], $GLOBALS['BE_USER']);
         parent::tearDown();
     }
 
@@ -111,15 +121,18 @@ final class RecordFilterConfigurationServiceTest extends TestCase
         $connectionPool = self::createStub(ConnectionPool::class);
         $connectionPool->method('getConnectionForTable')->willReturn($connection);
 
+        $tcaConfigService = new TcaTableConfigurationService();
+
         return new RecordFilterConfigurationService(
             $schemaFactory,
             $connectionPool,
-            new TcaTableConfigurationService(),
+            $tcaConfigService,
             new Context(),
             new RecordFilterProviderResolver(
                 static fn(): array => [],
                 static fn(): bool => false,
             ),
+            new RecordFieldPermissionService($schemaFactory, $tcaConfigService),
         );
     }
 }
