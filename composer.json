@@ -30,6 +30,7 @@
         "phpunit/phpunit": "^12.4 || ^13.4.3",
         "saschaegerer/phpstan-typo3": "^3.1",
         "ssch/typo3-rector": "^3.0",
+        "typo3/cms-workspaces": "^14.3.11",
         "typo3/coding-standards": "^0.9",
         "typo3/testing-framework": "^9.7"
     },

@@ -1,0 +1,14 @@
+{
+    "name": "webconsulting/test-filter-fixture",
+    "type": "typo3-cms-extension",
+    "description": "Fixture tables with unusual TCA for the record filter functional tests.",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "typo3/cms-core": "^14.3"
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "test_filter_fixture"
+        }
+    }
+}

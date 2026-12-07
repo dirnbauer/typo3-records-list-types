@@ -1,0 +1,18 @@
+"be_groups"
+,"uid","pid","title","tables_select","tables_modify","pagetypes_select","non_exclude_fields","db_mountpoints","workspace_perms","groupMods"
+,1,0,"Editors","pages,tt_content,sys_category,fe_users,tx_testfilterfixture_item,tx_testfilterfixture_plain","pages,tt_content,sys_category,fe_users,tx_testfilterfixture_item,tx_testfilterfixture_plain","1,254","","1",1,"records"
+"be_users"
+,"uid","pid","username","password","admin","disable","usergroup","workspace_perms"
+,1,0,"filter-admin","",1,0,"",1
+,2,0,"filter-editor","",0,0,"1",1
+"sys_workspace"
+,"uid","pid","title","adminusers","members","deleted"
+,1,0,"Draft","be_users_1","be_users_2",0
+,2,0,"Other draft","be_users_1","be_users_2",0
+"pages"
+,"uid","pid","title","slug","doktype","is_siteroot","sorting","perms_userid","perms_groupid","perms_user","perms_group","perms_everybody","TSconfig"
+,1,0,"Root","/",1,1,256,1,1,31,31,0,""
+,10,1,"Storage","/storage",254,0,256,1,1,31,31,0,""
+,11,10,"Sub storage","/storage/sub",254,0,256,1,1,31,31,0,""
+,12,1,"Restricted storage","/restricted",254,0,512,1,0,31,0,0,""
+,13,1,"Second storage","/second",254,0,768,1,1,31,31,0,""
