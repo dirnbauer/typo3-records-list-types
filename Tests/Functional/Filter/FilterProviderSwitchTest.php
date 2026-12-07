@@ -392,7 +392,23 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         self::assertSame(403, $responseRootEditor->getStatusCode());
         self::assertSame(3, $passThrough->calls);
 
-        // 9. Unrelated route is untouched -> 200.
+        // 9. EDITOR without Records module access -> 403 even on readable STORAGE.
+        $this->connection('be_groups')->update('be_groups', ['db_mountpoints' => (string)self::ROOT_PAGE, 'groupMods' => ''], ['uid' => 1]);
+        $this->logIn(self::EDITOR);
+        $responseNoModuleAccess = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::STORAGE]), $passThrough);
+        self::assertSame(403, $responseNoModuleAccess->getStatusCode());
+        self::assertSame(3, $passThrough->calls);
+
+        // 10. Body-only page id (missing from query string) -> 403 even for admin.
+        $this->logIn(self::ADMIN);
+        $responseBodyOnlyId = $middleware->process(
+            $this->createRouteRequest($routeIdentifier, 'POST', [], ['id' => self::STORAGE]),
+            $passThrough,
+        );
+        self::assertSame(403, $responseBodyOnlyId->getStatusCode());
+        self::assertSame(3, $passThrough->calls);
+
+        // 11. Unrelated route is untouched -> 200.
         $responseOther = $middleware->process($this->createRouteRequest('records', 'GET', ['id' => self::RESTRICTED_STORAGE]), $passThrough);
         self::assertSame(200, $responseOther->getStatusCode());
         self::assertSame(4, $passThrough->calls);
@@ -541,16 +557,27 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
 
     /**
      * @param array<string, mixed> $query
+     * @param array<string, mixed>|null $body
      */
-    private function createRouteRequest(string $routeIdentifier, string $method, array $query): ServerRequestInterface
-    {
+    private function createRouteRequest(
+        string $routeIdentifier,
+        string $method,
+        array $query,
+        ?array $body = null,
+    ): ServerRequestInterface {
         $symfonyRoute = $this->get(Router::class)->getRoute($routeIdentifier);
         self::assertInstanceOf(SymfonyRoute::class, $symfonyRoute);
         $route = Route::fromSymfonyRoute($symfonyRoute, $routeIdentifier);
 
-        return (new ServerRequest('https://example.test/typo3' . $route->getPath(), $method))
+        $request = (new ServerRequest('https://example.test/typo3' . $route->getPath(), $method))
             ->withQueryParams($query)
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_BE)
             ->withAttribute('route', $route);
+
+        if ($body !== null) {
+            $request = $request->withParsedBody($body);
+        }
+
+        return $request;
     }
 }

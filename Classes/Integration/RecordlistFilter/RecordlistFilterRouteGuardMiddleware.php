@@ -8,6 +8,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use TYPO3\CMS\Backend\Module\ModuleProvider;
 use TYPO3\CMS\Backend\Routing\Route;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
@@ -15,13 +16,14 @@ use TYPO3\CMS\Core\Http\JsonResponse;
 use TYPO3\CMS\Core\Http\Response;
 use TYPO3\CMS\Core\Type\Bitmask\Permission;
 use TYPO3\CMS\Core\Utility\MathUtility;
+use Webconsulting\RecordsListTypes\Constants;
 use Webconsulting\RecordsListTypes\Service\RecordFilterProviderResolver;
 
 /**
  * Closes georgringer/recordlist-filter's sheet and save routes unless the
  * resolved filter provider for the requested page is `recordlist_filter` and
- * the authenticated backend user has read access to that page (page 0 only for
- * admins).
+ * the authenticated backend user has access to the Records module and read
+ * access to that page (page 0 only for admins).
  */
 final readonly class RecordlistFilterRouteGuardMiddleware implements MiddlewareInterface
 {
@@ -33,6 +35,7 @@ final readonly class RecordlistFilterRouteGuardMiddleware implements MiddlewareI
 
     public function __construct(
         private RecordFilterProviderResolver $providerResolver,
+        private ModuleProvider $moduleProvider,
     ) {}
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -48,7 +51,11 @@ final readonly class RecordlistFilterRouteGuardMiddleware implements MiddlewareI
         }
 
         $backendUser = $this->getBackendUser();
-        if (!$backendUser instanceof BackendUserAuthentication || !isset($backendUser->user['uid'])) {
+        if (
+            !$backendUser instanceof BackendUserAuthentication
+            || !isset($backendUser->user['uid'])
+            || !$this->moduleProvider->accessGranted(Constants::MODULE_ROUTE, $backendUser)
+        ) {
             return $this->forbiddenResponse($route);
         }
 
@@ -71,16 +78,11 @@ final readonly class RecordlistFilterRouteGuardMiddleware implements MiddlewareI
     private function extractPageId(ServerRequestInterface $request): ?int
     {
         $queryParams = $request->getQueryParams();
-        $rawPageId = null;
-        if (array_key_exists('id', $queryParams)) {
-            $rawPageId = $queryParams['id'];
-        } else {
-            $body = $request->getParsedBody();
-            if (is_array($body) && array_key_exists('id', $body)) {
-                $rawPageId = $body['id'];
-            }
+        if (!array_key_exists('id', $queryParams)) {
+            return null;
         }
 
+        $rawPageId = $queryParams['id'];
         if (!is_scalar($rawPageId)) {
             return null;
         }
