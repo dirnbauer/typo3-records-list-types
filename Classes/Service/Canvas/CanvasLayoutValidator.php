@@ -115,9 +115,10 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
     }
 
     /**
-     * Validate a layout scope: `*` or the name of an existing TCA table.
+     * Validate the syntax of a layout scope without inspecting TCA table existence:
+     * `*` or a lowercase identifier up to `MAX_SCOPE_LENGTH` bytes.
      */
-    public function validateScope(mixed $value): ?string
+    public function validateScopeSyntax(mixed $value): ?string
     {
         if (!is_string($value) || $value === '') {
             return null;
@@ -135,14 +136,37 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
             return null;
         }
 
-        return $this->tcaSchemaFactory->has($value) ? $value : null;
+        return $value;
+    }
+
+    /**
+     * Validate a layout scope: `*` or the name of an existing (and optionally
+     * caller-permitted) TCA table.
+     *
+     * @param (\Closure(string): bool)|null $isTableAllowed
+     */
+    public function validateScope(mixed $value, ?\Closure $isTableAllowed = null): ?string
+    {
+        $scope = $this->validateScopeSyntax($value);
+        if ($scope === null || $scope === '*') {
+            return $scope;
+        }
+
+        $allowed = $isTableAllowed !== null
+            ? $isTableAllowed($scope)
+            : $this->tcaSchemaFactory->has($scope);
+
+        return $allowed ? $scope : null;
     }
 
     /**
      * Validate submitted card positions for a given validated scope.
      *
-     * Rejects the entire map on the first invalid entry.
+     * Rejects the entire map on the first invalid entry. When `$isTableAllowed`
+     * is provided, every card key's table must satisfy it (treating unknown and
+     * unreadable tables identically).
      *
+     * @param (\Closure(string): bool)|null $isTableAllowed
      * @return array{
      *     valid: true,
      *     positions: array<string, array{0: int, 1: int}>,
@@ -151,8 +175,11 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
      *     reason: self::REASON_TOO_MANY_POSITIONS|self::REASON_INVALID_POSITIONS,
      * }
      */
-    public function validatePositions(mixed $rawPositions, string $scope): array
-    {
+    public function validatePositions(
+        mixed $rawPositions,
+        string $scope,
+        ?\Closure $isTableAllowed = null,
+    ): array {
         if (!$rawPositions instanceof \stdClass) {
             return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
         }
@@ -174,7 +201,10 @@ final readonly class CanvasLayoutValidator implements SingletonInterface
             }
 
             $tableName = $parsedKey['table'];
-            if (!$this->tcaSchemaFactory->has($tableName)) {
+            $tableAllowed = $isTableAllowed !== null
+                ? $isTableAllowed($tableName)
+                : $this->tcaSchemaFactory->has($tableName);
+            if (!$tableAllowed) {
                 return ['valid' => false, 'reason' => self::REASON_INVALID_POSITIONS];
             }
 

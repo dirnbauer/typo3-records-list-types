@@ -191,6 +191,23 @@ final class CanvasLayoutValidatorTest extends TestCase
     }
 
     #[Test]
+    public function validatePositionsTreatsUnreadableAndUnknownTablesIdenticallyWithCallback(): void
+    {
+        $validator = $this->createValidator(['tt_content', 'fe_users']);
+        $isTableAllowed = static fn(string $table): bool => $table === 'tt_content';
+
+        $unknownResult = $validator->validatePositions((object)['tx_missing:1' => [10, 20]], '*', $isTableAllowed);
+        $unreadableResult = $validator->validatePositions((object)['fe_users:1' => [10, 20]], '*', $isTableAllowed);
+
+        self::assertSame(['valid' => false, 'reason' => CanvasLayoutValidator::REASON_INVALID_POSITIONS], $unknownResult);
+        self::assertSame($unknownResult, $unreadableResult);
+
+        $allowedResult = $validator->validatePositions((object)['tt_content:1' => [10, 20]], '*', $isTableAllowed);
+        self::assertTrue($allowedResult['valid']);
+        self::assertSame(['tt_content:1' => [10, 20]], $allowedResult['positions']);
+    }
+
+    #[Test]
     public function mergePositionsOverwritesSubmittedRefreshesRecencyAndEvictsOldestAtCap(): void
     {
         $existing = [];

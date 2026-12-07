@@ -57,7 +57,12 @@ final readonly class CanvasLayoutController
             return $this->errorResponse(400, $this->translate('canvasLayout.error.invalidPositions'));
         }
 
-        $validation = $this->validator->validatePositions($authorized['payload']->positions, $authorized['scope']);
+        $backendUser = $authorized['backendUser'];
+        $validation = $this->validator->validatePositions(
+            $authorized['payload']->positions,
+            $authorized['scope'],
+            fn(string $tableName): bool => $this->canReadTable($tableName, $backendUser),
+        );
         if (!$validation['valid']) {
             $message = match ($validation['reason']) {
                 CanvasLayoutValidator::REASON_TOO_MANY_POSITIONS => $this->translate(
@@ -133,6 +138,7 @@ final readonly class CanvasLayoutController
 
     /**
      * @return ResponseInterface|array{
+     *     backendUser: BackendUserAuthentication,
      *     backendUserId: int,
      *     pageId: int,
      *     scope: string,
@@ -188,7 +194,7 @@ final readonly class CanvasLayoutController
             return $this->errorResponse(403, $this->translate('canvasLayout.error.persistenceDisabled'));
         }
 
-        $scope = $this->validator->validateScope($payload->scope);
+        $scope = $this->validator->validateScopeSyntax($payload->scope);
         if ($scope === null) {
             return $this->errorResponse(400, $this->translate('canvasLayout.error.invalidRequest'));
         }
@@ -198,6 +204,7 @@ final readonly class CanvasLayoutController
         }
 
         return [
+            'backendUser' => $backendUser,
             'backendUserId' => $backendUserId,
             'pageId' => $resolvedPageId,
             'scope' => $scope,
@@ -296,12 +303,12 @@ final readonly class CanvasLayoutController
 
     private function canReadTable(string $tableName, BackendUserAuthentication $backendUser): bool
     {
-        if ($backendUser->isAdmin()) {
-            return true;
-        }
-
         if (!$this->tcaSchemaFactory->has($tableName)) {
             return false;
+        }
+
+        if ($backendUser->isAdmin()) {
+            return true;
         }
 
         if ($this->tcaSchemaFactory->get($tableName)->hasCapability(TcaSchemaCapability::AccessAdminOnly)) {

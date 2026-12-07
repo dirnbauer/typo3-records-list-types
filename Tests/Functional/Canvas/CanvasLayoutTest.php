@@ -437,15 +437,26 @@ TS;
             'positions' => ['tt_content:1' => [10, 20]],
         ])['status']);
 
-        // Unknown table in scope (save and reset).
+        // Unknown table in scope responds with 403 (indistinguishable from an unreadable existing table).
         $this->assertErrorResponse($this->callSave([
             'pageId' => self::STORAGE,
             'scope' => 'tx_unknown_table',
             'positions' => [],
-        ]), 400);
+        ]), 403);
         $this->assertErrorResponse($this->callReset([
             'pageId' => self::STORAGE,
             'scope' => 'tx_unknown_table',
+        ]), 403);
+
+        // Syntactically invalid scope still yields 400.
+        $this->assertErrorResponse($this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'TT_CONTENT',
+            'positions' => [],
+        ]), 400);
+        $this->assertErrorResponse($this->callReset([
+            'pageId' => self::STORAGE,
+            'scope' => 'TT_CONTENT',
         ]), 400);
 
         // Malformed JSON and invalid top-level/required fields.
@@ -1018,6 +1029,78 @@ PHP;
         ]);
         self::assertSame(200, $ownVersionReset['status']);
         self::assertFalse($repository->load(self::EDITOR, self::STORAGE, '*')['hasSavedLayout']);
+    }
+
+    #[Test]
+    public function unknownAndUnreadableTablesProduceIndistinguishableResponsesInScopeAndCardKeys(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::ROOT_PAGE]);
+        $this->connection('pages')->update('pages', ['perms_everybody' => 31], ['uid' => self::STORAGE]);
+
+        // Group/user with Records module access, readable tt_content, no access to fe_users or admin-only be_users.
+        $this->connection('be_groups')->insert('be_groups', [
+            'uid' => 12,
+            'pid' => 0,
+            'title' => 'Limited Scope Editor',
+            'tables_select' => 'pages,tt_content',
+            'tables_modify' => 'pages,tt_content',
+            'pagetypes_select' => '1,254',
+            'non_exclude_fields' => '',
+            'db_mountpoints' => '1',
+            'workspace_perms' => 1,
+            'groupMods' => 'records',
+        ]);
+        $this->connection('be_users')->insert('be_users', [
+            'uid' => 12,
+            'pid' => 0,
+            'username' => 'limited-scope-editor',
+            'password' => '',
+            'admin' => 0,
+            'disable' => 0,
+            'usergroup' => '12',
+            'workspace_perms' => 1,
+        ]);
+        $this->logIn(12);
+
+        // 1. Scope in saveAction: unknown table, unreadable fe_users and admin-only be_users must respond identically.
+        $saveUnknownScope = $this->callSave(['pageId' => self::STORAGE, 'scope' => 'tx_unknown_table', 'positions' => []]);
+        $saveUnreadableScope = $this->callSave(['pageId' => self::STORAGE, 'scope' => 'fe_users', 'positions' => []]);
+        $saveAdminOnlyScope = $this->callSave(['pageId' => self::STORAGE, 'scope' => 'be_users', 'positions' => []]);
+
+        $this->assertErrorResponse($saveUnknownScope, 403);
+        self::assertSame($saveUnknownScope, $saveUnreadableScope);
+        self::assertSame($saveUnknownScope, $saveAdminOnlyScope);
+
+        // 2. Scope in resetAction: identical responses.
+        $resetUnknownScope = $this->callReset(['pageId' => self::STORAGE, 'scope' => 'tx_unknown_table']);
+        $resetUnreadableScope = $this->callReset(['pageId' => self::STORAGE, 'scope' => 'fe_users']);
+        $resetAdminOnlyScope = $this->callReset(['pageId' => self::STORAGE, 'scope' => 'be_users']);
+
+        $this->assertErrorResponse($resetUnknownScope, 403);
+        self::assertSame($resetUnknownScope, $resetUnreadableScope);
+        self::assertSame($resetUnknownScope, $resetAdminOnlyScope);
+
+        // 3. Card keys in wildcard scope: unknown table, unreadable fe_users and admin-only be_users must respond identically.
+        $keyUnknown = $this->callSave(['pageId' => self::STORAGE, 'scope' => '*', 'positions' => ['tx_unknown_table:1' => [10, 20]]]);
+        $keyUnreadable = $this->callSave(['pageId' => self::STORAGE, 'scope' => '*', 'positions' => ['fe_users:1' => [10, 20]]]);
+        $keyAdminOnly = $this->callSave(['pageId' => self::STORAGE, 'scope' => '*', 'positions' => ['be_users:1' => [10, 20]]]);
+
+        $this->assertErrorResponse($keyUnknown, 400);
+        self::assertSame($keyUnknown, $keyUnreadable);
+        self::assertSame($keyUnknown, $keyAdminOnly);
+
+        // Positive control: readable tt_content still works in both scope and wildcard card keys.
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => 'tt_content',
+            'positions' => ['tt_content:1' => [10, 20]],
+        ])['status']);
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [30, 40]],
+        ])['status']);
     }
 
     #[Test]
