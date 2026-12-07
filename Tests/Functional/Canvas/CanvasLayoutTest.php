@@ -670,6 +670,152 @@ TS;
     }
 
     #[Test]
+    public function concurrentSaveWithSecondConnectionSucceedsWithoutLosingUpdates(): void
+    {
+        $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $repository = $this->get(CanvasLayoutRepository::class);
+        $connection = $this->connection(CanvasLayoutRepository::TABLE_NAME);
+        $params = $connection->getParams();
+        $driver = (string)($params['driver'] ?? '');
+
+        // Seed an existing arrangement row so both connections contend on the same row.
+        self::assertSame(200, $this->callSave([
+            'pageId' => self::STORAGE,
+            'scope' => '*',
+            'positions' => ['tt_content:1' => [10, 10]],
+        ])['status']);
+
+        $isSqlite = $driver === 'pdo_sqlite';
+        $phases = $isSqlite
+            ? [
+                // 1. Default busy_timeout: BEGIN IMMEDIATE acquires the write lock before reading instead of deadlocking.
+                ['busyTimeout' => null, 'childLayout' => '{"tt_content:1":[100,100]}', 'parentCard' => 'tt_content:2', 'parentPos' => [200, 200], 'expected' => ['tt_content:1' => [100, 100], 'tt_content:2' => [200, 200]]],
+                // 2. busy_timeout = 0: bounded retry loop recovers cleanly from SQLITE_BUSY / LockWaitTimeoutException.
+                ['busyTimeout' => 0, 'childLayout' => '{"tt_content:1":[300,300]}', 'parentCard' => 'tt_content:3', 'parentPos' => [400, 400], 'expected' => ['tt_content:1' => [300, 300], 'tt_content:3' => [400, 400]]],
+            ]
+            : [
+                ['busyTimeout' => null, 'childLayout' => '{"tt_content:1":[100,100]}', 'parentCard' => 'tt_content:2', 'parentPos' => [200, 200], 'expected' => ['tt_content:1' => [100, 100], 'tt_content:2' => [200, 200]]],
+            ];
+
+        $childScript = <<<'PHP'
+$cfg = json_decode(stream_get_contents(STDIN), true, 16, JSON_THROW_ON_ERROR);
+$table = $cfg['table'];
+if ($cfg['driver'] === 'pdo_sqlite') {
+    $pdo = new PDO('sqlite:' . $cfg['path']);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->exec('PRAGMA busy_timeout = 5000');
+    $pdo->exec('BEGIN IMMEDIATE');
+    $stmt = $pdo->prepare("UPDATE {$table} SET layout = ? WHERE be_user = ? AND page_uid = ? AND scope = ?");
+    $stmt->execute([$cfg['layout'], $cfg['beUser'], $cfg['pageUid'], $cfg['scope']]);
+    fwrite(STDOUT, "LOCKED\n");
+    fflush(STDOUT);
+    usleep((int)$cfg['holdMicros']);
+    $pdo->exec('COMMIT');
+} elseif ($cfg['driver'] === 'mysqli') {
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $mysqli = new mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['dbname'], $cfg['port'] ?: 3306);
+    $mysqli->begin_transaction();
+    $select = $mysqli->prepare("SELECT uid FROM {$table} WHERE be_user = ? AND page_uid = ? AND scope = ? FOR UPDATE");
+    $select->bind_param('iis', $cfg['beUser'], $cfg['pageUid'], $cfg['scope']);
+    $select->execute();
+    $select->get_result()->fetch_assoc();
+    $update = $mysqli->prepare("UPDATE {$table} SET layout = ? WHERE be_user = ? AND page_uid = ? AND scope = ?");
+    $update->bind_param('siis', $cfg['layout'], $cfg['beUser'], $cfg['pageUid'], $cfg['scope']);
+    $update->execute();
+    fwrite(STDOUT, "LOCKED\n");
+    fflush(STDOUT);
+    usleep((int)$cfg['holdMicros']);
+    $mysqli->commit();
+    $mysqli->close();
+} elseif ($cfg['driver'] === 'pdo_pgsql') {
+    $dsn = sprintf('pgsql:host=%s;port=%d;dbname=%s', $cfg['host'], $cfg['port'] ?: 5432, $cfg['dbname']);
+    $pdo = new PDO($dsn, $cfg['user'], $cfg['password']);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->beginTransaction();
+    $select = $pdo->prepare("SELECT uid FROM \"{$table}\" WHERE be_user = ? AND page_uid = ? AND scope = ? FOR UPDATE");
+    $select->execute([$cfg['beUser'], $cfg['pageUid'], $cfg['scope']]);
+    $select->fetch();
+    $update = $pdo->prepare("UPDATE \"{$table}\" SET layout = ? WHERE be_user = ? AND page_uid = ? AND scope = ?");
+    $update->execute([$cfg['layout'], $cfg['beUser'], $cfg['pageUid'], $cfg['scope']]);
+    fwrite(STDOUT, "LOCKED\n");
+    fflush(STDOUT);
+    usleep((int)$cfg['holdMicros']);
+    $pdo->commit();
+} else {
+    fwrite(STDERR, 'Unsupported driver: ' . $cfg['driver']);
+    exit(2);
+}
+PHP;
+
+        foreach ($phases as $phase) {
+            if ($isSqlite && $phase['busyTimeout'] !== null) {
+                $connection->executeStatement('PRAGMA busy_timeout = ' . $phase['busyTimeout']);
+            }
+
+            $childConfig = [
+                'driver' => $driver,
+                'path' => (string)($params['path'] ?? ''),
+                'host' => (string)($params['host'] ?? '127.0.0.1'),
+                'port' => (int)($params['port'] ?? 0),
+                'user' => (string)($params['user'] ?? ''),
+                'password' => (string)($params['password'] ?? ''),
+                'dbname' => (string)($params['dbname'] ?? ''),
+                'table' => CanvasLayoutRepository::TABLE_NAME,
+                'beUser' => self::ADMIN,
+                'pageUid' => self::STORAGE,
+                'scope' => '*',
+                'layout' => $phase['childLayout'],
+                'holdMicros' => 150_000,
+            ];
+
+            $descriptors = [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ];
+            $process = proc_open([PHP_BINARY, '-r', $childScript], $descriptors, $pipes);
+            self::assertIsResource($process);
+
+            try {
+                fwrite($pipes[0], json_encode($childConfig, JSON_THROW_ON_ERROR));
+                fclose($pipes[0]);
+
+                $readyLine = fgets($pipes[1]);
+                if ($readyLine !== "LOCKED\n") {
+                    self::fail('Child connection failed to acquire lock: ' . (string)stream_get_contents($pipes[2]));
+                }
+
+                // While the second connection holds the write lock, save a different card position through the endpoint.
+                $response = $this->callSave([
+                    'pageId' => self::STORAGE,
+                    'scope' => '*',
+                    'positions' => [$phase['parentCard'] => $phase['parentPos']],
+                ]);
+                self::assertSame(200, $response['status'], 'Concurrent save must not fail with HTTP 500: ' . json_encode($response['body']));
+                self::assertSame(['success' => true], $response['body']);
+            } finally {
+                $stderr = is_resource($pipes[2]) ? (string)stream_get_contents($pipes[2]) : '';
+                if (is_resource($pipes[1])) {
+                    fclose($pipes[1]);
+                }
+                if (is_resource($pipes[2])) {
+                    fclose($pipes[2]);
+                }
+                $exitCode = proc_close($process);
+                if ($isSqlite && $phase['busyTimeout'] !== null) {
+                    $connection->executeStatement('PRAGMA busy_timeout = 60000');
+                }
+            }
+
+            self::assertSame(0, $exitCode, 'Child connection exited with error: ' . $stderr);
+
+            // Both connections' writes must be present.
+            $loaded = $repository->load(self::ADMIN, self::STORAGE, '*');
+            self::assertSame($phase['expected'], $loaded['positions']);
+        }
+    }
+
+    #[Test]
     public function renderedCanvasConfigExposesOnlyVisibleCardPositionsHasSavedLayoutUrlsAndCanArrange(): void
     {
         $this->setPageTsConfig(self::STORAGE, self::CANVAS_FIXTURE_TSCONFIG);

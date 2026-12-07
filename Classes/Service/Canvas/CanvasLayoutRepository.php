@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\Service\Canvas;
 
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
@@ -25,6 +27,8 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
 {
     public const string TABLE_NAME = 'tx_recordslisttypes_canvas_layout';
     public const int MAX_STORED_POSITIONS = 2000;
+    private const int MAX_TRANSACTION_ATTEMPTS = 8;
+    private const int RETRY_BASE_DELAY_MICROS = 25_000;
 
     public function __construct(
         private ConnectionPool $connectionPool,
@@ -115,22 +119,27 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
     {
         $connection = $this->getConnection();
 
-        try {
-            $this->runMergeSaveTransaction($connection, $backendUserId, $pageId, $scope, $submittedPositions);
-
-            return true;
-        } catch (TableNotFoundException) {
-            return false;
-        } catch (UniqueConstraintViolationException) {
-            // Retry once if a concurrent first save inserted the same (be_user, page_uid, scope) row.
+        for ($attempt = 1; $attempt <= self::MAX_TRANSACTION_ATTEMPTS; $attempt++) {
             try {
                 $this->runMergeSaveTransaction($connection, $backendUserId, $pageId, $scope, $submittedPositions);
 
                 return true;
             } catch (TableNotFoundException) {
                 return false;
+            } catch (UniqueConstraintViolationException|RetryableException $exception) {
+                if ($attempt >= self::MAX_TRANSACTION_ATTEMPTS) {
+                    throw $exception;
+                }
+                usleep(self::RETRY_BASE_DELAY_MICROS * $attempt);
+            } catch (DriverException $exception) {
+                if (!$this->isRetryableSqliteLockException($connection, $exception) || $attempt >= self::MAX_TRANSACTION_ATTEMPTS) {
+                    throw $exception;
+                }
+                usleep(self::RETRY_BASE_DELAY_MICROS * $attempt);
             }
         }
+
+        return true;
     }
 
     /**
@@ -143,53 +152,86 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
         string $scope,
         array $submittedPositions,
     ): void {
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform && $connection->getTransactionNestingLevel() === 0) {
+            // Acquire the RESERVED write lock before reading so concurrent SQLite
+            // saves do not deadlock upgrading SHARED locks to RESERVED.
+            $connection->executeStatement('BEGIN IMMEDIATE');
+            try {
+                $this->executeMergeSave($connection, $backendUserId, $pageId, $scope, $submittedPositions);
+                $connection->executeStatement('COMMIT');
+            } catch (\Throwable $exception) {
+                try {
+                    $connection->executeStatement('ROLLBACK');
+                } catch (\Throwable) {
+                    // SQLite may already have rolled back automatically on error.
+                }
+
+                throw $exception;
+            }
+
+            return;
+        }
+
         $connection->transactional(function (Connection $txConnection) use (
             $backendUserId,
             $pageId,
             $scope,
             $submittedPositions,
         ): void {
-            $existingRow = $this->fetchRowForUpdate($txConnection, $backendUserId, $pageId, $scope);
-            $existingPositions = $existingRow !== null
-                ? $this->decodePositions($existingRow['layout'] ?? null)
-                : [];
-
-            $merged = self::mergePositions($existingPositions, $submittedPositions);
-            $encoded = $merged === [] ? '{}' : json_encode($merged, JSON_THROW_ON_ERROR);
-            $now = $this->getCurrentTimestamp();
-
-            if ($existingRow !== null) {
-                $rowUid = is_numeric($existingRow['uid'] ?? null) ? (int)$existingRow['uid'] : 0;
-                $updateBuilder = $txConnection->createQueryBuilder();
-                $updateBuilder->getRestrictions()->removeAll();
-                $updateBuilder
-                    ->update(self::TABLE_NAME)
-                    ->set('layout', $encoded, true, ParameterType::STRING)
-                    ->set('tstamp', $now, true, ParameterType::INTEGER)
-                    ->where(
-                        $updateBuilder->expr()->eq(
-                            'uid',
-                            $updateBuilder->createNamedParameter($rowUid, ParameterType::INTEGER),
-                        ),
-                    )
-                    ->executeStatement();
-
-                return;
-            }
-
-            $insertBuilder = $txConnection->createQueryBuilder();
-            $insertBuilder->getRestrictions()->removeAll();
-            $insertBuilder
-                ->insert(self::TABLE_NAME)
-                ->values([
-                    'be_user' => $insertBuilder->createNamedParameter($backendUserId, ParameterType::INTEGER),
-                    'page_uid' => $insertBuilder->createNamedParameter($pageId, ParameterType::INTEGER),
-                    'scope' => $insertBuilder->createNamedParameter($scope, ParameterType::STRING),
-                    'layout' => $insertBuilder->createNamedParameter($encoded, ParameterType::STRING),
-                    'tstamp' => $insertBuilder->createNamedParameter($now, ParameterType::INTEGER),
-                ], false)
-                ->executeStatement();
+            $this->executeMergeSave($txConnection, $backendUserId, $pageId, $scope, $submittedPositions);
         });
+    }
+
+    /**
+     * @param array<string, array{0: int, 1: int}> $submittedPositions
+     */
+    private function executeMergeSave(
+        Connection $txConnection,
+        int $backendUserId,
+        int $pageId,
+        string $scope,
+        array $submittedPositions,
+    ): void {
+        $existingRow = $this->fetchRowForUpdate($txConnection, $backendUserId, $pageId, $scope);
+        $existingPositions = $existingRow !== null
+            ? $this->decodePositions($existingRow['layout'] ?? null)
+            : [];
+
+        $merged = self::mergePositions($existingPositions, $submittedPositions);
+        $encoded = $merged === [] ? '{}' : json_encode($merged, JSON_THROW_ON_ERROR);
+        $now = $this->getCurrentTimestamp();
+
+        if ($existingRow !== null) {
+            $rowUid = is_numeric($existingRow['uid'] ?? null) ? (int)$existingRow['uid'] : 0;
+            $updateBuilder = $txConnection->createQueryBuilder();
+            $updateBuilder->getRestrictions()->removeAll();
+            $updateBuilder
+                ->update(self::TABLE_NAME)
+                ->set('layout', $encoded, true, ParameterType::STRING)
+                ->set('tstamp', $now, true, ParameterType::INTEGER)
+                ->where(
+                    $updateBuilder->expr()->eq(
+                        'uid',
+                        $updateBuilder->createNamedParameter($rowUid, ParameterType::INTEGER),
+                    ),
+                )
+                ->executeStatement();
+
+            return;
+        }
+
+        $insertBuilder = $txConnection->createQueryBuilder();
+        $insertBuilder->getRestrictions()->removeAll();
+        $insertBuilder
+            ->insert(self::TABLE_NAME)
+            ->values([
+                'be_user' => $insertBuilder->createNamedParameter($backendUserId, ParameterType::INTEGER),
+                'page_uid' => $insertBuilder->createNamedParameter($pageId, ParameterType::INTEGER),
+                'scope' => $insertBuilder->createNamedParameter($scope, ParameterType::STRING),
+                'layout' => $insertBuilder->createNamedParameter($encoded, ParameterType::STRING),
+                'tstamp' => $insertBuilder->createNamedParameter($now, ParameterType::INTEGER),
+            ], false)
+            ->executeStatement();
     }
 
     /**
@@ -199,29 +241,45 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
      */
     public function delete(int $backendUserId, int $pageId, string $scope): bool
     {
-        $queryBuilder = $this->getConnection()->createQueryBuilder();
-        $queryBuilder->getRestrictions()->removeAll();
+        $connection = $this->getConnection();
 
-        try {
-            $queryBuilder
-                ->delete(self::TABLE_NAME)
-                ->where(
-                    $queryBuilder->expr()->eq(
-                        'be_user',
-                        $queryBuilder->createNamedParameter($backendUserId, ParameterType::INTEGER),
-                    ),
-                    $queryBuilder->expr()->eq(
-                        'page_uid',
-                        $queryBuilder->createNamedParameter($pageId, ParameterType::INTEGER),
-                    ),
-                    $queryBuilder->expr()->eq(
-                        'scope',
-                        $queryBuilder->createNamedParameter($scope, ParameterType::STRING),
-                    ),
-                )
-                ->executeStatement();
-        } catch (TableNotFoundException) {
-            return false;
+        for ($attempt = 1; $attempt <= self::MAX_TRANSACTION_ATTEMPTS; $attempt++) {
+            $queryBuilder = $connection->createQueryBuilder();
+            $queryBuilder->getRestrictions()->removeAll();
+
+            try {
+                $queryBuilder
+                    ->delete(self::TABLE_NAME)
+                    ->where(
+                        $queryBuilder->expr()->eq(
+                            'be_user',
+                            $queryBuilder->createNamedParameter($backendUserId, ParameterType::INTEGER),
+                        ),
+                        $queryBuilder->expr()->eq(
+                            'page_uid',
+                            $queryBuilder->createNamedParameter($pageId, ParameterType::INTEGER),
+                        ),
+                        $queryBuilder->expr()->eq(
+                            'scope',
+                            $queryBuilder->createNamedParameter($scope, ParameterType::STRING),
+                        ),
+                    )
+                    ->executeStatement();
+
+                return true;
+            } catch (TableNotFoundException) {
+                return false;
+            } catch (RetryableException $exception) {
+                if ($attempt >= self::MAX_TRANSACTION_ATTEMPTS) {
+                    throw $exception;
+                }
+                usleep(self::RETRY_BASE_DELAY_MICROS * $attempt);
+            } catch (DriverException $exception) {
+                if (!$this->isRetryableSqliteLockException($connection, $exception) || $attempt >= self::MAX_TRANSACTION_ATTEMPTS) {
+                    throw $exception;
+                }
+                usleep(self::RETRY_BASE_DELAY_MICROS * $attempt);
+            }
         }
 
         return true;
@@ -324,6 +382,17 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
         }
 
         return $positions;
+    }
+
+    private function isRetryableSqliteLockException(Connection $connection, DriverException $exception): bool
+    {
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return false;
+        }
+
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'database is locked') || str_contains($message, 'database table is locked');
     }
 
     private function getConnection(): Connection
