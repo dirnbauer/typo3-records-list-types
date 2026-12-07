@@ -16,6 +16,7 @@ use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Service\GridConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordFieldPermissionService;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
+use Webconsulting\RecordsListTypes\Service\RecordSortingService;
 use Webconsulting\RecordsListTypes\Service\TcaTableConfigurationService;
 use Webconsulting\RecordsListTypes\Service\ThumbnailService;
 
@@ -42,6 +43,7 @@ final class RecordGridDataProviderTest extends TestCase
             $context,
             $tcaConfigService,
             new RecordFieldPermissionService($tcaSchemaFactory, $tcaConfigService),
+            new RecordSortingService(),
         );
     }
 

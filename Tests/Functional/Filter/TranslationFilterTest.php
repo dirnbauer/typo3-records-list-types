@@ -213,6 +213,80 @@ final class TranslationFilterTest extends AbstractRecordFilterTestCase
         $this->assertListedAndCounted(['both-versioned-to-match', 'trans-to-match'], $list, 'tt_content');
     }
 
+    #[Test]
+    #[DataProvider('alternativeViewModes')]
+    public function recursiveSearchKeepsConnectedTranslationsOnSubpages(string $viewMode): void
+    {
+        $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+        $this->localizeRecord('pages', self::SUB_STORAGE, self::GERMAN);
+
+        $rootParent = $this->add('tt_content', 'rootParent', [
+            'header' => 'Recursive needle on root',
+            'CType' => 'text',
+        ], self::STORAGE);
+        $rootGerman = $this->localizeRecord('tt_content', $rootParent, self::GERMAN);
+        $this->modifyRecord('tt_content', $rootGerman, ['header' => 'Wurzel Deutsch']);
+
+        $subParent = $this->add('tt_content', 'subParent', [
+            'header' => 'Recursive needle on subpage',
+            'CType' => 'text',
+        ], self::SUB_STORAGE);
+        $subGerman = $this->localizeRecord('tt_content', $subParent, self::GERMAN);
+        $this->modifyRecord('tt_content', $subGerman, ['header' => 'Unterseite Deutsch']);
+
+        $list = $this->renderList(self::STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => $viewMode,
+            'searchTerm' => 'Recursive needle',
+            'search_levels' => '2',
+        ] + self::BOTH_LANGUAGES);
+
+        $this->assertListedAndCounted(['rootParent', 'subParent'], $list, 'tt_content');
+        self::assertStringContainsString('Wurzel Deutsch', $list->html);
+        self::assertStringContainsString('Unterseite Deutsch', $list->html);
+        if ($viewMode === 'compact') {
+            self::assertContains($rootGerman, $list->translationUids('tt_content'));
+            self::assertContains($subGerman, $list->translationUids('tt_content'));
+        }
+    }
+
+    #[Test]
+    #[DataProvider('alternativeViewModes')]
+    public function workspaceMovedParentKeepsItsConnectedTranslation(string $viewMode): void
+    {
+        $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
+        $this->localizeRecord('pages', self::SUB_STORAGE, self::GERMAN);
+
+        $parent = $this->add('tt_content', 'movedParent', [
+            'header' => 'Moved needle item',
+            'CType' => 'text',
+        ], self::STORAGE);
+        $german = $this->localizeRecord('tt_content', $parent, self::GERMAN);
+        $this->modifyRecord('tt_content', $german, ['header' => 'Verschobene Uebersetzung']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->moveRecord('tt_content', $parent, self::SUB_STORAGE);
+
+        // Recursive search from STORAGE finds the moved parent on SUB_STORAGE
+        // under its move-pointer row; its connected translation must stay attached.
+        $recursive = $this->renderList(self::STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => $viewMode,
+            'searchTerm' => 'Moved needle',
+            'search_levels' => '2',
+        ] + self::BOTH_LANGUAGES);
+        $this->assertListedAndCounted(['movedParent'], $recursive, 'tt_content');
+        self::assertStringContainsString('Verschobene Uebersetzung', $recursive->html);
+
+        // Direct listing on SUB_STORAGE also attaches the moved translation.
+        $direct = $this->renderList(self::SUB_STORAGE, [
+            'table' => 'tt_content',
+            'displayMode' => $viewMode,
+        ] + self::BOTH_LANGUAGES);
+        $this->assertListedAndCounted(['movedParent'], $direct, 'tt_content');
+        self::assertStringContainsString('Verschobene Uebersetzung', $direct->html);
+    }
+
     // ------------------------------------------------------------------
     // Fixtures
     // ------------------------------------------------------------------

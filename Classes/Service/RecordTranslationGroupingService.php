@@ -16,6 +16,7 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
 {
     public function __construct(
         private RecordViewEnrichmentService $viewEnrichmentService,
+        private RecordSortingService $recordSortingService,
     ) {}
 
     /**
@@ -62,19 +63,37 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
             }
         }
 
-        $parentUids = array_map(
-            static function (array $r): int {
-                $uidRaw = $r['uid'] ?? 0;
+        /** @var array<int, array<int, true>> $parentUidsByPageSet */
+        $parentUidsByPageSet = [];
+        /** @var array<int, list<int>> $lookupUidsByDefaultIndex */
+        $lookupUidsByDefaultIndex = [];
+        foreach ($defaultRecords as $index => $recordEntry) {
+            $rawRecord = is_array($recordEntry['rawRecord'] ?? null) ? $recordEntry['rawRecord'] : [];
+            $shownUid = ArrayUtility::intValue($recordEntry['uid'] ?? null);
+            $liveUid = (int)$this->recordSortingService->getWorkspaceRecordIdentity($rawRecord, $shownUid);
+            $lookupUids = array_values(array_unique(array_filter(
+                [$shownUid, $liveUid],
+                static fn(int $candidate): bool => $candidate > 0,
+            )));
+            $lookupUidsByDefaultIndex[$index] = $lookupUids;
+            if ($lookupUids === []) {
+                continue;
+            }
+            $parentPid = ArrayUtility::intValue($rawRecord['pid'] ?? ($recordEntry['pid'] ?? null), $pageId);
+            foreach ($lookupUids as $lookupUid) {
+                $parentUidsByPageSet[$parentPid][$lookupUid] = true;
+            }
+        }
 
-                return is_numeric($uidRaw) ? (int)$uidRaw : 0;
-            },
-            $defaultRecords,
-        );
-        $parentUids = array_values(array_filter($parentUids, static fn(int $uid): bool => $uid > 0));
+        /** @var array<int, list<int>> $parentUidsByPage */
+        $parentUidsByPage = [];
+        foreach ($parentUidsByPageSet as $parentPid => $uidSet) {
+            $parentUidsByPage[$parentPid] = array_keys($uidSet);
+        }
 
         $translatedByParent = [];
-        if ($parentUids !== []) {
-            $translationsGrouped = $dataProvider->getTranslationsForRecords($tableName, $pageId, $parentUids);
+        if ($parentUidsByPage !== []) {
+            $translationsGrouped = $dataProvider->getTranslationsForRecordsByPage($tableName, $parentUidsByPage, $pageId);
             $translatedByParent = $this->enrichTranslationsWithLanguage(
                 $translationsGrouped,
                 $tableName,
@@ -85,13 +104,19 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
 
         $translationLanguages = $this->getTranslationLanguages($context);
 
-        foreach ($defaultRecords as &$defaultRecord) {
-            $uidRaw = $defaultRecord['uid'] ?? 0;
-            $uid = is_numeric($uidRaw) ? (int)$uidRaw : 0;
-            $translated = $translatedByParent[$uid] ?? [];
+        foreach ($defaultRecords as $index => &$defaultRecord) {
+            $shownUid = ArrayUtility::intValue($defaultRecord['uid'] ?? null);
+            $translated = [];
+            foreach ($lookupUidsByDefaultIndex[$index] ?? [] as $lookupUid) {
+                foreach ($translatedByParent[$lookupUid] ?? [] as $langUid => $translation) {
+                    if (!isset($translated[$langUid])) {
+                        $translated[$langUid] = $translation;
+                    }
+                }
+            }
             $defaultRecord['translations'] = $this->buildTranslationSlots(
                 $tableName,
-                $uid,
+                $shownUid,
                 $translated,
                 $translationLanguages,
             );
