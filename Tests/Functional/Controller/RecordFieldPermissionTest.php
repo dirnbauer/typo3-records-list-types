@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
+use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
@@ -171,6 +172,29 @@ TS);
         $this->logIn(self::ADMIN);
         self::assertStringContainsString('471100', $this->renderList(self::STORAGE, $query)->html);
         self::assertTrue($this->get(RecordFilterConfigurationService::class)->canUserReadField('tt_content', 'l10n_source'));
+    }
+
+    #[Test]
+    #[DataProvider('alternativeViewModes')]
+    public function listedPageIsThePageCoreCheckedAccessFor(string $viewMode): void
+    {
+        $this->get(ConnectionPool::class)->getConnectionForTable('sys_category')
+            ->insert('sys_category', ['pid' => 0, 'title' => 'Category on the root level']);
+        $this->add('sys_category', 'onStorage', ['title' => 'Category on the storage page'], self::STORAGE);
+        $this->logIn(self::EDITOR);
+
+        // Core casts "10abc" to page 10 and checks access there; the list must show that page.
+        $request = $this->createListRequest(self::STORAGE, ['displayMode' => $viewMode, 'table' => 'sys_category']);
+        $request = $request->withQueryParams(['id' => self::STORAGE . 'abc', 'displayMode' => $viewMode, 'table' => 'sys_category']);
+        $GLOBALS['TYPO3_REQUEST'] = $request;
+        $html = (string)$this->get(RecordListController::class)->mainAction($request)->getBody();
+
+        self::assertStringContainsString('Category on the storage page', $html);
+        self::assertStringNotContainsString(
+            'Category on the root level',
+            $html,
+            'An editor never gets the records of the root level listed.',
+        );
     }
 
     #[Test]

@@ -202,7 +202,13 @@ final class RecordListController extends CoreRecordListController
         // Get view mode resolver
 
         $requestParams = ArrayUtility::mergedRequestParameters($request);
-        $pageId = ArrayUtility::intValue($requestParams['id'] ?? null);
+        // The page is the one core resolved and checked access for. The raw `id`
+        // parameter can differ from it: core casts "10abc" to page 10, while a
+        // strict parser reads 0 and would list the root level.
+        $resolvedPageContext = $request->getAttribute('pageContext');
+        $pageId = $resolvedPageContext instanceof PageContext
+            ? $resolvedPageContext->pageId
+            : ArrayUtility::intValue($requestParams['id'] ?? null);
         $requestedTable = ArrayUtility::stringValue($requestParams['table'] ?? null);
 
         // Get the active view mode
