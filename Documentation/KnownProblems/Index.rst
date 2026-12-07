@@ -187,19 +187,18 @@ See :ref:`configuration-filters-providers` for configuration details.
 =======
 .. _known-problems-canvas-relations-workspace-local-mm:
 
-Canvas relations edited from the local side of an opposite-side MM relation in a workspace
-==========================================================================================
+Canvas: a category removed from the category's side stays connected in a workspace
+===================================================================================
 
-In a workspace, TYPO3's reference index can keep removed category assignments
-on the local side (:sql:`sys_category.items`). The Canvas view therefore reads
-opposite-side MM relations directly from the MM table for the row shown for
-each categorized record, matching the category filter.
+Editors assign categories in the form of the record. The canvas follows that
+in a workspace: a category added or removed there is connected or not
+connected.
 
-If an editor removes an assignment in a workspace by editing the category
-record's ``items`` field instead of the categorized record itself, the live
-record's MM row stays unchanged and the line remains visible in that workspace
-until the categorized record is edited or the workspace is published. Editing
-categories on the categorized record works as expected.
+A category assignment can also be changed from the other side, in the
+:guilabel:`Items` field of the category itself. If an assignment is removed
+there in a workspace, the line on the canvas stays until the record is edited
+or the workspace is published. TYPO3 does not store this change in a way the
+canvas can read for the record.
 
 .. _known-problems-accessibility:
 

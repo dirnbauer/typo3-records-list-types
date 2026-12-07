@@ -98,14 +98,13 @@ related records to each card.
 What is drawn
 -------------
 
--   Relations whose two ends are both cards on the current canvas, pointing
-    from the record that owns the relation field to the referenced record.
--   Categories and other opposite-side MM fields (turned around so the
-    categorized record points to the category), direct ``select`` and ``group``
-    relations, parent relations inside one table (such as
-    ``sys_category.parent``), and one-way MM relations.
--   Relations of connected translations shown inside a card count for that
-    card.
+-   Relations whose two ends are both cards on the current canvas. The arrow
+    points from the record that has the relation field to the record it uses.
+-   Categories: the line runs from the record to its category, as editors see
+    it in the form, although TYPO3 stores this relation on the category.
+-   ``select`` and ``group`` fields that point to records, MM relations, and
+    parent relations inside one table (such as ``sys_category.parent``).
+-   A translation shown inside a card counts for that card.
 
 What is not drawn
 -----------------
@@ -130,25 +129,23 @@ Modes
 Reference index
 ---------------
 
-Lines follow TYPO3's reference index (:sql:`sys_refindex`), which DataHandler
-keeps current. If the index is stale (for example after direct database
-imports), update it via CLI or in **System > DB Check > Manage Reference
-Index**:
+Lines follow TYPO3's reference index (:sql:`sys_refindex`), which TYPO3 keeps
+current when records are saved in the backend. If lines are missing or wrong,
+for example after a direct database import, update the index:
 
 ..  code-block:: bash
 
     vendor/bin/typo3 referenceindex:update
 
+A relation is only drawn when its field still exists in the TCA of the table.
+
 Workspaces
 ----------
 
-In a workspace, records with a workspace row of their own (changed, new, moved,
-or deleted in the workspace) use only that row's relations, while unchanged
-live records use their workspace reference rows when present and otherwise
-their live rows. Category and other opposite-side MM relations are read
-directly from their MM table for the row shown in the workspace, so assignments
-added or removed in the workspace are reflected immediately while LIVE stays
-unchanged.
+In a workspace the canvas shows the relations of the workspace: a category
+added or removed there is connected or not connected on the canvas, and LIVE
+stays as it is. One limit is described in
+:ref:`known-problems-canvas-relations-workspace-local-mm`.
 
 .. _configuration-canvas-arrangements:
 
@@ -167,11 +164,11 @@ Arrangements live in the database table ``tx_recordslisttypes_canvas_layout``.
 Each row stores up to 2,000 card positions; when that limit is exceeded, the
 oldest untouched entries are dropped first.
 
-After installing or updating to this version, run the TYPO3 database schema
-update (for example through the Database Analyzer or
-``typo3 database:updateschema``) to create ``tx_recordslisttypes_canvas_layout``.
-Until the table exists, the canvas still renders, Arrange mode stays disabled,
-and administrators see a warning notice.
+After installing or updating to this version, update the database schema to
+create ``tx_recordslisttypes_canvas_layout``: :guilabel:`Maintenance > Analyze
+Database Structure`, or ``vendor/bin/typo3 extension:setup``. Until the table
+exists the canvas works without Arrange mode, and administrators see a
+notice.
 
 Rows belonging to deleted backend users or deleted pages are not removed
 automatically. To clear saved arrangements, truncate the table or delete rows

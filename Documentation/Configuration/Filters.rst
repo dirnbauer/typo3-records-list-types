@@ -303,10 +303,10 @@ Provider values
 ---------------
 
 *   ``native`` (default): uses this extension's own filter panel and query
-    conditions. ``recordlist_filter``'s listeners are gated off. Updating an
+    conditions. Nothing of ``recordlist_filter`` is active. Updating an
     installation changes nothing until you opt in.
 *   ``recordlist_filter``: activates ``georgringer/recordlist-filter`` in all
-    views (List, Grid, Compact, and Teaser). This extension's filter panel,
+    views (List, Grid, Compact, Teaser and Canvas). This extension's filter panel,
     :guilabel:`View > Show filters` entry, and ``recordFilters`` query
     parameters are disabled. If ``recordlist_filter`` is not loaded, the
     provider falls back to ``native``.
@@ -320,8 +320,8 @@ Comparison
 ----------
 
 *   **Native filters** offer a fixed set of TSconfig-defined filters per table
-    (``text``, ``boolean``, ``dateRange``, ``select``, ``category``). State
-    lives in the URL, and queries use overlay-aware SQL in LIVE and workspaces.
+    (``text``, ``boolean``, ``dateRange``, ``select``, ``category``). The
+    state lives in the URL, and the filters work in workspaces.
 *   **recordlist_filter** lets editors build rule trees on any readable field
     with ``AND``/``OR`` groups, negation, and relation or count operators.
     Rules are saved per backend user and table, with an optional overview flag
@@ -330,8 +330,9 @@ Comparison
 Notices and options
 -------------------
 
-*   **All-tables notice:** In multi-table Grid, Compact, and Teaser views,
-    ``recordlist_filter`` cannot attach its triggers to Core's table markup.
+*   **All-tables notice:** In the all-tables Grid, Compact, Teaser and Canvas
+    views, ``recordlist_filter`` cannot attach its buttons, because they need
+    the table markup of the List view.
     Instead, an info notice above the list names every readable table on the
     page that has a saved overview filter — including tables whose filter
     matches nothing — and links to the single-table view where the editor is
@@ -351,11 +352,11 @@ Notices and options
 Routes, permissions, and admin module
 -------------------------------------
 
-*   **Closed routes by default:** A backend middleware rejects requests to
-    ``recordlist_filter``'s sheet and save routes with HTTP 403 unless
-    ``recordlist_filter`` is the resolved provider for the requested page and
-    the backend user has read access to that page (page ``0`` is allowed for
-    administrators only).
+*   **Closed routes by default:** Requests to the two routes of
+    ``recordlist_filter`` (its filter sheet and its save route) are answered
+    with HTTP 403 unless ``recordlist_filter`` is the provider for the
+    requested page, the backend user may use the Records module and may read
+    that page (page ``0`` is for administrators only).
 *   **Per-group rollout:** ``recordlist_filter``'s relation option lists show
     record titles across the whole target table without checking page
     permissions. Where editors must not see each other's records, keep
