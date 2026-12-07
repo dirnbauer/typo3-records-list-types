@@ -1493,6 +1493,7 @@ class CanvasView {
         }
         this.root.classList.add('canvasview--dragging');
         press.card?.el.classList.add('canvasview-card--dragging');
+        press.zone?.el.classList.add('canvasview-zone--dragging');
         press.startWorld = this.toWorld(press.x, press.y);
         const frame = () => {
             if (this.press !== press) {
@@ -1528,7 +1529,7 @@ class CanvasView {
         if (press.kind === 'card') {
             this.moveCard(press.card, { x: press.origin.x + delta.dx, y: press.origin.y + delta.dy });
         } else if (press.zone) {
-            this.moveZone(press.zone, press.base, delta);
+            this.moveZone(press.zone, press.base, delta, { carried: true });
         }
         this.growWorld();
     }
@@ -1582,10 +1583,12 @@ class CanvasView {
             this.reframe();
         } else if (press.kind === 'zone') {
             const first = press.zone.cards[0];
+            const moved = this.positions[first.id].x !== press.base[first.id].x || this.positions[first.id].y !== press.base[first.id].y;
             if (!commit) {
                 Object.assign(this.positions, this.pick(press.base, press.zone.cards));
-                this.afterMove(press.zone.cards);
-            } else if (this.positions[first.id].x !== press.base[first.id].x || this.positions[first.id].y !== press.base[first.id].y) {
+            }
+            this.settleZone(press.zone);
+            if (commit && moved) {
                 this.commitArrangement();
             }
             this.reframe();
@@ -2105,9 +2108,15 @@ class CanvasView {
 
     /**
      * Moves a whole zone by `delta`, measured from the positions in `base`.
+     *
+     * While a zone is dragged (`carried`), its cards are not repositioned one
+     * by one: their container, the frame and the header are shifted together
+     * by one transform, which is a single layer for the compositor however
+     * many cards the zone has. `settleZone()` writes the positions afterwards.
+     *
      * @returns {boolean} Whether the zone moved.
      */
-    moveZone(zone, base, delta) {
+    moveZone(zone, base, delta, { carried = false } = {}) {
         const allowed = placeZone(zone.id, delta, this.zones, { ...this.positions, ...this.pick(base, zone.cards) });
         if (allowed === null) {
             return false;
@@ -2118,10 +2127,29 @@ class CanvasView {
             moved = moved || next.x !== this.positions[card.id].x || next.y !== this.positions[card.id].y;
             this.positions[card.id] = next;
         }
-        if (moved) {
+        if (!moved) {
+            return false;
+        }
+        if (carried) {
+            this.frames = zoneFrames(this.zones, this.positions);
+            const shift = `translate(${allowed.dx}px, ${allowed.dy}px)`;
+            for (const element of [zone.frame, zone.header, zone.cardsEl]) {
+                element.style.transform = shift;
+            }
+            this.redrawLinks(zone.cards);
+        } else {
             this.afterMove(zone.cards);
         }
-        return moved;
+        return true;
+    }
+
+    /** A zone that was carried by a transform gets its positions written; the transform goes. */
+    settleZone(zone) {
+        for (const element of [zone.frame, zone.header, zone.cardsEl]) {
+            element.style.transform = '';
+        }
+        zone.el.classList.remove('canvasview-zone--dragging');
+        this.afterMove(zone.cards);
     }
 
     pick(positions, cards) {

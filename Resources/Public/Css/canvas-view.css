@@ -1308,7 +1308,6 @@
     z-index: 2;
     width: var(--canvasview-card-width);
     cursor: pointer;
-    transition: background-color 0.12s ease-out, box-shadow 0.12s ease-out;
 }
 
 /* The script locks the height of every card; whatever a level of detail hides is cut off inside. */
@@ -1316,8 +1315,11 @@
     overflow: hidden;
 }
 
+/* Only the hover is animated. Selection and dimming restyle many cards at once: a transition
+   would repaint all of them for several frames. */
 .canvasview--interactive .canvasview-card:hover {
     box-shadow: var(--typo3-shadow-8);
+    transition: box-shadow 0.12s ease-out;
 }
 
 /* Focus and selection rings: thicker in the levels of detail that are drawn smaller. */
@@ -1555,6 +1557,19 @@
     will-change: transform;
 }
 
+/* A dragged zone: frame, header and cards are carried by one transform each (see moveZone() in
+   CanvasView.js). The cards keep their place in the stacking order, above the relation lines. */
+.canvasview-zone--dragging .canvasview-zone__cards {
+    position: relative;
+    z-index: 2;
+    will-change: transform;
+}
+
+.canvasview-zone--dragging .canvasview-zone__frame,
+.canvasview-zone--dragging .canvasview-zone__header {
+    will-change: transform;
+}
+
 /* Picked up with the Move button: the arrow keys move it. */
 .canvasview--interactive .canvasview-card--moving,
 .canvasview-zone--moving .canvasview-zone__frame {
@@ -1580,7 +1595,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .canvasview-chip,
-    .canvasview--interactive .canvasview-card {
+    .canvasview--interactive .canvasview-card:hover {
         transition: none;
     }
 }
