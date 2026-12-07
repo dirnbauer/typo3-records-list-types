@@ -11,6 +11,7 @@ use Webconsulting\RecordsListTypes\Constants;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasConfigurationService;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasZoneBuilder;
+use Webconsulting\RecordsListTypes\Service\Canvas\RecordRelationGraphService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 use Webconsulting\RecordsListTypes\Service\RecordListRequestParameterService;
@@ -28,6 +29,7 @@ final readonly class CanvasViewVariablesListener
     public function __construct(
         private CanvasConfigurationService $configurationService,
         private CanvasZoneBuilder $zoneBuilder,
+        private RecordRelationGraphService $relationGraphService,
         private RecordFilterQueryService $recordFilterQueryService,
         private RecordListRequestParameterService $requestParameterService,
         private UriBuilder $uriBuilder,
@@ -76,6 +78,13 @@ final readonly class CanvasViewVariablesListener
             );
         }
 
+        $links = [];
+        if ($canvasConfig['relationsMode'] !== CanvasConfigurationService::RELATIONS_OFF) {
+            $relationGraph = $this->relationGraphService->buildGraph($zones);
+            $links = $relationGraph['links'];
+            $zones = $this->relationGraphService->applyGraphToZones($zones, $relationGraph);
+        }
+
         $event->setVariable('canvas', [
             'config' => [
                 'pageId' => $pageId,
@@ -87,7 +96,7 @@ final readonly class CanvasViewVariablesListener
                 'resetUrl' => '',
                 'relationsMode' => $canvasConfig['relationsMode'],
                 'positions' => new \stdClass(),
-                'links' => [],
+                'links' => $links,
             ],
             'zones' => $zones,
             'notices' => [],

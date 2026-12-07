@@ -745,6 +745,14 @@
         <source>Records as cards on a zoomable surface, with their relations</source>
       </segment>
     </unit>
+    <unit id="relation.usedBy">
+      <notes>
+        <note>Label for incoming relations on a canvas card; {table} is the localized title of the referencing table.</note>
+      </notes>
+      <segment>
+        <source>Used by {table}</source>
+      </segment>
+    </unit>
     <unit id="action.editColumns">
       <notes>
         <note>Button that opens the shown columns of the selected records in FormEngine.</note>

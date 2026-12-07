@@ -838,6 +838,15 @@
         <target>Datensätze als Karten auf einer zoombaren Fläche, mit ihren Beziehungen</target>
       </segment>
     </unit>
+    <unit id="relation.usedBy">
+      <notes>
+        <note>Label for incoming relations on a canvas card; {table} is the localized title of the referencing table.</note>
+      </notes>
+      <segment state="final">
+        <source>Used by {table}</source>
+        <target>Verwendet von {table}</target>
+      </segment>
+    </unit>
     <unit id="action.editColumns">
       <notes>
         <note>Button that opens the shown columns of the selected records in FormEngine.</note>
