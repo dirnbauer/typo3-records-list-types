@@ -1204,6 +1204,11 @@ class CanvasView {
             this.focusedId = focusedId;
             this.updateLinksSoon();
         }
+        // A browser leaves a card that is partly in view where it is. With the keyboard the focused
+        // card is shown in full (not after a click: the card must not move under the pointer).
+        if (card && event.target === card.el && this.positions[card.id] && card.el.matches(':focus-visible')) {
+            this.reveal(this.boxOf(card));
+        }
         // What was picked up is put down when the focus leaves the element the move was started on:
         // from there on the arrow keys, Enter and Escape belong to another control.
         if (event.type === 'focusout' && this.move && event.target === this.moveHolder()) {
@@ -2222,7 +2227,15 @@ class CanvasView {
 
     /** Scrolls the surface so that what is being moved stays in view. */
     keepInView(move) {
-        const box = move.card ? this.boxOf(move.card) : this.displayFrame(move.zone);
+        this.reveal(move.card ? this.boxOf(move.card) : this.displayFrame(move.zone));
+    }
+
+    /**
+     * Scrolls the surface as little as needed to show a box of the world in
+     * full, clear of the edges and of the zoom controls. Of a box that is
+     * larger than the surface its top left corner is shown.
+     */
+    reveal(box) {
         const left = (box.x - this.world.x) * this.zoom + this.pad.x;
         const top = (box.y - this.world.y) * this.zoom + this.pad.y;
         const right = left + Math.min(box.w * this.zoom, this.viewport.width - 96);
