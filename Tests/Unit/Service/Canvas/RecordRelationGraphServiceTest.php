@@ -451,6 +451,71 @@ final class RecordRelationGraphServiceTest extends TestCase
     }
 
     #[Test]
+    public function dropsStaleReferenceIndexRowsForRemovedSourceAndOppositeFields(): void
+    {
+        $subject = $this->createSubject([
+            'tt_content' => $this->createContentSchema(),
+            'sys_category' => $this->createCategorySchema(),
+            'tx_plain' => new TcaSchema(
+                'tx_plain',
+                new FieldCollection([
+                    'title' => new InputFieldType('title', ['label' => 'Title']),
+                    'tags' => new SelectRelationFieldType('tags', [
+                        'label' => 'Tags',
+                        'foreign_table' => 'tx_tag',
+                        'MM' => 'tx_plain_tag_mm',
+                        'MM_match_fields' => ['fieldname' => 'tags'],
+                    ], []),
+                ]),
+                [],
+            ),
+            'tx_tag' => new TcaSchema('tx_tag', new FieldCollection([]), []),
+        ]);
+
+        $zones = [
+            $this->zone('tt_content', 'Page Content', [
+                $this->card('tt_content', 10, 'Alpha'),
+                $this->card('tt_content', 11, 'Beta'),
+            ]),
+            $this->zone('sys_category', 'Category', [
+                $this->card('sys_category', 1, 'Sports'),
+            ]),
+            $this->zone('tx_plain', 'Plain', [
+                $this->card('tx_plain', 20, 'Plain Item'),
+            ]),
+            $this->zone('tx_tag', 'Tag', [
+                $this->card('tx_tag', 30, 'Tag Item'),
+            ]),
+        ];
+
+        $refIndexRows = [
+            // Stale direct row: field no longer exists in tt_content TCA
+            $this->refRow('tt_content', 10, 'removed_secret_field', 'tt_content', 11),
+            // Stale turned-around MM row: ref_field no longer exists on tt_content (which still has `categories`)
+            $this->refRow('sys_category', 1, 'items', 'tt_content', 10, refField: 'removed_categories'),
+            // Stale turned-around MM row: ref_field no longer exists on tx_plain (which has no opposite MM fields left)
+            $this->refRow('sys_category', 1, 'items', 'tx_plain', 20, refField: 'removed_categories'),
+            // Valid direct row
+            $this->refRow('tt_content', 10, 'records', 'tt_content', 11),
+            // Valid local-side MM row whose own MM_match_fields['fieldname'] matches ref_field
+            $this->refRow('tx_plain', 20, 'tags', 'tx_tag', 30, refField: 'tags'),
+        ];
+
+        $restrictedEditor = $this->createEditorUser(['tt_content', 'sys_category', 'tx_plain', 'tx_tag'], []);
+        $editorGraph = $subject->resolveGraphFromRows($zones, $refIndexRows, [], $restrictedEditor, 0);
+        self::assertSame([
+            ['tt_content:10', 'tt_content:11', 'Items'],
+            ['tx_plain:20', 'tx_tag:30', 'Tags'],
+        ], $editorGraph['links']);
+
+        $adminGraph = $subject->resolveGraphFromRows($zones, $refIndexRows, [], $this->createAdminUser(), 0);
+        self::assertSame([
+            ['tt_content:10', 'tt_content:11', 'Items'],
+            ['tx_plain:20', 'tx_tag:30', 'Tags'],
+        ], $adminGraph['links']);
+    }
+
+    #[Test]
     public function applyGraphToZonesUpdatesRecordsWithoutMutatingOriginalTableEntry(): void
     {
         $subject = $this->createSubject([]);

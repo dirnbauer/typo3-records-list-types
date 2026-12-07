@@ -486,6 +486,77 @@ TS;
         ], $grantedRecords['fe_groups:' . $groupUid]['related']);
     }
 
+    #[Test]
+    public function staleReferenceIndexRowsAreDroppedFromCanvasRelations(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+
+        $cat = $this->add('sys_category', 'staleCat', ['title' => 'Legacy Category'], self::SECOND_STORAGE);
+        $source = $this->add('tt_content', 'staleSource', ['header' => 'Source', 'CType' => 'text'], self::SECOND_STORAGE);
+        $target = $this->add('tt_content', 'staleTarget', ['header' => 'Target', 'CType' => 'text'], self::SECOND_STORAGE);
+
+        // Insert stale sys_refindex rows simulating fields removed from TCA without a refindex update.
+        $refIndexConnection = $this->connection('sys_refindex');
+        $refIndexConnection->insert('sys_refindex', [
+            'hash' => md5('stale-direct-' . $source . '-' . $target),
+            'tablename' => 'tt_content',
+            'recuid' => $source,
+            'field' => 'removed_secret_relation',
+            'hidden' => 0,
+            'starttime' => 0,
+            'endtime' => 2147483647,
+            't3ver_state' => 0,
+            'flexpointer' => '',
+            'softref_key' => '',
+            'softref_id' => '',
+            'sorting' => 0,
+            'workspace' => 0,
+            'ref_table' => 'tt_content',
+            'ref_uid' => $target,
+            'ref_field' => '',
+            'ref_hidden' => 0,
+            'ref_starttime' => 0,
+            'ref_endtime' => 2147483647,
+            'ref_t3ver_state' => 0,
+            'ref_sorting' => 0,
+            'ref_string' => '',
+        ]);
+        $refIndexConnection->insert('sys_refindex', [
+            'hash' => md5('stale-opposite-' . $cat . '-' . $source),
+            'tablename' => 'sys_category',
+            'recuid' => $cat,
+            'field' => 'items',
+            'hidden' => 0,
+            'starttime' => 0,
+            'endtime' => 2147483647,
+            't3ver_state' => 0,
+            'flexpointer' => '',
+            'softref_key' => '',
+            'softref_id' => '',
+            'sorting' => 0,
+            'workspace' => 0,
+            'ref_table' => 'tt_content',
+            'ref_uid' => $source,
+            'ref_field' => 'removed_categories',
+            'ref_hidden' => 0,
+            'ref_starttime' => 0,
+            'ref_endtime' => 2147483647,
+            'ref_t3ver_state' => 0,
+            'ref_sorting' => 0,
+            'ref_string' => '',
+        ]);
+
+        // Restricted editor must not receive either stale edge.
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'tt_content,sys_category';
+        $editor->groupData['non_exclude_fields'] = '';
+        self::assertSame([], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
+
+        // Admin must not receive either stale edge either.
+        $this->logIn(self::ADMIN);
+        self::assertSame([], $this->extractLinks($this->renderCanvasPayload(self::SECOND_STORAGE)));
+    }
+
     /**
      * @param array<string, mixed> $additionalQuery
      * @return array<string, mixed>

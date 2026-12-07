@@ -818,6 +818,8 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         $edgesByKey = [];
         /** @var array<string, list<string>> $oppositeFieldsCache */
         $oppositeFieldsCache = [];
+        /** @var array<string, bool> $currentFieldCache */
+        $currentFieldCache = [];
         /** @var array<string, bool> $excludedFieldCache */
         $excludedFieldCache = [];
         /** @var array<string, bool> $permissionCache */
@@ -846,6 +848,14 @@ final readonly class RecordRelationGraphService implements SingletonInterface
                 continue;
             }
 
+            $sourceFieldCacheKey = $tableA . "\0" . $fieldF;
+            if (!array_key_exists($sourceFieldCacheKey, $currentFieldCache)) {
+                $currentFieldCache[$sourceFieldCacheKey] = $this->hasCurrentTcaField($tableA, $fieldF);
+            }
+            if (!$currentFieldCache[$sourceFieldCacheKey]) {
+                continue;
+            }
+
             $oppositeCacheKey = $tableB . "\0" . $tableA . "\0" . $fieldF;
             if (!array_key_exists($oppositeCacheKey, $oppositeFieldsCache)) {
                 $oppositeFieldsCache[$oppositeCacheKey] = $this->findOppositeMmFields($tableB, $tableA, $fieldF);
@@ -858,13 +868,19 @@ final readonly class RecordRelationGraphService implements SingletonInterface
             $toCardId = $cardB;
             $fromField = $fieldF;
 
-            if ($refField !== '' && in_array($refField, $oppositeCandidates, true)) {
-                $isTurnedAround = true;
-                $fromTable = $tableB;
-                $fromCardId = $cardB;
-                $toCardId = $cardA;
-                $fromField = $refField;
-            } elseif ($refField === '' && $oppositeCandidates !== []) {
+            if ($refField !== '') {
+                if (in_array($refField, $oppositeCandidates, true)) {
+                    $isTurnedAround = true;
+                    $fromTable = $tableB;
+                    $fromCardId = $cardB;
+                    $toCardId = $cardA;
+                    $fromField = $refField;
+                } elseif (!$this->matchesLocalMmFieldName($tableA, $fieldF, $refField)) {
+                    // Stale turned-around MM row whose opposite field no longer exists
+                    // (or no longer targets `$tableA.$fieldF`).
+                    continue;
+                }
+            } elseif ($oppositeCandidates !== []) {
                 if (count($oppositeCandidates) > 1) {
                     // Ambiguous opposite-side MM row without ref_field: leave out.
                     continue;
@@ -886,6 +902,13 @@ final readonly class RecordRelationGraphService implements SingletonInterface
             }
 
             $fieldCacheKey = $fromTable . "\0" . $fromField;
+            if (!array_key_exists($fieldCacheKey, $currentFieldCache)) {
+                $currentFieldCache[$fieldCacheKey] = $this->hasCurrentTcaField($fromTable, $fromField);
+            }
+            if (!$currentFieldCache[$fieldCacheKey]) {
+                continue;
+            }
+
             if (!array_key_exists($fieldCacheKey, $excludedFieldCache)) {
                 $excludedFieldCache[$fieldCacheKey] = $this->isExcludedRelationField($fromTable, $fromField);
             }
@@ -923,6 +946,13 @@ final readonly class RecordRelationGraphService implements SingletonInterface
             }
 
             $fieldCacheKey = $fromTable . "\0" . $fromField;
+            if (!array_key_exists($fieldCacheKey, $currentFieldCache)) {
+                $currentFieldCache[$fieldCacheKey] = $this->hasCurrentTcaField($fromTable, $fromField);
+            }
+            if (!$currentFieldCache[$fieldCacheKey]) {
+                continue;
+            }
+
             if (!array_key_exists($fieldCacheKey, $excludedFieldCache)) {
                 $excludedFieldCache[$fieldCacheKey] = $this->isExcludedRelationField($fromTable, $fromField);
             }
@@ -1286,6 +1316,52 @@ final readonly class RecordRelationGraphService implements SingletonInterface
         }
 
         return false;
+    }
+
+    private function hasCurrentTcaField(string $table, string $field): bool
+    {
+        if ($this->tcaSchemaFactory->has($table)) {
+            return $this->tcaSchemaFactory->get($table)->hasField($field);
+        }
+
+        $columns = $this->tcaConfigurationService->getTcaForTable($table)['columns'];
+
+        return isset($columns[$field]) && is_array($columns[$field]);
+    }
+
+    private function matchesLocalMmFieldName(string $table, string $field, string $refField): bool
+    {
+        $config = null;
+        if ($this->tcaSchemaFactory->has($table)) {
+            $schema = $this->tcaSchemaFactory->get($table);
+            if ($schema->hasField($field)) {
+                $config = $schema->getField($field)->getConfiguration();
+            }
+        } else {
+            $columns = $this->tcaConfigurationService->getTcaForTable($table)['columns'];
+            $columnConfig = $columns[$field]['config'] ?? null;
+            if (is_array($columnConfig)) {
+                $config = $columnConfig;
+            }
+        }
+
+        if (!is_array($config)) {
+            return false;
+        }
+
+        $mmTable = is_string($config['MM'] ?? null) ? trim($config['MM']) : '';
+        if ($mmTable === '') {
+            return false;
+        }
+
+        $mmMatchFields = $config['MM_match_fields'] ?? null;
+        if (!is_array($mmMatchFields)) {
+            return false;
+        }
+
+        $configuredFieldName = $mmMatchFields['fieldname'] ?? null;
+
+        return is_string($configuredFieldName) && $configuredFieldName === $refField;
     }
 
     private function canUserReadField(string $table, string $field, ?BackendUserAuthentication $backendUser): bool
