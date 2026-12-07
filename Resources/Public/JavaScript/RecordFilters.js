@@ -178,12 +178,15 @@ class RecordFilters {
         };
 
         const onSubmit = (event) => {
-            const form = event.target;
-            if (!form || form.tagName !== 'FORM' || form.id !== 'downloadSettingsForm') {
+            // Core's download form has a field named "id". A form exposes its
+            // fields as properties, so form.id is that field and never the
+            // id attribute: the form is looked up through the document instead.
+            const form = modalDocument.getElementById('downloadSettingsForm');
+            if (form === null || event.target !== form) {
                 return;
             }
 
-            const tableInput = form.querySelector('input[name="table"]');
+            const tableInput = modalDocument.querySelector('#downloadSettingsForm input[name="table"]');
             const tableName = tableInput ? String(tableInput.value || '') : '';
             const filterValues = activeFilterStates.get(tableName);
             if (filterValues) {
