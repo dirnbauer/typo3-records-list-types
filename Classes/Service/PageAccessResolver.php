@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\Service;
 
+use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Type\Bitmask\Permission;
 use TYPO3\CMS\Core\Versioning\VersionState;
+use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
 
 /**
  * Shared resolution of the canonical live page UID a backend request targets,
@@ -92,6 +94,51 @@ final readonly class PageAccessResolver implements SingletonInterface
         }
 
         return $this->resolveAccessibleLivePageId($pageContext->pageId, $backendUser);
+    }
+
+    /**
+     * The page whose settings apply to the list this request shows: an
+     * accessible page, or page 0 for a search from the root. The Records module
+     * lists such search results for every user (within their mounts), so what
+     * only narrows that list, like this extension's own filters, applies there
+     * as well. Anything that shows data of its own must keep asking for an
+     * accessible page.
+     */
+    public function resolveListPageId(
+        ServerRequestInterface $request,
+        ?BackendUserAuthentication $backendUser = null,
+    ): ?int {
+        $pageContext = $request->getAttribute('pageContext');
+        $resolvedPageId = $this->resolveAccessibleLivePageIdFromPageContext($pageContext, $backendUser);
+        if ($resolvedPageId !== null) {
+            return $resolvedPageId;
+        }
+
+        return $pageContext instanceof PageContext
+            && $pageContext->pageId === 0
+            && $this->isSearchFromRoot($request, $pageContext)
+            ? 0
+            : null;
+    }
+
+    /**
+     * Mirrors the condition under which core's and this extension's Records
+     * module controller list records for page 0.
+     */
+    private function isSearchFromRoot(ServerRequestInterface $request, PageContext $pageContext): bool
+    {
+        $parameters = ArrayUtility::mergedRequestParameters($request);
+        if (trim(ArrayUtility::stringValue($parameters['searchTerm'] ?? null)) === '') {
+            return false;
+        }
+
+        $searchLevelDefault = 0;
+        $searchLevelConfig = $pageContext->getModuleTsConfig('web_list')['searchLevel'] ?? null;
+        if (is_array($searchLevelConfig) && is_numeric($searchLevelConfig['default'] ?? null)) {
+            $searchLevelDefault = (int)$searchLevelConfig['default'];
+        }
+
+        return ArrayUtility::intValue($parameters['search_levels'] ?? null, $searchLevelDefault) !== 0;
     }
 
     private function getBackendUser(): ?BackendUserAuthentication

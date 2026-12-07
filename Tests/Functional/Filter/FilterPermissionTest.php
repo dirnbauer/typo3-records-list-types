@@ -194,6 +194,24 @@ final class FilterPermissionTest extends AbstractRecordFilterTestCase
 
     #[Test]
     #[DataProvider('viewModes')]
+    public function filterNarrowsASearchFromTheRootForAnEditor(string $viewMode): void
+    {
+        $this->add('tt_content', 'one', ['header' => 'Needle one', 'CType' => 'text'], self::STORAGE);
+        $this->add('tt_content', 'two', ['header' => 'Needle two', 'CType' => 'text'], self::STORAGE);
+        $this->add('tt_content', 'restricted', ['header' => 'Needle one on restricted page', 'CType' => 'text'], self::RESTRICTED_STORAGE);
+        $this->logIn(self::EDITOR);
+        $search = ['searchTerm' => 'needle', 'search_levels' => '4'];
+
+        $unfiltered = $this->renderList(0, self::listQuery('tt_content', $viewMode, [], $search));
+        $this->assertListed(['one', 'two'], $unfiltered, 'tt_content', 'The search from the root lists what the editor may read.');
+
+        $filtered = $this->renderList(0, self::listQuery('tt_content', $viewMode, ['title' => 'one'], $search));
+        $this->assertListed(['one'], $filtered, 'tt_content', 'A filter that is shown as active must narrow the list.');
+        self::assertTrue($filtered->hasFilterPanel(), 'Where the list is shown, its filter panel is shown.');
+    }
+
+    #[Test]
+    #[DataProvider('viewModes')]
     public function filterWithSearchLevelsStaysInsideReadablePages(string $viewMode): void
     {
         $this->add('tt_content', 'readable', ['header' => 'Needle readable', 'CType' => 'text'], self::STORAGE);

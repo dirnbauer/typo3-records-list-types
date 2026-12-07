@@ -39,7 +39,7 @@ final readonly class RecordFilterButtonBarListener
             return;
         }
 
-        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($request->getAttribute('pageContext'));
+        $pageId = $this->pageAccessResolver->resolveListPageId($request);
         if ($pageId === null) {
             return;
         }

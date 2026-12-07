@@ -188,7 +188,10 @@ final readonly class CanvasViewVariablesListener
                 $hasSortbyField = (bool)($activeEntry['hasSortbyField'] ?? false);
                 $sortField = ArrayUtility::stringValue($activeEntry['sortField'] ?? null);
                 $sortDirection = strtolower(ArrayUtility::stringValue($activeEntry['sortDirection'] ?? null));
-                if ($sortField !== '' && !($sortingMode === 'manual' && $hasSortbyField)) {
+                // Core's List view shows the manual order ascending without any
+                // parameter; only a reversed manual order has to be passed on.
+                $isManualOrder = $sortingMode === 'manual' && $hasSortbyField;
+                if ($sortField !== '' && (!$isManualOrder || $sortDirection === 'desc')) {
                     $params['sortField'] = $sortField;
                     $params['sortRev'] = $sortDirection === 'desc' ? '1' : '0';
                 }

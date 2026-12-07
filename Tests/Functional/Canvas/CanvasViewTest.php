@@ -743,6 +743,40 @@ TS);
         self::assertArrayNotHasKey('sort', $queryManual);
         self::assertArrayNotHasKey('sortingMode', $queryManual);
 
+        // 3b. A reversed manual order is passed on, so the List view shows the order the canvas showed.
+        $renderedManualDesc = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+            'sort' => ['tt_content' => ['direction' => 'desc']],
+            'sortingMode' => ['tt_content' => 'manual'],
+        ]);
+        $payloadManualDesc = $this->extractCanvasPayload($renderedManualDesc->html);
+        $canvasOrder = [];
+        $zonesManualDesc = is_array($payloadManualDesc['zones'] ?? null) ? $payloadManualDesc['zones'] : [];
+        $firstZone = is_array($zonesManualDesc[0] ?? null) ? $zonesManualDesc[0] : [];
+        foreach (is_array($firstZone['records'] ?? null) ? $firstZone['records'] : [] as $card) {
+            if (is_array($card) && is_numeric($card['uid'] ?? null)) {
+                $canvasOrder[] = (int)$card['uid'];
+            }
+        }
+        self::assertCount(2, $canvasOrder, 'The canvas shows the first page of the reversed manual order.');
+        $queryManualDesc = [];
+        parse_str(
+            (string)parse_url($this->asString($payloadManualDesc['listViewUrl'] ?? null), PHP_URL_QUERY),
+            $queryManualDesc,
+        );
+        self::assertSame('sorting', $queryManualDesc['sortField'] ?? null);
+        self::assertSame('1', $queryManualDesc['sortRev'] ?? null);
+        self::assertArrayNotHasKey('sort', $queryManualDesc);
+        self::assertArrayNotHasKey('sortingMode', $queryManualDesc);
+
+        $followedManualDescQuery = $this->asAssoc($queryManualDesc);
+        unset($followedManualDescQuery['id']);
+        self::assertSame(
+            $canvasOrder,
+            $this->renderList(self::SECOND_STORAGE, $followedManualDescQuery)->uids('tt_content'),
+        );
+
         // 4. Unreadable exclude sort field for a non-admin editor is dropped, not forwarded to List view.
         $editor = $this->logIn(self::EDITOR);
         $editor->groupData['tables_select'] = 'pages,tt_content';

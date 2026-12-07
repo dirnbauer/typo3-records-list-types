@@ -29,7 +29,7 @@ final readonly class RecordFilterAdditionalContentListener
     public function __invoke(RenderAdditionalContentToRecordListEvent $event): void
     {
         $request = $event->getRequest();
-        $pageId = $this->pageAccessResolver->resolveAccessibleLivePageIdFromPageContext($request->getAttribute('pageContext'));
+        $pageId = $this->pageAccessResolver->resolveListPageId($request);
         if ($pageId === null) {
             return;
         }

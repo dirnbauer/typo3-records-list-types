@@ -30,6 +30,10 @@ final readonly class RecordFilterQueryListener
         $recordList = $event->getDatabaseRecordList();
         $table = $event->getTable();
         $pageId = $this->pageAccessResolver->resolveAccessibleLivePageId($event->getPageId());
+        if ($pageId === null && $event->getPageId() === 0) {
+            // A search from the root lists records for every user; the filters narrow that list too.
+            $pageId = $this->pageAccessResolver->resolveListPageId($request);
+        }
         if ($pageId === null) {
             return;
         }
