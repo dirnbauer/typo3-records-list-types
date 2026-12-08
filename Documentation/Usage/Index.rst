@@ -101,9 +101,6 @@ The buttons of a zone header:
 
 A header shows what fits beside the title. Zoom in to see all of it.
 
-The chips above the surface collapse and show the tables as well. They stay
-in reach when a zone is scrolled out of view.
-
 When a table has more records than the canvas shows, its last card reads
 "+130 more records". It opens the single-table canvas.
 
@@ -119,17 +116,13 @@ lists its translations.
 Select a card and use its actions
 ---------------------------------
 
-Click a card to select it. The selection bar appears at the end of the row
-with the table chips. It shows the title and state of the card and its
-actions:
+Click a card to select it. The selection bar floats over the top of the
+canvas. It shows the title and state of the card and its actions:
 
 -   hide or show the record,
 -   edit it,
 -   delete it (after a confirmation),
 -   a menu with Info, History, Copy and Cut.
-
-Table chips that the bar would cover are hidden while a card is selected;
-in the single-table canvas the same goes for the pagination.
 
 Click the title of a card, or double-click the card, to edit the record. It
 opens in the editor that slides in from the side. When you close it after
@@ -210,8 +203,8 @@ other views or in the frontend.
 
 .. _usage-canvas-filter:
 
-Quick filter and state chips
-----------------------------
+Quick filter and state filter
+-----------------------------
 
 Type into :guilabel:`Filter cards` to find cards on the canvas. Cards that
 do not contain the text step back. The text is searched in the title, the
@@ -221,9 +214,8 @@ and so does each zone header.
 :kbd:`Enter` selects the next match and scrolls to it, :kbd:`Shift` +
 :kbd:`Enter` the previous one. :kbd:`Escape` clears the filter.
 
-The state chips next to the field work the same way: click
-:guilabel:`Hidden` to make every card step back that is not hidden. Several
-chips can be on at once.
+The state selector next to the field works the same way: choose
+:guilabel:`Hidden` to highlight only hidden cards and let the rest step back.
 
 The quick filter moves nothing and removes nothing. It only knows the cards
 on the canvas. To search all records of a page, use the search of the

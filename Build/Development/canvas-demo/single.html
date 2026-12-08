@@ -91,6 +91,7 @@ window.TYPO3 = {
     "canvas.filter.states": "Filter by state",
     "canvas.filter.match": "{matches} of {total} match",
     "canvas.filter.current": "{title}, match {position} of {total}",
+    "canvas.state.all": "All states",
     "canvas.state.scheduled": "Scheduled",
     "canvas.state.expired": "Expired",
     "canvas.state.workspace": "Changed in workspace",
@@ -282,6 +283,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
                     title="Jump to the next match"
                     aria-label="Jump to the next match"
                     data-canvas-action="next-match"
+                    hidden="hidden"
                     disabled="disabled">
                 <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-chevron-down" data-identifier="actions-chevron-down" aria-hidden="true">
 	<span class="icon-markup">
@@ -290,59 +292,33 @@ import '@webconsulting/records-list-types/CanvasView.js';
 </span>
             </button>
         </div>
-        <div class="canvasview-states canvasview-enhanced"
-             role="group"
-             aria-label="Filter by state">
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--visible" aria-pressed="false" data-canvas-state="visible">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                Visible
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--hidden" aria-pressed="false" data-canvas-state="hidden">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                Hidden
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--scheduled" aria-pressed="false" data-canvas-state="scheduled">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                Scheduled
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--expired" aria-pressed="false" data-canvas-state="expired">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                Expired
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--workspace" aria-pressed="false" data-canvas-state="workspace">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                Changed in workspace
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
+        <div class="canvasview-states canvasview-enhanced">
+            <label class="visually-hidden" for="canvasview-state-select">
+                Filter by state
+            </label>
+            <select class="form-select form-select-sm canvasview-state-select"
+                    id="canvasview-state-select"
+                    data-canvas-state-select>
+                <option value="">All states</option>
+                <option value="visible" data-canvas-state-option="visible">Visible</option>
+                <option value="hidden" data-canvas-state-option="hidden">Hidden</option>
+                <option value="scheduled" data-canvas-state-option="scheduled">Scheduled</option>
+                <option value="expired" data-canvas-state-option="expired">Expired</option>
+                <option value="workspace" data-canvas-state-option="workspace">Changed in workspace</option>
+            </select>
         </div>
         <div class="canvasview-toolbar__group canvasview-toolbar__group--end">
-                <div class="canvasview-relations canvasview-enhanced"
-                     role="radiogroup"
-                     aria-labelledby="canvasview-relations-label">
-                    <span class="canvasview-toolbar__label" id="canvasview-relations-label">
+                <div class="canvasview-relations canvasview-enhanced">
+                    <label class="canvasview-toolbar__label" for="canvasview-relations-select">
                         Relations
-                    </span>
-                    <div class="btn-group">
-                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
-                                />
-                        <label class="btn btn-default btn-sm" for="canvasview-relations-off">
-                            Off
-                        </label>
-                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
-                               checked />
-                        <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
-                            Selected
-                        </label>
-                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
-                                />
-                        <label class="btn btn-default btn-sm" for="canvasview-relations-all">
-                            All
-                        </label>
-                    </div>
+                    </label>
+                    <select class="form-select form-select-sm canvasview-relations__select"
+                            id="canvasview-relations-select"
+                            name="canvasview-relations">
+                        <option value="selected" selected>Selected</option>
+                        <option value="all" >All</option>
+                        <option value="off" >Off</option>
+                    </select>
                 </div>
                 <div class="canvasview-arrange canvasview-enhanced">
                     <button type="button"
@@ -369,9 +345,6 @@ import '@webconsulting/records-list-types/CanvasView.js';
                         Reset arrangement
                     </button>
                 </div>
-            <span class="badge badge-info" title="The canvas view is new. Details may still change.">
-                Beta
-            </span>
                 <a class="btn btn-default btn-sm" href="#reset-all-filters">
                     <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-close" data-identifier="actions-close" aria-hidden="true">
 	<span class="icon-markup">
@@ -380,37 +353,9 @@ import '@webconsulting/records-list-types/CanvasView.js';
 </span>
                     Reset all filters
                 </a>
-                <a class="btn btn-default btn-sm" href="#list-view">
-                    <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-viewmode-list" data-identifier="actions-viewmode-list" aria-hidden="true">
-	<span class="icon-markup">
-<svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-viewmode-list" /></svg>
-	</span>
-</span>
-                    List view
-                </a>
         </div>
     </div>
-    <div class="canvasview-toolbar__row canvasview-toolbar__row--context" data-canvas-context>
-        <div class="canvasview-tables canvasview-enhanced"
-             role="group"
-             aria-label="Tables">
-                <button type="button"
-                        class="canvasview-chip canvasview-chip--table"
-                        title="Show or collapse this table"
-                        aria-expanded="true"
-                        aria-controls="canvasview-zone-cards-tx_news_domain_model_news"
-                        data-canvas-action="collapse"
-                        data-canvas-context-item
-                        data-zone="tx_news_domain_model_news">
-                    <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-newspaper" data-identifier="actions-newspaper" aria-hidden="true">
-	<span class="icon-markup">
-<svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-newspaper" /></svg>
-	</span>
-</span>
-                    <span class="canvasview-chip__text">News</span>
-                    <span class="canvasview-chip__count">12</span>
-                </button>
-        </div>
+        <div class="canvasview-toolbar__row canvasview-toolbar__row--context" data-canvas-context>
     <nav class="recordlist-pagination" aria-label="Pagination (top)">
         <ul class="pagination pagination-sm mb-0">
             <li class="page-item">
@@ -483,44 +428,44 @@ import '@webconsulting/records-list-types/CanvasView.js';
             </li>
         </ul>
     </nav>
-        <div class="canvasview-selection canvasview-enhanced" data-canvas-selection>
-                <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
-                    Zoom to 75% or more to move cards and tables.
-                </p>
-            <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
-                <span class="canvasview-selection__title" data-canvas-selection-title></span>
-                <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
-                <div class="canvasview-selection__actions"
-                     role="group"
-                     aria-label="Actions for the selected record"
-                     data-canvas-selection-actions></div>
-                <button type="button"
-                        class="btn btn-default btn-sm"
-                        data-canvas-action="move"
-                        hidden="hidden">
-                    <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-move" data-identifier="actions-move" aria-hidden="true">
+        </div>
+</div>
+                <div class="canvasview-stage">
+                    <div class="canvasview-selection canvasview-enhanced" data-canvas-selection>
+                            <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
+                                Zoom to 75% or more to move cards and tables.
+                            </p>
+                        <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
+                            <span class="canvasview-selection__title" data-canvas-selection-title></span>
+                            <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
+                            <div class="canvasview-selection__actions"
+                                 role="group"
+                                 aria-label="Actions for the selected record"
+                                 data-canvas-selection-actions></div>
+                            <button type="button"
+                                    class="btn btn-default btn-sm"
+                                    data-canvas-action="move"
+                                    hidden="hidden">
+                                <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-move" data-identifier="actions-move" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-move" /></svg>
 	</span>
 </span>
-                    Move
-                </button>
-                <button type="button"
-                        class="btn btn-default btn-sm"
-                        title="Deselect"
-                        aria-label="Deselect"
-                        data-canvas-action="deselect">
-                    <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-close" data-identifier="actions-close" aria-hidden="true">
+                                Move
+                            </button>
+                            <button type="button"
+                                    class="btn btn-default btn-sm"
+                                    title="Deselect"
+                                    aria-label="Deselect"
+                                    data-canvas-action="deselect">
+                                <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-close" data-identifier="actions-close" aria-hidden="true">
 	<span class="icon-markup">
 <svg class="icon-color"><use xlink:href="../../../vendor/typo3/cms-core/Resources/Public/Icons/T3Icons/sprites/actions.svg#actions-close" /></svg>
 	</span>
 </span>
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-                <div class="canvasview-stage">
+                            </button>
+                        </div>
+                    </div>
                     <div class="canvasview-controls canvasview-enhanced"
                          role="group"
                          aria-label="Zoom">

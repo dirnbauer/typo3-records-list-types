@@ -3,13 +3,10 @@
       data-namespace-typo3-fluid="true">
 
 <f:comment>
-    Toolbar of the canvas view. It sits above the surface and is never zoomed.
-
-    First row: the quick filter with its state chips, and the settings of the
-    view. Second row: what the surface holds (one chip per table and, in the
-    single-table canvas, the pagination) and, at its end, the selection bar.
-    The selection bar lies over the row; whatever it would cover steps aside
-    while a card is selected, so selecting never moves the surface.
+    Toolbar of the canvas view. Sits above the surface in one compact row:
+    quick filter, state filter, relations selector and Arrange mode.
+    In single-table mode a second context row holds pagination and, when active,
+    the filter button adopted from EXT:recordlist_filter.
 
     Everything marked `canvasview-enhanced` needs the canvas script and is
     hidden while the zones are a plain card grid.
@@ -44,68 +41,43 @@
                     title="{f:translate(key: 'records_list_types.messages:canvas.filter.next')}"
                     aria-label="{f:translate(key: 'records_list_types.messages:canvas.filter.next')}"
                     data-canvas-action="next-match"
+                    hidden="hidden"
                     disabled="disabled">
                 <core:icon identifier="actions-chevron-down" size="small" />
             </button>
         </div>
 
-        <f:comment>State chips of the quick filter. The script fills in the counts and hides a chip without cards.</f:comment>
-        <div class="canvasview-states canvasview-enhanced"
-             role="group"
-             aria-label="{f:translate(key: 'records_list_types.messages:canvas.filter.states')}">
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--visible" aria-pressed="false" data-canvas-state="visible">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                <f:translate key="records_list_types.messages:state.visible" />
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--hidden" aria-pressed="false" data-canvas-state="hidden">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                <f:translate key="records_list_types.messages:state.hidden" />
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--scheduled" aria-pressed="false" data-canvas-state="scheduled">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                <f:translate key="records_list_types.messages:canvas.state.scheduled" />
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--expired" aria-pressed="false" data-canvas-state="expired">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                <f:translate key="records_list_types.messages:canvas.state.expired" />
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
-            <button type="button" class="canvasview-chip canvasview-chip--state canvasview-chip--workspace" aria-pressed="false" data-canvas-state="workspace">
-                <span class="canvasview-chip__dot" aria-hidden="true"></span>
-                <f:translate key="records_list_types.messages:canvas.state.workspace" />
-                <span class="canvasview-chip__count" data-canvas-state-count></span>
-            </button>
+        <f:comment>State filter: one compact select with live record counts; empty states are hidden.</f:comment>
+        <div class="canvasview-states canvasview-enhanced">
+            <label class="visually-hidden" for="canvasview-state-select">
+                <f:translate key="records_list_types.messages:canvas.filter.states" />
+            </label>
+            <select class="form-select form-select-sm canvasview-state-select"
+                    id="canvasview-state-select"
+                    data-canvas-state-select>
+                <option value=""><f:translate key="records_list_types.messages:canvas.state.all" /></option>
+                <option value="visible" data-canvas-state-option="visible"><f:translate key="records_list_types.messages:state.visible" /></option>
+                <option value="hidden" data-canvas-state-option="hidden"><f:translate key="records_list_types.messages:state.hidden" /></option>
+                <option value="scheduled" data-canvas-state-option="scheduled"><f:translate key="records_list_types.messages:canvas.state.scheduled" /></option>
+                <option value="expired" data-canvas-state-option="expired"><f:translate key="records_list_types.messages:canvas.state.expired" /></option>
+                <option value="workspace" data-canvas-state-option="workspace"><f:translate key="records_list_types.messages:canvas.state.workspace" /></option>
+            </select>
         </div>
 
         <div class="canvasview-toolbar__group canvasview-toolbar__group--end">
             <f:comment>With relations = off the server sends none: there is nothing to choose.</f:comment>
             <f:if condition="{canvas.config.relationsMode} != 'off'">
-                <div class="canvasview-relations canvasview-enhanced"
-                     role="radiogroup"
-                     aria-labelledby="canvasview-relations-label">
-                    <span class="canvasview-toolbar__label" id="canvasview-relations-label">
+                <div class="canvasview-relations canvasview-enhanced">
+                    <label class="canvasview-toolbar__label" for="canvasview-relations-select">
                         <f:translate key="records_list_types.messages:canvas.relations" />
-                    </span>
-                    <div class="btn-group">
-                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-off" value="off"
-                               {f:if(condition: '{canvas.config.relationsMode} == \'off\'', then: 'checked')} />
-                        <label class="btn btn-default btn-sm" for="canvasview-relations-off">
-                            <f:translate key="records_list_types.messages:canvas.relations.off" />
-                        </label>
-                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-selected" value="selected"
-                               {f:if(condition: '{canvas.config.relationsMode} == \'selected\'', then: 'checked')} />
-                        <label class="btn btn-default btn-sm" for="canvasview-relations-selected">
-                            <f:translate key="records_list_types.messages:canvas.relations.selected" />
-                        </label>
-                        <input type="radio" class="btn-check" name="canvasview-relations" id="canvasview-relations-all" value="all"
-                               {f:if(condition: '{canvas.config.relationsMode} == \'all\'', then: 'checked')} />
-                        <label class="btn btn-default btn-sm" for="canvasview-relations-all">
-                            <f:translate key="records_list_types.messages:canvas.relations.all" />
-                        </label>
-                    </div>
+                    </label>
+                    <select class="form-select form-select-sm canvasview-relations__select"
+                            id="canvasview-relations-select"
+                            name="canvasview-relations">
+                        <option value="selected" {f:if(condition: '{canvas.config.relationsMode} == \'selected\'', then: 'selected')}><f:translate key="records_list_types.messages:canvas.relations.selected" /></option>
+                        <option value="all" {f:if(condition: '{canvas.config.relationsMode} == \'all\'', then: 'selected')}><f:translate key="records_list_types.messages:canvas.relations.all" /></option>
+                        <option value="off" {f:if(condition: '{canvas.config.relationsMode} == \'off\'', then: 'selected')}><f:translate key="records_list_types.messages:canvas.relations.off" /></option>
+                    </select>
                 </div>
             </f:if>
 
@@ -129,89 +101,22 @@
                 </div>
             </f:if>
 
-            <span class="badge badge-info" title="{f:translate(key: 'records_list_types.messages:canvas.beta.title')}">
-                <f:translate key="records_list_types.messages:canvas.beta" />
-            </span>
-
             <f:if condition="{canvas.activeFilterCount} && {canvas.resetAllFiltersUrl}">
                 <a class="btn btn-default btn-sm" href="{canvas.resetAllFiltersUrl}">
                     <core:icon identifier="actions-close" size="small" />
                     <f:translate key="records_list_types.messages:canvas.filters.resetAll" />
                 </a>
             </f:if>
-
-            <f:if condition="{canvas.listViewUrl}">
-                <a class="btn btn-default btn-sm" href="{canvas.listViewUrl}">
-                    <core:icon identifier="actions-viewmode-list" size="small" />
-                    <f:translate key="records_list_types.messages:viewMode.list" />
-                </a>
-            </f:if>
         </div>
     </div>
 
-    <div class="canvasview-toolbar__row canvasview-toolbar__row--context" data-canvas-context>
-        <f:comment>One chip per table: collapses the zone to its header.</f:comment>
-        <div class="canvasview-tables canvasview-enhanced"
-             role="group"
-             aria-label="{f:translate(key: 'records_list_types.messages:canvas.tables')}">
-            <f:for each="{canvas.zones}" as="zone">
-                <button type="button"
-                        class="canvasview-chip canvasview-chip--table"
-                        title="{f:translate(key: 'records_list_types.messages:canvas.zone.toggle')}"
-                        aria-expanded="true"
-                        aria-controls="canvasview-zone-cards-{zone.tableName}"
-                        data-canvas-action="collapse"
-                        data-canvas-context-item
-                        data-zone="{zone.id}">
-                    <core:icon identifier="{zone.table.tableIcon}" size="small" />
-                    <span class="canvasview-chip__text">{zone.title}</span>
-                    <span class="canvasview-chip__count">{zone.shownCount}</span>
-                </button>
-            </f:for>
-        </div>
-
-        <f:comment>Single-table canvas: pagination as in the other views, outside the surface.</f:comment>
-        <f:if condition="{canvas.config.isSingleTable}">
+    <f:if condition="{canvas.config.isSingleTable}">
+        <div class="canvasview-toolbar__row canvasview-toolbar__row--context" data-canvas-context>
             <f:for each="{canvas.zones}" as="zone">
                 <f:render partial="Pagination" arguments="{paginator: zone.table.paginator, pagination: zone.table.pagination, paginationUrl: zone.table.paginationUrl, tableName: zone.tableName, position: 'top'}" />
             </f:for>
-        </f:if>
-
-        <f:comment>
-            Selection bar: title, state and record actions of the selected card.
-            The script moves the card's own action element in here and back.
-        </f:comment>
-        <div class="canvasview-selection canvasview-enhanced" data-canvas-selection>
-            <f:comment>Shown while Arrange mode is paused; it also describes the Arrange button.</f:comment>
-            <f:if condition="{canvas.config.canArrange}">
-                <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
-                    <f:translate key="records_list_types.messages:canvas.arrange.hint" />
-                </p>
-            </f:if>
-            <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
-                <span class="canvasview-selection__title" data-canvas-selection-title></span>
-                <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
-                <div class="canvasview-selection__actions"
-                     role="group"
-                     aria-label="{f:translate(key: 'records_list_types.messages:canvas.selection.actions')}"
-                     data-canvas-selection-actions></div>
-                <button type="button"
-                        class="btn btn-default btn-sm"
-                        data-canvas-action="move"
-                        hidden="hidden">
-                    <core:icon identifier="actions-move" size="small" />
-                    <f:translate key="records_list_types.messages:canvas.arrange.move" />
-                </button>
-                <button type="button"
-                        class="btn btn-default btn-sm"
-                        title="{f:translate(key: 'records_list_types.messages:canvas.selection.clear')}"
-                        aria-label="{f:translate(key: 'records_list_types.messages:canvas.selection.clear')}"
-                        data-canvas-action="deselect">
-                    <core:icon identifier="actions-close" size="small" />
-                </button>
-            </div>
         </div>
-    </div>
+    </f:if>
 </div>
 
 </html>

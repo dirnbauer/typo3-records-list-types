@@ -1165,6 +1165,15 @@
         <target>{title}, coincidencia {position} de {total}</target>
       </segment>
     </unit>
+    <unit id="canvas.state.all">
+      <notes>
+        <note>Default option of the state selector in the canvas toolbar: no state filter is applied.</note>
+      </notes>
+      <segment state="translated">
+        <source>All states</source>
+        <target>Todos los estados</target>
+      </segment>
+    </unit>
     <unit id="canvas.state.scheduled">
       <notes>
         <note>State of a record whose start time lies in the future: badge on the card, state chip and table summary.</note>

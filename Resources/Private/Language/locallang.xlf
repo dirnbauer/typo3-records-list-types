@@ -1033,6 +1033,14 @@
         <source>{title}, match {position} of {total}</source>
       </segment>
     </unit>
+    <unit id="canvas.state.all">
+      <notes>
+        <note>Default option of the state selector in the canvas toolbar: no state filter is applied.</note>
+      </notes>
+      <segment>
+        <source>All states</source>
+      </segment>
+    </unit>
     <unit id="canvas.state.scheduled">
       <notes>
         <note>State of a record whose start time lies in the future: badge on the card, state chip and table summary.</note>

@@ -147,15 +147,14 @@
     padding: 0;
 }
 
-/* Quick filter. It takes the room the row has left, so the field is wide enough for a
-   term and the match count, which is shown inside the field: typing moves nothing. */
+/* Quick filter. Compact width so filter, state, relations and Arrange stay on one row. */
 .canvasview-filter {
     display: flex;
-    flex: 1 1 15rem;
+    flex: 1 1 13rem;
     align-items: center;
     gap: 0.375rem;
-    min-width: 13rem;
-    max-width: 24rem;
+    min-width: 11rem;
+    max-width: 20rem;
 }
 
 .canvasview-filter__field {
@@ -302,6 +301,12 @@
     color: var(--canvasview-muted);
 }
 
+.canvasview-state-select,
+.canvasview-relations__select {
+    width: auto;
+    max-width: 14rem;
+}
+
 /* Relations and Arrange */
 .canvasview-relations,
 .canvasview-arrange {
@@ -324,20 +329,14 @@
     cursor: default;
 }
 
-/* "Reset arrangement" keeps its place while it is not offered: switching Arrange on must not move the toolbar. */
-.canvasview .canvasview-arrange [data-canvas-action="reset"][hidden] {
-    display: inline-flex !important;
-    visibility: hidden;
-}
-
-/* The row under the settings: table chips and, in the single-table canvas, the pagination. */
+/* Single-table context row: pagination and adopted filter button. */
 .canvasview-toolbar__row--context {
     position: relative;
     min-height: 0;
 }
 
-.canvasview--interactive .canvasview-toolbar__row--context {
-    min-height: 2.25rem;
+.canvasview-toolbar__row--context:empty {
+    display: none;
 }
 
 /* The filter editor of EXT:recordlist_filter. Its own listener renders it above the view; on
@@ -354,23 +353,29 @@ recordlist-filter-editor:not([compact]):has(~ records-list-types-actions > .reco
     margin-bottom: 0.5rem;
 }
 
-/* Selection bar. It lies over the end of the row, so selecting a card never moves the
-   surface; the script hides what it would cover (see updateContextRow() in CanvasView.js). */
+/* Selection bar and Arrange hint. Float over the top of the canvas stage so selecting a card
+   never shifts the toolbar or surface, and menus open freely outside the scaled world. */
 .canvasview-selection {
     position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
+    inset-block-start: 0.75rem;
+    inset-inline: 1rem;
+    z-index: 3;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    max-width: 100%;
-    min-height: 2.25rem;
+    justify-content: center;
+    pointer-events: none;
 }
 
 .canvasview-selection__hint {
     margin: 0;
+    padding: 0.3125rem 0.75rem;
+    border: 1px solid var(--canvasview-border);
+    border-radius: var(--canvasview-radius);
+    background: var(--canvasview-card-bg);
+    box-shadow: var(--typo3-shadow-2);
     color: var(--canvasview-muted);
     font-size: var(--typo3-font-size-small);
+    pointer-events: auto;
 }
 
 .canvasview-selection__card {
@@ -378,11 +383,13 @@ recordlist-filter-editor:not([compact]):has(~ records-list-types-actions > .reco
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
-    max-width: 44rem;
-    padding: 0.125rem 0.25rem 0.125rem 0.75rem;
+    max-width: min(44rem, 100%);
+    padding: 0.1875rem 0.3125rem 0.1875rem 0.75rem;
     border: 1px solid var(--canvasview-accent);
     border-radius: var(--canvasview-radius);
     background: var(--canvasview-card-bg);
+    box-shadow: var(--typo3-shadow-3);
+    pointer-events: auto;
 }
 
 .canvasview-selection__title {
@@ -1092,8 +1099,8 @@ recordlist-filter-editor:not([compact]):has(~ records-list-types-actions > .reco
     background: var(--canvasview-board);
     cursor: grab;
     scrollbar-gutter: stable;
-    /* A focused card scrolled into view stays clear of the edges and the zoom controls. */
-    scroll-padding: 24px 24px 72px;
+    /* A focused card scrolled into view stays clear of the floating selection bar and zoom controls. */
+    scroll-padding: 64px 24px 72px;
 }
 
 .canvasview--interactive .canvasview-surface:focus-visible {

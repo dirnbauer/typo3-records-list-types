@@ -131,6 +131,8 @@ class CanvasView {
             filterInput: root.querySelector('[data-canvas-filter-input]'),
             filterCount: root.querySelector('[data-canvas-filter-count]'),
             nextMatch: root.querySelector('[data-canvas-action="next-match"]'),
+            stateSelect: root.querySelector('[data-canvas-state-select]'),
+            relationsSelect: root.querySelector('select[name="canvasview-relations"]'),
             zoomLevel: root.querySelector('[data-canvas-zoom-level]'),
             arrange: root.querySelector('[data-canvas-action="arrange"]'),
             arrangeHint: root.querySelector('[data-canvas-arrange-hint]'),
@@ -355,6 +357,9 @@ class CanvasView {
         this.createLayers();
         this.adoptFilterEditor();
         // The toolbar first, in its final form: its height decides how much is left for the surface.
+        if (this.el.relationsSelect) {
+            this.el.relationsSelect.value = this.relationsMode;
+        }
         this.root.querySelectorAll('input[name="canvasview-relations"]').forEach((input) => {
             input.checked = input.value === this.relationsMode;
         });
@@ -1222,13 +1227,22 @@ class CanvasView {
 
     onChange(event) {
         const input = event.target;
-        if (input instanceof HTMLInputElement && input.name === 'canvasview-relations' && input.checked) {
+        if ((input instanceof HTMLSelectElement && input.name === 'canvasview-relations')
+            || (input instanceof HTMLInputElement && input.name === 'canvasview-relations' && input.checked)) {
             this.relationsMode = RELATION_MODES.includes(input.value) ? input.value : 'selected';
             this.relationsChosen = true;
             this.storedRelations = this.relationsMode;
             this.applyDimming();
             this.updateLinks();
             this.persistSoon();
+            return;
+        }
+        if (input instanceof HTMLSelectElement && input.matches('[data-canvas-state-select]') && this.interactive) {
+            this.filterStates.clear();
+            if (input.value !== '') {
+                this.filterStates.add(input.value);
+            }
+            this.applyFilter();
         }
     }
 
@@ -1285,7 +1299,8 @@ class CanvasView {
             if (this.hasOpenMenu()) {
                 return;
             }
-            if (target === this.el.filterInput && (this.el.filterInput.value !== '' || this.filterStates.size > 0)) {
+            if ((target === this.el.filterInput || target === this.el.stateSelect)
+                && ((this.el.filterInput?.value ?? '') !== '' || this.filterStates.size > 0)) {
                 event.preventDefault();
                 this.clearFilter();
             } else if (this.selectedId !== null) {
@@ -1840,9 +1855,21 @@ class CanvasView {
     // Quick filter
     // =========================================================================
 
-    /** The number of loaded cards per state chip; a chip without cards is hidden. */
+    /** The number of loaded cards per state option/chip; states without cards are hidden. */
     updateStateCounts() {
         const counts = countStates(this.records());
+        if (this.el.stateSelect) {
+            for (const option of this.el.stateSelect.querySelectorAll('[data-canvas-state-option]')) {
+                const state = option.dataset.canvasStateOption;
+                const count = counts[state] ?? 0;
+                const base = option.dataset.label || option.textContent.trim();
+                option.dataset.label = base;
+                option.textContent = count > 0 ? `${base} (${count})` : base;
+                const hide = count === 0 && !this.filterStates.has(state);
+                option.hidden = hide;
+                option.disabled = hide;
+            }
+        }
         for (const chip of this.root.querySelectorAll('[data-canvas-state]')) {
             const state = chip.dataset.canvasState;
             const count = counts[state] ?? 0;
@@ -1856,12 +1883,18 @@ class CanvasView {
 
     /**
      * Dims every card that does not contain the text or is not in one of the
-     * pressed states. Nothing is removed and nothing moves.
+     * selected states. Nothing is removed and nothing moves.
      */
     applyFilter({ silent = false } = {}) {
         this.filter = createFilter(this.el.filterInput?.value ?? '', this.filterStates);
         const active = isFilterActive(this.filter);
         this.root.classList.toggle('canvasview--filtering', active);
+        if (this.el.stateSelect) {
+            const activeState = this.filterStates.size === 1 ? Array.from(this.filterStates)[0] : '';
+            if (this.el.stateSelect.value !== activeState) {
+                this.el.stateSelect.value = activeState;
+            }
+        }
         for (const chip of this.root.querySelectorAll('[data-canvas-state]')) {
             chip.setAttribute('aria-pressed', String(this.filterStates.has(chip.dataset.canvasState)));
         }
@@ -1887,12 +1920,14 @@ class CanvasView {
             }
         }
         const summary = this.lang('canvas.filter.match', '{matches} of {total} match', { matches: this.matchIds.length, total });
-        // Both keep their place in the toolbar, so typing never moves the surface.
+        // Match count lives inside the field; the jump button appears only while filtering with matches.
         if (this.el.filterCount) {
             this.el.filterCount.textContent = active ? summary : '';
         }
         if (this.el.nextMatch) {
-            this.el.nextMatch.disabled = !active || this.matchIds.length === 0;
+            const canJump = active && this.matchIds.length > 0;
+            this.el.nextMatch.disabled = !canJump;
+            this.el.nextMatch.hidden = !canJump;
         }
         this.applyDimming();
         if (active && !silent) {
@@ -1904,6 +1939,9 @@ class CanvasView {
     clearFilter() {
         if (this.el.filterInput) {
             this.el.filterInput.value = '';
+        }
+        if (this.el.stateSelect) {
+            this.el.stateSelect.value = '';
         }
         this.filterStates.clear();
         this.updateStateCounts();
@@ -2103,7 +2141,7 @@ class CanvasView {
      */
     updateContextRow() {
         const { context, selection } = this.el;
-        if (!context || !selection) {
+        if (!context || !selection || !context.contains(selection)) {
             return;
         }
         const items = Array.from(context.querySelectorAll('[data-canvas-context-item], .recordlist-pagination, recordlist-filter-editor'));

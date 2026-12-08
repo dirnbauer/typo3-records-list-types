@@ -82,6 +82,42 @@
 
                 <div class="canvasview-stage">
                     <f:comment>
+                        Selection bar: title, state and record actions of the selected card,
+                        floating over the top of the stage so selecting never shifts the canvas
+                        and menus open outside the scaled surface.
+                    </f:comment>
+                    <div class="canvasview-selection canvasview-enhanced" data-canvas-selection>
+                        <f:comment>Shown while Arrange mode is paused; it also describes the Arrange button.</f:comment>
+                        <f:if condition="{canvas.config.canArrange}">
+                            <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
+                                <f:translate key="records_list_types.messages:canvas.arrange.hint" />
+                            </p>
+                        </f:if>
+                        <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
+                            <span class="canvasview-selection__title" data-canvas-selection-title></span>
+                            <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
+                            <div class="canvasview-selection__actions"
+                                 role="group"
+                                 aria-label="{f:translate(key: 'records_list_types.messages:canvas.selection.actions')}"
+                                 data-canvas-selection-actions></div>
+                            <button type="button"
+                                    class="btn btn-default btn-sm"
+                                    data-canvas-action="move"
+                                    hidden="hidden">
+                                <core:icon identifier="actions-move" size="small" />
+                                <f:translate key="records_list_types.messages:canvas.arrange.move" />
+                            </button>
+                            <button type="button"
+                                    class="btn btn-default btn-sm"
+                                    title="{f:translate(key: 'records_list_types.messages:canvas.selection.clear')}"
+                                    aria-label="{f:translate(key: 'records_list_types.messages:canvas.selection.clear')}"
+                                    data-canvas-action="deselect">
+                                <core:icon identifier="actions-close" size="small" />
+                            </button>
+                        </div>
+                    </div>
+
+                    <f:comment>
                         Zoom controls: drawn at the bottom of the surface, but before it in the
                         document, so the keyboard reaches them without passing every card.
                     </f:comment>
