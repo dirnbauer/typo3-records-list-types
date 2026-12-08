@@ -157,9 +157,24 @@ final class RecordFieldPermissionServiceTest extends TestCase
             'transOrigDiffSourceField' => 'custom_diffsource',
         ]);
 
+        $feSchema = new TcaSchema('fe_users', new FieldCollection([
+            'username' => new InputFieldType('username', ['type' => 'input']),
+        ]), []);
+        $beSchema = new TcaSchema('be_users', new FieldCollection([
+            'username' => new InputFieldType('username', ['type' => 'input']),
+        ]), []);
+
         $schemaFactory = self::createStub(TcaSchemaFactory::class);
-        $schemaFactory->method('has')->willReturnCallback(static fn(string $table): bool => $table === 'tx_demo');
-        $schemaFactory->method('get')->willReturn($schema);
+        $schemaFactory->method('has')->willReturnCallback(
+            static fn(string $table): bool => in_array($table, ['tx_demo', 'fe_users', 'be_users'], true),
+        );
+        $schemaFactory->method('get')->willReturnCallback(
+            static fn(string $table): TcaSchema => match ($table) {
+                'fe_users' => $feSchema,
+                'be_users' => $beSchema,
+                default => $schema,
+            },
+        );
 
         $subject = new RecordFieldPermissionService($schemaFactory, new TcaTableConfigurationService());
         $editor = $this->createEditor(tablesSelect: ['tx_demo', 'fe_users', 'be_users'], nonExcludeFields: []);
@@ -195,6 +210,50 @@ final class RecordFieldPermissionServiceTest extends TestCase
         self::assertSame(['uid' => 1, 'username' => 'admin'], $subject->filterRawRecordForView('be_users', $beRow, $admin));
     }
 
+    #[Test]
+    public function filterRawRecordForViewDropsUnmappedNonTcaDatabaseColumns(): void
+    {
+        $GLOBALS['TCA']['tx_demo'] = [
+            'ctrl' => [
+                'label' => 'title',
+                'crdate' => 'crdate',
+                'tstamp' => 'tstamp',
+            ],
+            'columns' => [
+                'title' => ['config' => ['type' => 'input']],
+            ],
+        ];
+
+        $editor = $this->createEditor(tablesSelect: ['tx_demo'], nonExcludeFields: []);
+        $admin = self::createStub(BackendUserAuthentication::class);
+        $admin->method('isAdmin')->willReturn(true);
+
+        $subject = $this->createSubject();
+        $row = [
+            'uid' => 7,
+            'pid' => 2,
+            'title' => 'Visible',
+            'crdate' => 1700000000,
+            'tstamp' => 1700000100,
+            't3ver_state' => 0,
+            '_ORIG_uid' => 7,
+            'felogin_forgotHash' => 'secret-reset-hash',
+            'custom_unmapped_token' => 'opaque-secret',
+        ];
+        $expected = [
+            'uid' => 7,
+            'pid' => 2,
+            'title' => 'Visible',
+            'crdate' => 1700000000,
+            'tstamp' => 1700000100,
+            't3ver_state' => 0,
+            '_ORIG_uid' => 7,
+        ];
+
+        self::assertSame($expected, $subject->filterRawRecordForView('tx_demo', $row, $editor));
+        self::assertSame($expected, $subject->filterRawRecordForView('tx_demo', $row, $admin));
+    }
+
     private function createSubject(): RecordFieldPermissionService
     {
         $schema = new TcaSchema('tx_demo', new FieldCollection([
@@ -203,9 +262,24 @@ final class RecordFieldPermissionServiceTest extends TestCase
             'password' => new PasswordFieldType('password', ['type' => 'password']),
         ]), []);
 
+        $feSchema = new TcaSchema('fe_users', new FieldCollection([
+            'username' => new InputFieldType('username', ['type' => 'input']),
+        ]), []);
+        $beSchema = new TcaSchema('be_users', new FieldCollection([
+            'username' => new InputFieldType('username', ['type' => 'input']),
+        ]), []);
+
         $schemaFactory = self::createStub(TcaSchemaFactory::class);
-        $schemaFactory->method('has')->willReturnCallback(static fn(string $table): bool => $table === 'tx_demo');
-        $schemaFactory->method('get')->willReturn($schema);
+        $schemaFactory->method('has')->willReturnCallback(
+            static fn(string $table): bool => in_array($table, ['tx_demo', 'fe_users', 'be_users'], true),
+        );
+        $schemaFactory->method('get')->willReturnCallback(
+            static fn(string $table): TcaSchema => match ($table) {
+                'fe_users' => $feSchema,
+                'be_users' => $beSchema,
+                default => $schema,
+            },
+        );
 
         return new RecordFieldPermissionService($schemaFactory, new TcaTableConfigurationService());
     }

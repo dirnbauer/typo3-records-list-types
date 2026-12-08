@@ -9,7 +9,7 @@ pagination share one record pipeline across all views.
 
 - **List view** stays the Core table; **Grid**, **Compact** and **Teaser** are
   alternatives with thumbnails, dense rows or teaser cards.
-- **Canvas** (Beta, opt-in) shows all tables of a page on one zoomable
+- **Canvas** (opt-in) shows all tables of a page on one zoomable
   surface: a zone per table, a card per record, lines between related records.
 - **Custom views** are registered with Page TSconfig plus a Fluid template, or
   through the `RegisterViewModesEvent` PSR-14 event.

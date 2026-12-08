@@ -14,8 +14,27 @@ export const RELATION_MODES = ['off', 'selected', 'all'];
 
 /** The server accepts this many positions in one request. */
 export const SAVE_CHUNK = 500;
+/**
+ * Maximum UTF-8 JSON byte length of the `positions` map in one save request.
+ * Leaves comfortable headroom under the 64 KiB `fetch(..., { keepalive: true })`
+ * body limit for the surrounding request envelope (`pageId`, `scope`, etc.).
+ */
+export const SAVE_MAX_BYTES = 48 * 1024;
 /** Coordinates outside this range are not accepted by the server. */
 export const COORDINATE_LIMIT = 100000;
+
+const utf8Encoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+const utf8Bytes = text => (utf8Encoder ? utf8Encoder.encode(text).length : text.length);
+
+/** Rounds and clamps one coordinate into the integer range the server accepts. */
+export function clampCoordinate(value) {
+    return Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, Math.round(value))) + 0;
+}
+
+/** Rounds and clamps a `[x, y]` coordinate pair into the accepted server range. */
+export function clampPoint(point) {
+    return [clampCoordinate(point[0]), clampCoordinate(point[1])];
+}
 
 // ---------------------------------------------------------------------------
 // Quick filter
@@ -366,7 +385,7 @@ export function parsePositions(raw) {
     }
     for (const [cardId, point] of Object.entries(raw)) {
         if (Array.isArray(point) && point.length === 2 && isNumber(point[0]) && isNumber(point[1])) {
-            positions[cardId] = [point[0], point[1]];
+            positions[cardId] = clampPoint(point);
         }
     }
     return positions;
@@ -374,7 +393,8 @@ export function parsePositions(raw) {
 
 /**
  * The positions to send to the server: integers inside the accepted range,
- * in portions the server takes in one request.
+ * split by both entry count and UTF-8 JSON byte budget so even keepalive
+ * unload requests with long table names stay safely below browsers' 64 KiB cap.
  *
  * They are taken from the committed arrangement, never from what is on
  * screen: a card that is being moved right now may still go back to where it
@@ -382,20 +402,34 @@ export function parsePositions(raw) {
  *
  * @param {Object<string, [number, number]>} saved The committed arrangement.
  * @param {Iterable<string>} cardIds The cards to save.
+ * @param {number} [size=SAVE_CHUNK]
+ * @param {number} [maxBytes=SAVE_MAX_BYTES]
  * @returns {Object<string, [number, number]>[]}
  */
-export function savePayloads(saved, cardIds, size = SAVE_CHUNK) {
-    const clamp = value => Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, Math.round(value))) + 0;
+export function savePayloads(saved, cardIds, size = SAVE_CHUNK, maxBytes = SAVE_MAX_BYTES) {
     const entries = [];
     for (const cardId of new Set(cardIds)) {
         const point = saved[cardId];
         if (Array.isArray(point) && point.length === 2 && isNumber(point[0]) && isNumber(point[1])) {
-            entries.push([cardId, [clamp(point[0]), clamp(point[1])]]);
+            entries.push([cardId, clampPoint(point)]);
         }
     }
     const payloads = [];
-    for (let start = 0; start < entries.length; start += size) {
-        payloads.push(Object.fromEntries(entries.slice(start, start + size)));
+    let chunk = [];
+    let chunkBytes = 2; // "{}"
+    for (const [cardId, point] of entries) {
+        const entryBytes = utf8Bytes(`${JSON.stringify(cardId)}:${JSON.stringify(point)}`);
+        const commaBytes = chunk.length > 0 ? 1 : 0;
+        if (chunk.length > 0 && (chunk.length >= size || (maxBytes > 0 && chunkBytes + commaBytes + entryBytes > maxBytes))) {
+            payloads.push(Object.fromEntries(chunk));
+            chunk = [];
+            chunkBytes = 2;
+        }
+        chunk.push([cardId, point]);
+        chunkBytes += (chunk.length > 1 ? 1 : 0) + entryBytes;
+    }
+    if (chunk.length > 0) {
+        payloads.push(Object.fromEntries(chunk));
     }
     return payloads;
 }
@@ -429,11 +463,12 @@ const samePoint = (a, b) => (a === null || b === null ? a === b : a[0] === b[0] 
  * @param {[number, number]|null|undefined} before The position the server holds for the card, when it is not in the journal yet.
  */
 export function journalCommit(journal, cardId, at, before) {
+    const clampedAt = clampPoint(at);
     const entry = journal[cardId];
     if (entry) {
-        entry.at = [at[0], at[1]];
+        entry.at = clampedAt;
     } else {
-        journal[cardId] = { at: [at[0], at[1]], held: [isPoint(before) ? [before[0], before[1]] : null] };
+        journal[cardId] = { at: clampedAt, held: [isPoint(before) ? clampPoint(before) : null] };
     }
     return journal;
 }
@@ -535,10 +570,10 @@ export function parseJournal(raw) {
             continue;
         }
         journal[cardId] = {
-            at: [entry.at[0], entry.at[1]],
+            at: clampPoint(entry.at),
             held: entry.held
                 .filter(point => point === null || isPoint(point))
-                .map(point => (point === null ? null : [point[0], point[1]])),
+                .map(point => (point === null ? null : clampPoint(point))),
         };
     }
     return journal;
@@ -579,7 +614,12 @@ export function nudge(key, large = false) {
  * notch is a step and not a jump.
  */
 export function wheelZoomFactor(deltaY, deltaMode = 0) {
-    const pixels = deltaMode === 1 ? deltaY * 16 : deltaY;
+    let pixels = deltaY;
+    if (deltaMode === 1) {
+        pixels = deltaY * 16;
+    } else if (deltaMode === 2) {
+        pixels = deltaY * 24;
+    }
     const limited = Math.max(-24, Math.min(24, pixels));
     return Math.exp(-limited * 0.01);
 }

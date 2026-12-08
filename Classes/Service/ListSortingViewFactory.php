@@ -358,10 +358,6 @@ final readonly class ListSortingViewFactory implements SingletonInterface
      */
     private function isTableEditableForUser(string $tableName): bool
     {
-        $be = $this->getBackendUserAuthentication();
-        if ($be->isAdmin()) {
-            return true;
-        }
         if (!$this->tcaSchemaFactory->has($tableName)) {
             return false;
         }
@@ -369,10 +365,14 @@ final readonly class ListSortingViewFactory implements SingletonInterface
         if ($schema->hasCapability(TcaSchemaCapability::AccessReadOnly)) {
             return false;
         }
-        if (!$be->check('tables_modify', $tableName)) {
+        $be = $this->getBackendUserAuthentication();
+        if (!$schema->isWorkspaceAware() && !$be->workspaceAllowsLiveEditingInTable($tableName)) {
             return false;
         }
-        if (!$schema->isWorkspaceAware() && !$be->workspaceAllowsLiveEditingInTable($tableName)) {
+        if ($be->isAdmin()) {
+            return true;
+        }
+        if (!$be->check('tables_modify', $tableName)) {
             return false;
         }
         return true;

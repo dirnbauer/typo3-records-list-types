@@ -154,13 +154,14 @@ final class RecordListController extends CoreRecordListController
         );
     }
 
-    private function createViewEnrichmentContext(): RecordViewEnrichmentContext
+    private function createViewEnrichmentContext(bool $isPageTranslationsList = false): RecordViewEnrichmentContext
     {
         return new RecordViewEnrichmentContext(
             $this->pageContext,
             $this->currentViewMode,
             $this->currentRequest,
             $this->orphanedLanguageIds,
+            $isPageTranslationsList,
         );
     }
 
@@ -261,7 +262,7 @@ final class RecordListController extends CoreRecordListController
 
         $this->pageRenderer->addInlineLanguageLabelFile('EXT:core/Resources/Private/Language/locallang_mod_web_list.xlf');
         // Labels used by GridViewActions.js and CanvasView.js; every prefix must exist in locallang.xlf
-        foreach (['drag.', 'action.', 'notification.', 'a11y.', 'pagination.', 'state.', 'canvas.'] as $labelPrefix) {
+        foreach (['drag.', 'action.', 'notification.', 'a11y.', 'pagination.', 'state.', 'workspace.', 'canvas.'] as $labelPrefix) {
             $this->pageRenderer->addInlineLanguageLabelFile('EXT:records_list_types/Resources/Private/Language/locallang.xlf', $labelPrefix);
         }
         $this->pageRenderer->addInlineLanguageLabelFile('EXT:core/Resources/Private/Language/locallang_core.xlf', 'labels.no_title');
@@ -1629,7 +1630,7 @@ final class RecordListController extends CoreRecordListController
             $records,
             $displayColumns,
             $tableName,
-            $this->createViewEnrichmentContext(),
+            $this->createViewEnrichmentContext(isPageTranslationsList: true),
         );
 
         // Translated pages are themselves translation records; they don't
@@ -1795,8 +1796,12 @@ final class RecordListController extends CoreRecordListController
             if (!$backendUser->checkLanguageAccess($languageId)) {
                 continue;
             }
-            // Honour the docheader language selector.
-            if ($selectedLanguageIds !== [] && !in_array($languageId, $selectedLanguageIds, true)) {
+            // Honour the docheader language selector while keeping page
+            // translations in orphaned languages visible (matches core).
+            if ($selectedLanguageIds !== []
+                && !in_array($languageId, $selectedLanguageIds, true)
+                && !in_array($languageId, $this->orphanedLanguageIds, true)
+            ) {
                 continue;
             }
 

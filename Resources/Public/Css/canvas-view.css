@@ -995,6 +995,10 @@ recordlist-filter-editor:not([compact]):has(~ records-list-types-actions > .reco
     align-items: center;
 }
 
+.canvasview .gridview-card__translation-flag--orphaned {
+    color: var(--typo3-text-color-warning);
+}
+
 .canvasview .gridview-card__translation-flag--muted {
     opacity: 0.55;
 }

@@ -131,18 +131,26 @@ final readonly class GridViewButtonBarListener
             ->setShowActiveLabelText(true);
 
         // Add radio items for each view mode
+        $preservedParams = $this->requestParameterService->getPreservedListParameters($request);
+        $listModeParams = $this->buildListModeParameters($preservedParams);
         foreach ($allowedModes as $modeId => $modeConfig) {
             $routeParams = [
                 'id' => $pageId,
                 'displayMode' => $modeId,
             ];
 
-            $routeParams = array_replace($routeParams, $this->requestParameterService->getPreservedListParameters($request));
+            $routeParams = array_replace(
+                $routeParams,
+                $modeId === Constants::DEFAULT_VIEW_MODE ? $listModeParams : $preservedParams,
+            );
 
             try {
                 $url = (string)$this->uriBuilder->buildUriFromRoute(Constants::MODULE_ROUTE, $routeParams);
             } catch (\Exception) {
                 $params = $queryParams;
+                if ($modeId === Constants::DEFAULT_VIEW_MODE) {
+                    unset($params['pointer'], $params['sort'], $params['sortingMode']);
+                }
                 $params['displayMode'] = $modeId;
                 $url = (string)$request->getUri()->withQuery(http_build_query($params));
             }
@@ -158,6 +166,26 @@ final readonly class GridViewButtonBarListener
         }
 
         return $dropdownButton;
+    }
+
+    /**
+     * Core's classic List view expects scalar pagination and sorting parameters
+     * (`pointer`, `sortField`, `sortRev`) instead of the per-table array
+     * parameters (`pointer[table]`, `sort[table][field]`, `sortingMode[table]`)
+     * used by alternative views. Strip those array parameters so switching back
+     * to List view via the DocHeader dropdown never forwards malformed arrays.
+     *
+     * @param array<string, mixed> $preservedParams
+     * @return array<string, mixed>
+     */
+    private function buildListModeParameters(array $preservedParams): array
+    {
+        if (is_array($preservedParams['pointer'] ?? null)) {
+            unset($preservedParams['pointer']);
+        }
+        unset($preservedParams['sort'], $preservedParams['sortingMode']);
+
+        return $preservedParams;
     }
 
     /**

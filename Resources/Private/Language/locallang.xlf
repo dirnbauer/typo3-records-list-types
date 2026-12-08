@@ -1145,36 +1145,12 @@
         <source>Arrange mode off</source>
       </segment>
     </unit>
-    <unit id="canvas.beta">
-      <notes>
-        <note>Badge in the canvas toolbar: the view is in its first release.</note>
-      </notes>
-      <segment>
-        <source>Beta</source>
-      </segment>
-    </unit>
-    <unit id="canvas.beta.title">
-      <notes>
-        <note>Tooltip of the Beta badge in the canvas toolbar.</note>
-      </notes>
-      <segment>
-        <source>The canvas view is new. Details may still change.</source>
-      </segment>
-    </unit>
     <unit id="canvas.filters.resetAll">
       <notes>
         <note>Link in the canvas toolbar that removes the record filters of every table.</note>
       </notes>
       <segment>
         <source>Reset all filters</source>
-      </segment>
-    </unit>
-    <unit id="canvas.tables">
-      <notes>
-        <note>Accessible name of the row of table chips in the canvas toolbar; each chip collapses one table.</note>
-      </notes>
-      <segment>
-        <source>Tables</source>
       </segment>
     </unit>
     <unit id="canvas.zone.toggle">

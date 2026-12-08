@@ -733,6 +733,26 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         );
     }
 
+    #[Test]
+    public function editorRootSearchAppliesSavedRecordlistFilter(): void
+    {
+        $this->setUserTsConfig(self::EDITOR, 'page.mod.web_list.filters.provider = recordlist_filter');
+        $this->add('tt_content', 'alpha', ['header' => 'RootSearch Alpha']);
+        $this->add('tt_content', 'beta', ['header' => 'RootSearch Beta']);
+
+        $this->logIn(self::EDITOR);
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta', overview: true);
+
+        $list = $this->renderList(0, [
+            'displayMode' => 'grid',
+            'table' => 'tt_content',
+            'searchTerm' => 'RootSearch',
+            'search_levels' => -1,
+        ]);
+
+        $this->assertListedAndCounted(['beta'], $list, 'tt_content');
+    }
+
     /**
      * @param array<string, ModuleInterface> $modules
      * @return list<string>

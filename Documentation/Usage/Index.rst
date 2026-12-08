@@ -36,15 +36,15 @@ is published.
 
 .. _usage-canvas:
 
-Canvas view (Beta)
-==================
+Canvas view
+===========
 
 The Canvas view shows all tables of a page on one surface. Each table is a
 zone. Each record is a card. Lines show which records on the page use each
 other.
 
-The view is in Beta. Details may still change. It is offered only where an
-integrator has allowed it, see :ref:`configuration-canvas-enable`.
+It is offered only where an integrator has allowed it, see
+:ref:`configuration-canvas-enable`.
 
 .. _usage-canvas-when:
 

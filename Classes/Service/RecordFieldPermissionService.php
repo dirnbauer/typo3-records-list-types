@@ -27,6 +27,24 @@ use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
  */
 final readonly class RecordFieldPermissionService implements SingletonInterface
 {
+    /**
+     * TYPO3 system/versioning columns that may be present in a raw database row
+     * without an explicit TCA `columns` entry.
+     */
+    private const array STRUCTURAL_SYSTEM_FIELDS = [
+        'uid',
+        'pid',
+        'deleted',
+        'sorting',
+        't3ver_oid',
+        't3ver_wsid',
+        't3ver_state',
+        't3ver_stage',
+        't3ver_count',
+        '_ORIG_uid',
+        '_ORIG_pid',
+    ];
+
     public function __construct(
         private TcaSchemaFactory $tcaSchemaFactory,
         private TcaTableConfigurationService $tcaConfigurationService,
@@ -282,9 +300,58 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
     }
 
     /**
-     * Strip unreadable exclude fields, password hashes, and composite/internal
-     * fields (diff source, FlexForms, localization state, user MFA/uc blobs)
-     * from a raw database row before handing it to views or event listeners.
+     * Whether `$field` is a known TCA column or declared system/ctrl column for
+     * `$table`. Database columns without any TCA definition (e.g. legacy token
+     * or hash columns) are excluded so they never leak to custom templates.
+     */
+    public function isKnownTableField(string $table, string $field): bool
+    {
+        if (in_array($field, self::STRUCTURAL_SYSTEM_FIELDS, true)) {
+            return true;
+        }
+        if ($this->tcaSchemaFactory->has($table)) {
+            try {
+                if ($this->tcaSchemaFactory->get($table)->hasField($field)) {
+                    return true;
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $tca = $this->tcaConfigurationService->getTcaForTable($table);
+        if (array_key_exists($field, $tca['columns'])) {
+            return true;
+        }
+
+        $ctrl = $tca['ctrl'];
+        foreach (['crdate', 'tstamp', 'sortby', 'delete', 'origUid', 'type', 'editlock', 'languageField', 'transOrigPointerField', 'translationSource', 'label'] as $ctrlKey) {
+            $ctrlField = $ctrl[$ctrlKey] ?? null;
+            if (is_string($ctrlField) && $ctrlField !== '' && $ctrlField === $field) {
+                return true;
+            }
+        }
+        if (is_string($ctrl['label_alt'] ?? null) && $ctrl['label_alt'] !== '') {
+            foreach (explode(',', $ctrl['label_alt']) as $altField) {
+                if (trim($altField) === $field) {
+                    return true;
+                }
+            }
+        }
+        $enableColumns = is_array($ctrl['enablecolumns'] ?? null) ? $ctrl['enablecolumns'] : [];
+        foreach ($enableColumns as $enableField) {
+            if (is_string($enableField) && $enableField !== '' && $enableField === $field) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Strip unmapped non-TCA columns, unreadable exclude fields, password
+     * hashes, and composite/internal fields (diff source, FlexForms,
+     * localization state, user MFA/uc blobs) from a raw database row before
+     * handing it to views or event listeners.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
@@ -299,6 +366,9 @@ final readonly class RecordFieldPermissionService implements SingletonInterface
 
         $filtered = [];
         foreach ($row as $field => $value) {
+            if (!$this->isKnownTableField($table, $field)) {
+                continue;
+            }
             if ($this->isPasswordField($table, $field)
                 || $this->isCompositeOrInternalField($table, $field)
             ) {

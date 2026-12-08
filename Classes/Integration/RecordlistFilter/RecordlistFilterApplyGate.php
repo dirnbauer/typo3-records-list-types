@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Integration\RecordlistFilter;
 
 use Psr\Container\ContainerInterface;
+use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\View\Event\ModifyDatabaseQueryForRecordListingEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\SingletonInterface;
@@ -38,6 +39,13 @@ final class RecordlistFilterApplyGate implements SingletonInterface
             return;
         }
         $pageId = $this->pageAccessResolver->resolveAccessibleLivePageId($event->getPageId());
+        if ($pageId === null && $event->getPageId() === 0) {
+            $request = $GLOBALS['TYPO3_REQUEST'] ?? null;
+            if ($request instanceof ServerRequestInterface) {
+                // A search from the root lists records for every user; apply saved filters there too.
+                $pageId = $this->pageAccessResolver->resolveListPageId($request);
+            }
+        }
         if ($pageId === null) {
             return;
         }

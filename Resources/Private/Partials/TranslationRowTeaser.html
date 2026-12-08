@@ -16,9 +16,16 @@
 </f:comment>
 
 <div class="teaserview-translation-row teaserview-translation-row--{translation.state}{f:if(condition: translation.hidden, then: ' teaserview-translation-row--hidden')}{f:if(condition: translation.workspaceState, then: ' teaserview-translation-row--ws-{translation.workspaceState}')}">
-    <span class="teaserview-translation-row__flag" title="{translation.languageTitle}">
-        <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
-    </span>
+    <f:if condition="{translation.orphanedLanguageWarning}">
+        <span class="teaserview-translation-row__flag teaserview-translation-row__flag--orphaned" title="{translation.orphanedLanguageWarning}" role="img" aria-label="{translation.orphanedLanguageWarning}">
+            <core:icon identifier="actions-exclamation-triangle" size="small" />
+        </span>
+    </f:if>
+    <f:if condition="{translation.languageFlagIdentifier}">
+        <span class="teaserview-translation-row__flag" title="{translation.languageTitle}">
+            <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
+        </span>
+    </f:if>
     <span class="teaserview-translation-row__uid">
         <f:if condition="{translation.state} == 'translated'">
             <f:then>#{translation.uid}</f:then>

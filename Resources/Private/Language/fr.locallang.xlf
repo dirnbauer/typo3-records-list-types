@@ -1291,24 +1291,6 @@
         <target>Mode disposition désactivé</target>
       </segment>
     </unit>
-    <unit id="canvas.beta">
-      <notes>
-        <note>Badge in the canvas toolbar: the view is in its first release.</note>
-      </notes>
-      <segment state="translated">
-        <source>Beta</source>
-        <target>Bêta</target>
-      </segment>
-    </unit>
-    <unit id="canvas.beta.title">
-      <notes>
-        <note>Tooltip of the Beta badge in the canvas toolbar.</note>
-      </notes>
-      <segment state="translated">
-        <source>The canvas view is new. Details may still change.</source>
-        <target>La vue canevas est nouvelle. Des détails peuvent encore changer.</target>
-      </segment>
-    </unit>
     <unit id="canvas.filters.resetAll">
       <notes>
         <note>Link in the canvas toolbar that removes the record filters of every table.</note>
@@ -1316,15 +1298,6 @@
       <segment state="translated">
         <source>Reset all filters</source>
         <target>Réinitialiser tous les filtres</target>
-      </segment>
-    </unit>
-    <unit id="canvas.tables">
-      <notes>
-        <note>Accessible name of the row of table chips in the canvas toolbar; each chip collapses one table.</note>
-      </notes>
-      <segment state="translated">
-        <source>Tables</source>
-        <target>Tables</target>
       </segment>
     </unit>
     <unit id="canvas.zone.toggle">

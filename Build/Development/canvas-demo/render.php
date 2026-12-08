@@ -195,7 +195,7 @@ namespace Webconsulting\RecordsListTypes\Demo {
          */
         public static function forJavaScript(): array
         {
-            $prefixes = ['drag.', 'action.', 'notification.', 'a11y.', 'pagination.', 'state.', 'canvas.'];
+            $prefixes = ['drag.', 'action.', 'notification.', 'a11y.', 'pagination.', 'state.', 'workspace.', 'canvas.'];
             $labels = array_filter(
                 self::catalog('records_list_types.messages'),
                 static fn(string $key): bool => array_filter($prefixes, static fn(string $prefix): bool => str_starts_with($key, $prefix)) !== [],
@@ -498,6 +498,9 @@ namespace Webconsulting\RecordsListTypes\Demo {
                 'canvas' => [
                     'config' => $config + [
                         'pageId' => self::PAGE,
+                        'userId' => 1,
+                        'inWorkspace' => false,
+                        'versionedTables' => ['tx_news_domain_model_news', 'sys_category', 'tt_content'],
                         'canArrange' => true,
                         'saveUrl' => 'demo-api/save',
                         'resetUrl' => 'demo-api/reset',

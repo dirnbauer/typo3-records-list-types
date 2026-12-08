@@ -813,6 +813,73 @@ TS);
         return $this->asAssoc($decoded);
     }
 
+    #[Test]
+    public function singleTableListViewUrlTranslatesPaginationPageAndDocHeaderStripsAlternativeArrayParams(): void
+    {
+        $this->setPageTsConfig(
+            self::SECOND_STORAGE,
+            self::CANVAS_FIXTURE_TSCONFIG
+            . "\nmod.web_list.viewMode.types.canvas.itemsPerPage = 2"
+            . "\nmod.web_list.itemsLimitSingleTable = 4",
+        );
+
+        for ($i = 1; $i <= 6; $i++) {
+            $this->add('tt_content', 'p' . $i, ['header' => 'PageItem ' . $i, 'CType' => 'text'], self::SECOND_STORAGE);
+        }
+
+        // Canvas page 3 (itemsPerPage=2) starts at zero-based item index 4,
+        // which lands on page 2 of core List view (itemsLimitSingleTable=4).
+        $rendered = $this->renderList(self::SECOND_STORAGE, [
+            'displayMode' => 'canvas',
+            'table' => 'tt_content',
+            'pointer' => ['tt_content' => 3],
+            'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'desc']],
+            'sortingMode' => ['tt_content' => 'field'],
+        ]);
+        $payload = $this->extractCanvasPayload($rendered->html);
+        $listViewQuery = RenderedRecordList::queryOf($this->asString($payload['listViewUrl'] ?? null));
+        self::assertSame('list', $listViewQuery['displayMode'] ?? null);
+        self::assertSame('tt_content', $listViewQuery['table'] ?? null);
+        self::assertSame('2', (string)($listViewQuery['pointer'] ?? ''));
+
+        // DocHeader "List" dropdown item must strip alternative-view array parameters.
+        $listModeLink = $this->parseHtml($rendered->html)
+            ->querySelector('.module-docheader a[href*="displayMode=list"]');
+        self::assertNotNull($listModeLink);
+        $docHeaderListQuery = RenderedRecordList::queryOf((string)$listModeLink->getAttribute('href'));
+        self::assertSame('list', $docHeaderListQuery['displayMode'] ?? null);
+        self::assertSame('tt_content', $docHeaderListQuery['table'] ?? null);
+        self::assertArrayNotHasKey('pointer', $docHeaderListQuery);
+        self::assertArrayNotHasKey('sort', $docHeaderListQuery);
+        self::assertArrayNotHasKey('sortingMode', $docHeaderListQuery);
+    }
+
+    #[Test]
+    public function canvasConfigExposesUserIdWorkspaceStateAndVersionedTables(): void
+    {
+        $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
+        $this->add('tt_content', 'wsitem', ['header' => 'Workspace Config Item', 'CType' => 'text'], self::SECOND_STORAGE);
+
+        $livePayload = $this->extractCanvasPayload(
+            $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+        );
+        $liveConfig = $this->asAssoc($livePayload['config'] ?? null);
+        self::assertSame(self::ADMIN, $liveConfig['userId']);
+        self::assertFalse($liveConfig['inWorkspace']);
+        self::assertIsArray($liveConfig['versionedTables'] ?? null);
+        self::assertContains('tt_content', $liveConfig['versionedTables']);
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $wsPayload = $this->extractCanvasPayload(
+            $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html,
+        );
+        $wsConfig = $this->asAssoc($wsPayload['config'] ?? null);
+        self::assertSame(self::ADMIN, $wsConfig['userId']);
+        self::assertTrue($wsConfig['inWorkspace']);
+        self::assertIsArray($wsConfig['versionedTables'] ?? null);
+        self::assertContains('tt_content', $wsConfig['versionedTables']);
+    }
+
     private function extractRawScriptContent(string $html, string $selector): string
     {
         $node = $this->parseHtml($html)->querySelector($selector);

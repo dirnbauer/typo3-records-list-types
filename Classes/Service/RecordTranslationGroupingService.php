@@ -119,6 +119,7 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
                 $shownUid,
                 $translated,
                 $translationLanguages,
+                $context,
             );
             $defaultRecord['translatedCount'] = count(array_filter(
                 $defaultRecord['translations'],
@@ -163,12 +164,30 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
                 $translation['sysLanguageUid'] = $langUid;
                 $translation['languageFlagIdentifier'] = '';
                 $translation['languageTitle'] = '';
+                $translation['orphanedLanguageWarning'] = '';
 
+                $languageIsConfigured = false;
                 foreach ($siteLanguages as $siteLanguage) {
                     if ($siteLanguage->getLanguageId() === $langUid) {
                         $translation['languageFlagIdentifier'] = $siteLanguage->getFlagIdentifier();
                         $translation['languageTitle'] = $siteLanguage->getTitle();
+                        $languageIsConfigured = true;
                         break;
+                    }
+                }
+
+                $typedRawRecord = ArrayUtility::stringKeyArray($rawRecord);
+                $orphanedWarning = $this->viewEnrichmentService->resolveOrphanedLanguageWarning(
+                    $tableName,
+                    $typedRawRecord,
+                    $langUid,
+                    $languageIsConfigured,
+                    $context,
+                );
+                if ($orphanedWarning !== '') {
+                    $translation['orphanedLanguageWarning'] = $orphanedWarning;
+                    if (!$languageIsConfigured) {
+                        $translation['languageTitle'] = $orphanedWarning;
                     }
                 }
 
@@ -176,7 +195,7 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
                 $translation['title'] = BackendUtility::getRecordTitle($tableName, $rawRecord, false, true);
                 $translation['permissions'] = $this->viewEnrichmentService->computeRecordPermissions(
                     $tableName,
-                    ArrayUtility::stringKeyArray($rawRecord),
+                    $typedRawRecord,
                     $context,
                 );
                 $perLang[$langUid] = $translation;
@@ -238,6 +257,7 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
         int $parentUid,
         array $translationsByLanguage,
         array $languages,
+        RecordViewEnrichmentContext $context,
     ): array {
         $backendUser = $this->getBackendUser();
         $slots = [];
@@ -262,6 +282,7 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
                 'languageId' => $languageId,
                 'languageTitle' => $language['title'],
                 'languageFlagIdentifier' => $language['flagIdentifier'],
+                'orphanedLanguageWarning' => '',
                 'parentTable' => $tableName,
                 'parentUid' => $parentUid,
                 'permissions' => [
@@ -273,6 +294,30 @@ final readonly class RecordTranslationGroupingService implements SingletonInterf
                         && $backendUser->check('tables_modify', $tableName),
                 ],
             ];
+        }
+
+        // Mirror TYPO3 core: existing connected translations on the listed page
+        // in orphaned languages are shown even though those languages are not
+        // selectable in the docheader language menu (no untranslated placeholders).
+        if ($tableName !== 'pages' && $context->orphanedLanguageIds !== []) {
+            $orphanedSlots = [];
+            foreach ($translationsByLanguage as $languageId => $translation) {
+                if (isset($languages[$languageId]) || !in_array($languageId, $context->orphanedLanguageIds, true)) {
+                    continue;
+                }
+                $rawRecord = is_array($translation['rawRecord'] ?? null) ? $translation['rawRecord'] : [];
+                $recordPid = $rawRecord['pid'] ?? ($translation['pid'] ?? null);
+                if (!is_numeric($recordPid) || (int)$recordPid !== $context->pageContext->pageId) {
+                    continue;
+                }
+                $translation['state'] = 'translated';
+                $translation['languageId'] = $languageId;
+                $orphanedSlots[$languageId] = $translation;
+            }
+            ksort($orphanedSlots);
+            foreach ($orphanedSlots as $translation) {
+                $slots[] = $translation;
+            }
         }
 
         return $slots;

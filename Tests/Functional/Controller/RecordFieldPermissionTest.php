@@ -15,6 +15,7 @@ use TYPO3\CMS\Core\Pagination\SlidingWindowPagination;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
+use Webconsulting\RecordsListTypes\Service\ListSortingViewFactory;
 use Webconsulting\RecordsListTypes\Service\RecordDisplayColumnResolver;
 use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
@@ -831,5 +832,55 @@ FLUID);
         self::assertFalse($adminWsPerms['canDelete']);
         self::assertFalse($adminWsPerms['canToggleVisibility']);
         self::assertFalse($adminWsPerms['canHistory']);
+
+        // 4. ListSortingViewFactory::buildBulkEditHeader() enforces the same
+        //    workspace live-edit and readOnly table rules even for admins.
+        $sortingFactory = $this->get(ListSortingViewFactory::class);
+        $request = $this->createListRequest(self::STORAGE, ['displayMode' => 'compact', 'table' => self::PLAIN_TABLE]);
+        $columns = [['field' => 'title', 'label' => 'Title', 'type' => 'input', 'isLabelField' => true]];
+        self::assertNull(
+            $sortingFactory->buildBulkEditHeader(
+                self::PLAIN_TABLE,
+                $columns,
+                self::STORAGE,
+                'compact',
+                $request,
+                true,
+            ),
+            'Non-versioned table must not offer bulk edit in a workspace even for an admin.',
+        );
+
+        $this->switchWorkspace(0);
+        self::assertNotNull(
+            $sortingFactory->buildBulkEditHeader(
+                self::PLAIN_TABLE,
+                $columns,
+                self::STORAGE,
+                'compact',
+                $request,
+                true,
+            ),
+            'Non-versioned table offers bulk edit in live workspace.',
+        );
+
+        $originalTca = $GLOBALS['TCA'];
+        $GLOBALS['TCA'][self::PLAIN_TABLE]['ctrl']['readOnly'] = true;
+        $this->get(TcaSchemaFactory::class)->rebuild($GLOBALS['TCA']);
+        try {
+            self::assertNull(
+                $sortingFactory->buildBulkEditHeader(
+                    self::PLAIN_TABLE,
+                    $columns,
+                    self::STORAGE,
+                    'compact',
+                    $request,
+                    true,
+                ),
+                'Read-only table must not offer bulk edit even for an admin.',
+            );
+        } finally {
+            $GLOBALS['TCA'] = $originalTca;
+            $this->get(TcaSchemaFactory::class)->rebuild($originalTca);
+        }
     }
 }

@@ -72,6 +72,12 @@ window.TYPO3 = {
     "pagination.pageOfTotal": "Page {page} of {total}",
     "state.hidden": "Hidden",
     "state.visible": "Visible",
+    "workspace.state.title": "Workspace state",
+    "workspace.state.unchanged": "Unchanged",
+    "workspace.state.new": "New",
+    "workspace.state.changed": "Changed",
+    "workspace.state.move": "Moved",
+    "workspace.state.deleted": "Deleted",
     "action.editColumns": "Edit the shown columns",
     "canvas.surface": "Record canvas",
     "canvas.card.hint": "Press Enter to edit the record. Press Space to select it and reach its actions.",
@@ -105,10 +111,7 @@ window.TYPO3 = {
     "canvas.arrange.move": "Move",
     "canvas.arrange.on": "Arrange mode on. Drag cards and tables, or select one and use Move.",
     "canvas.arrange.off": "Arrange mode off",
-    "canvas.beta": "Beta",
-    "canvas.beta.title": "The canvas view is new. Details may still change.",
     "canvas.filters.resetAll": "Reset all filters",
-    "canvas.tables": "Tables",
     "canvas.zone.toggle": "Show or collapse this table",
     "canvas.zone.count": "{total, plural, one {# record} other {# records}}",
     "canvas.zone.countPartial": "{shown} of {total} records",
@@ -163,7 +166,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
 <div class="recordlist-canvasview-container">
             <div class="canvasview"
                  data-canvas
-                 data-canvas-config="{&quot;scope&quot;:&quot;*&quot;,&quot;isSingleTable&quot;:false,&quot;positions&quot;:{&quot;sys_category:101&quot;:[0,0],&quot;sys_category:102&quot;:[296,0],&quot;sys_category:103&quot;:[592,48],&quot;sys_category:104&quot;:[0,120],&quot;sys_category:105&quot;:[296,120],&quot;sys_category:106&quot;:[592,168],&quot;sys_category:107&quot;:[888,96]},&quot;hasSavedLayout&quot;:true,&quot;pageId&quot;:42,&quot;canArrange&quot;:true,&quot;saveUrl&quot;:&quot;demo-api\/save&quot;,&quot;resetUrl&quot;:&quot;demo-api\/reset&quot;,&quot;relationsMode&quot;:&quot;selected&quot;,&quot;links&quot;:[[&quot;tx_news_domain_model_news:1&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_tag:201&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_tag:207&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_author:301&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:2&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:2&quot;,&quot;tx_news_domain_model_tag:202&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:2&quot;,&quot;tx_news_domain_model_author:304&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;tx_news_domain_model_tag:203&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;tx_news_domain_model_author:307&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:4&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:4&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:4&quot;,&quot;tx_news_domain_model_author:310&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;tx_news_domain_model_tag:205&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;tx_news_domain_model_author:303&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;tx_news_domain_model_tag:206&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;tx_news_domain_model_tag:212&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;tx_news_domain_model_author:306&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;tx_news_domain_model_tag:207&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;tx_news_domain_model_author:309&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:8&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:8&quot;,&quot;tx_news_domain_model_author:302&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;tx_news_domain_model_tag:209&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;tx_news_domain_model_author:305&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;tx_news_domain_model_tag:210&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;tx_news_domain_model_author:308&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;tx_news_domain_model_tag:211&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;tx_news_domain_model_tag:203&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;tx_news_domain_model_author:301&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:12&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:12&quot;,&quot;tx_news_domain_model_author:304&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;tx_news_domain_model_tag:213&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;tx_news_domain_model_author:307&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:14&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:14&quot;,&quot;tx_news_domain_model_tag:214&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:14&quot;,&quot;tx_news_domain_model_author:310&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:15&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:15&quot;,&quot;tx_news_domain_model_tag:201&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:15&quot;,&quot;tx_news_domain_model_author:303&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:16&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:16&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:16&quot;,&quot;tx_news_domain_model_author:306&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:17&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:17&quot;,&quot;tx_news_domain_model_tag:203&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:17&quot;,&quot;tx_news_domain_model_author:309&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:18&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:18&quot;,&quot;tx_news_domain_model_tag:204&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:18&quot;,&quot;tx_news_domain_model_author:302&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;tx_news_domain_model_tag:205&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;tx_news_domain_model_author:305&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:20&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:20&quot;,&quot;tx_news_domain_model_author:308&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;tx_news_domain_model_tag:207&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;tx_news_domain_model_tag:213&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;tx_news_domain_model_author:301&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;tx_news_domain_model_tag:208&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;tx_news_domain_model_author:304&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:23&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:23&quot;,&quot;tx_news_domain_model_tag:209&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:23&quot;,&quot;tx_news_domain_model_author:307&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:24&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:24&quot;,&quot;tx_news_domain_model_author:310&quot;,&quot;Author&quot;]]}">
+                 data-canvas-config="{&quot;scope&quot;:&quot;*&quot;,&quot;isSingleTable&quot;:false,&quot;positions&quot;:{&quot;sys_category:101&quot;:[0,0],&quot;sys_category:102&quot;:[296,0],&quot;sys_category:103&quot;:[592,48],&quot;sys_category:104&quot;:[0,120],&quot;sys_category:105&quot;:[296,120],&quot;sys_category:106&quot;:[592,168],&quot;sys_category:107&quot;:[888,96]},&quot;hasSavedLayout&quot;:true,&quot;pageId&quot;:42,&quot;userId&quot;:1,&quot;inWorkspace&quot;:false,&quot;versionedTables&quot;:[&quot;tx_news_domain_model_news&quot;,&quot;sys_category&quot;,&quot;tt_content&quot;],&quot;canArrange&quot;:true,&quot;saveUrl&quot;:&quot;demo-api\/save&quot;,&quot;resetUrl&quot;:&quot;demo-api\/reset&quot;,&quot;relationsMode&quot;:&quot;selected&quot;,&quot;links&quot;:[[&quot;tx_news_domain_model_news:1&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_tag:201&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_tag:207&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_author:301&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:2&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:2&quot;,&quot;tx_news_domain_model_tag:202&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:2&quot;,&quot;tx_news_domain_model_author:304&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;tx_news_domain_model_tag:203&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;tx_news_domain_model_author:307&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:4&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:4&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:4&quot;,&quot;tx_news_domain_model_author:310&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;tx_news_domain_model_tag:205&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;tx_news_domain_model_author:303&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;tx_news_domain_model_tag:206&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;tx_news_domain_model_tag:212&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:6&quot;,&quot;tx_news_domain_model_author:306&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;tx_news_domain_model_tag:207&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;tx_news_domain_model_author:309&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:8&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:8&quot;,&quot;tx_news_domain_model_author:302&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;tx_news_domain_model_tag:209&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;tx_news_domain_model_author:305&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;tx_news_domain_model_tag:210&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:10&quot;,&quot;tx_news_domain_model_author:308&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;tx_news_domain_model_tag:211&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;tx_news_domain_model_tag:203&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:11&quot;,&quot;tx_news_domain_model_author:301&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:12&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:12&quot;,&quot;tx_news_domain_model_author:304&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;tx_news_domain_model_tag:213&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:13&quot;,&quot;tx_news_domain_model_author:307&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:14&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:14&quot;,&quot;tx_news_domain_model_tag:214&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:14&quot;,&quot;tx_news_domain_model_author:310&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:15&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:15&quot;,&quot;tx_news_domain_model_tag:201&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:15&quot;,&quot;tx_news_domain_model_author:303&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:16&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:16&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:16&quot;,&quot;tx_news_domain_model_author:306&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:17&quot;,&quot;sys_category:101&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:17&quot;,&quot;tx_news_domain_model_tag:203&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:17&quot;,&quot;tx_news_domain_model_author:309&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:18&quot;,&quot;sys_category:102&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:18&quot;,&quot;tx_news_domain_model_tag:204&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:18&quot;,&quot;tx_news_domain_model_author:302&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;sys_category:103&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;tx_news_domain_model_tag:205&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:19&quot;,&quot;tx_news_domain_model_author:305&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:20&quot;,&quot;sys_category:104&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:20&quot;,&quot;tx_news_domain_model_author:308&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;sys_category:105&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;tx_news_domain_model_tag:207&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;tx_news_domain_model_tag:213&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:21&quot;,&quot;tx_news_domain_model_author:301&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;sys_category:106&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;tx_news_domain_model_tag:208&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:22&quot;,&quot;tx_news_domain_model_author:304&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:23&quot;,&quot;sys_category:107&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:23&quot;,&quot;tx_news_domain_model_tag:209&quot;,&quot;Tags&quot;],[&quot;tx_news_domain_model_news:23&quot;,&quot;tx_news_domain_model_author:307&quot;,&quot;Author&quot;],[&quot;tx_news_domain_model_news:24&quot;,&quot;sys_category:108&quot;,&quot;Categories&quot;],[&quot;tx_news_domain_model_news:24&quot;,&quot;tx_news_domain_model_author:310&quot;,&quot;Author&quot;]]}">
                 <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-canvas-live></div>
                 <p class="visually-hidden" id="canvasview-card-hint">Press Enter to edit the record. Press Space to select it and reach its actions.</p>
                 <div class="callout callout-info canvasview-notice canvasview-notice--narrow">
@@ -263,7 +266,6 @@ import '@webconsulting/records-list-types/CanvasView.js';
                     <button type="button"
                             class="btn btn-default btn-sm"
                             aria-pressed="false"
-                            aria-describedby="canvasview-arrange-hint"
                             data-canvas-action="arrange">
                         <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-move" data-identifier="actions-move" aria-hidden="true">
 	<span class="icon-markup">
@@ -300,8 +302,12 @@ import '@webconsulting/records-list-types/CanvasView.js';
                             <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
                                 Zoom to 75% or more to move cards and tables.
                             </p>
-                        <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
-                            <span class="canvasview-selection__title" data-canvas-selection-title></span>
+                        <div class="canvasview-selection__card"
+                             role="region"
+                             aria-labelledby="canvasview-selection-title"
+                             data-canvas-selection-card
+                             hidden="hidden">
+                            <span class="canvasview-selection__title" id="canvasview-selection-title" data-canvas-selection-title></span>
                             <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
                             <div class="canvasview-selection__actions"
                                  role="group"
@@ -960,13 +966,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     url="#contextual-edit-translation"
                                     edit-url="#edit-translation"
                                     title="Edit translation (German)">
-                                    <span class="gridview-card__translation-flag">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/de.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title">
                                         DE: Ärger im Büro: Umzug verzögert sich
                                     </span>
@@ -979,13 +985,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     record-uid="3"
                                     target-language="2"
                                     title="Translate to French">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/fr.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         French
                                     </span>
@@ -2168,13 +2174,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     url="#contextual-edit-translation"
                                     edit-url="#edit-translation"
                                     title="Edit translation (German)">
-                                    <span class="gridview-card__translation-flag">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/de.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title">
                                         DE: Harbour ferry gets an electric drive
                                     </span>
@@ -2194,13 +2200,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     record-uid="9"
                                     target-language="2"
                                     title="Translate to French">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/fr.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         French
                                     </span>
@@ -3325,13 +3331,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     url="#contextual-edit-translation"
                                     edit-url="#edit-translation"
                                     title="Edit translation (German)">
-                                    <span class="gridview-card__translation-flag">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/de.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title">
                                         DE: Choir celebrates its 100th anniversary
                                     </span>
@@ -3344,13 +3350,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     record-uid="15"
                                     target-language="2"
                                     title="Translate to French">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/fr.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         French
                                     </span>
@@ -4542,13 +4548,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     url="#contextual-edit-translation"
                                     edit-url="#edit-translation"
                                     title="Edit translation (German)">
-                                    <span class="gridview-card__translation-flag">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/de.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title">
                                         DE: Open day at the fire station
                                     </span>
@@ -4568,13 +4574,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     record-uid="21"
                                     target-language="2"
                                     title="Translate to French">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/fr.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         French
                                     </span>

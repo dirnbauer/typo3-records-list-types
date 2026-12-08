@@ -93,8 +93,12 @@
                                 <f:translate key="records_list_types.messages:canvas.arrange.hint" />
                             </p>
                         </f:if>
-                        <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
-                            <span class="canvasview-selection__title" data-canvas-selection-title></span>
+                        <div class="canvasview-selection__card"
+                             role="region"
+                             aria-labelledby="canvasview-selection-title"
+                             data-canvas-selection-card
+                             hidden="hidden">
+                            <span class="canvasview-selection__title" id="canvasview-selection-title" data-canvas-selection-title></span>
                             <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
                             <div class="canvasview-selection__actions"
                                  role="group"

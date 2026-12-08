@@ -1,2 +1,2 @@
-# Enable the opt-in Beta Canvas view in the local development instance.
+# Enable the opt-in Canvas view in the local development instance.
 mod.web_list.viewMode.allowed := addToList(canvas)

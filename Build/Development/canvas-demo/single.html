@@ -72,6 +72,12 @@ window.TYPO3 = {
     "pagination.pageOfTotal": "Page {page} of {total}",
     "state.hidden": "Hidden",
     "state.visible": "Visible",
+    "workspace.state.title": "Workspace state",
+    "workspace.state.unchanged": "Unchanged",
+    "workspace.state.new": "New",
+    "workspace.state.changed": "Changed",
+    "workspace.state.move": "Moved",
+    "workspace.state.deleted": "Deleted",
     "action.editColumns": "Edit the shown columns",
     "canvas.surface": "Record canvas",
     "canvas.card.hint": "Press Enter to edit the record. Press Space to select it and reach its actions.",
@@ -105,10 +111,7 @@ window.TYPO3 = {
     "canvas.arrange.move": "Move",
     "canvas.arrange.on": "Arrange mode on. Drag cards and tables, or select one and use Move.",
     "canvas.arrange.off": "Arrange mode off",
-    "canvas.beta": "Beta",
-    "canvas.beta.title": "The canvas view is new. Details may still change.",
     "canvas.filters.resetAll": "Reset all filters",
-    "canvas.tables": "Tables",
     "canvas.zone.toggle": "Show or collapse this table",
     "canvas.zone.count": "{total, plural, one {# record} other {# records}}",
     "canvas.zone.countPartial": "{shown} of {total} records",
@@ -163,7 +166,7 @@ import '@webconsulting/records-list-types/CanvasView.js';
 <div class="recordlist-canvasview-container">
             <div class="canvasview canvasview--single-table"
                  data-canvas
-                 data-canvas-config="{&quot;scope&quot;:&quot;tx_news_domain_model_news&quot;,&quot;isSingleTable&quot;:true,&quot;positions&quot;:[],&quot;hasSavedLayout&quot;:false,&quot;pageId&quot;:42,&quot;canArrange&quot;:true,&quot;saveUrl&quot;:&quot;demo-api\/save&quot;,&quot;resetUrl&quot;:&quot;demo-api\/reset&quot;,&quot;relationsMode&quot;:&quot;selected&quot;,&quot;links&quot;:[[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_news:4&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_news:8&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;tx_news_domain_model_news:6&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;tx_news_domain_model_news:10&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;tx_news_domain_model_news:2&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;tx_news_domain_model_news:12&quot;,&quot;Related news&quot;]]}">
+                 data-canvas-config="{&quot;scope&quot;:&quot;tx_news_domain_model_news&quot;,&quot;isSingleTable&quot;:true,&quot;positions&quot;:[],&quot;hasSavedLayout&quot;:false,&quot;pageId&quot;:42,&quot;userId&quot;:1,&quot;inWorkspace&quot;:false,&quot;versionedTables&quot;:[&quot;tx_news_domain_model_news&quot;,&quot;sys_category&quot;,&quot;tt_content&quot;],&quot;canArrange&quot;:true,&quot;saveUrl&quot;:&quot;demo-api\/save&quot;,&quot;resetUrl&quot;:&quot;demo-api\/reset&quot;,&quot;relationsMode&quot;:&quot;selected&quot;,&quot;links&quot;:[[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_news:4&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:1&quot;,&quot;tx_news_domain_model_news:8&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:3&quot;,&quot;tx_news_domain_model_news:6&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:5&quot;,&quot;tx_news_domain_model_news:10&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:7&quot;,&quot;tx_news_domain_model_news:2&quot;,&quot;Related news&quot;],[&quot;tx_news_domain_model_news:9&quot;,&quot;tx_news_domain_model_news:12&quot;,&quot;Related news&quot;]]}">
                 <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-canvas-live></div>
                 <p class="visually-hidden" id="canvasview-card-hint">Press Enter to edit the record. Press Space to select it and reach its actions.</p>
                 <div class="callout callout-info canvasview-notice canvasview-notice--narrow">
@@ -324,7 +327,6 @@ import '@webconsulting/records-list-types/CanvasView.js';
                     <button type="button"
                             class="btn btn-default btn-sm"
                             aria-pressed="false"
-                            aria-describedby="canvasview-arrange-hint"
                             data-canvas-action="arrange">
                         <span class="t3js-icon icon icon-size-small icon-state-default icon-actions-move" data-identifier="actions-move" aria-hidden="true">
 	<span class="icon-markup">
@@ -435,8 +437,12 @@ import '@webconsulting/records-list-types/CanvasView.js';
                             <p class="canvasview-selection__hint" id="canvasview-arrange-hint" data-canvas-arrange-hint hidden="hidden">
                                 Zoom to 75% or more to move cards and tables.
                             </p>
-                        <div class="canvasview-selection__card" data-canvas-selection-card hidden="hidden">
-                            <span class="canvasview-selection__title" data-canvas-selection-title></span>
+                        <div class="canvasview-selection__card"
+                             role="region"
+                             aria-labelledby="canvasview-selection-title"
+                             data-canvas-selection-card
+                             hidden="hidden">
+                            <span class="canvasview-selection__title" id="canvasview-selection-title" data-canvas-selection-title></span>
                             <span class="canvasview-selection__chips" data-canvas-selection-chips></span>
                             <div class="canvasview-selection__actions"
                                  role="group"
@@ -1079,13 +1085,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     url="#contextual-edit-translation"
                                     edit-url="#edit-translation"
                                     title="Edit translation (German)">
-                                    <span class="gridview-card__translation-flag">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/de.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title">
                                         DE: Ärger im Büro: Umzug verzögert sich
                                     </span>
@@ -1098,13 +1104,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     record-uid="3"
                                     target-language="2"
                                     title="Translate to French">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/fr.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         French
                                     </span>
@@ -2277,13 +2283,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     url="#contextual-edit-translation"
                                     edit-url="#edit-translation"
                                     title="Edit translation (German)">
-                                    <span class="gridview-card__translation-flag">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-de" data-identifier="flags-de" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/de.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title">
                                         DE: Harbour ferry gets an electric drive
                                     </span>
@@ -2303,13 +2309,13 @@ import '@webconsulting/records-list-types/CanvasView.js';
                                     record-uid="9"
                                     target-language="2"
                                     title="Translate to French">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <span class="t3js-icon icon icon-size-small icon-state-default icon-flags-fr" data-identifier="flags-fr" aria-hidden="true">
 	<span class="icon-markup">
 <img src="../../../vendor/typo3/cms-core/Resources/Public/Icons/Flags/fr.webp" width="16" height="16" alt="" />
 	</span>
 </span>
-                                    </span>
+                                        </span>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         French
                                     </span>

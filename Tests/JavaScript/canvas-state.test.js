@@ -4,6 +4,9 @@ import { describe, it } from 'node:test';
 import {
     CONTENT_SAMPLE,
     COORDINATE_LIMIT,
+    SAVE_MAX_BYTES,
+    clampCoordinate,
+    clampPoint,
     contentFingerprint,
     countStates,
     createFilter,
@@ -355,6 +358,49 @@ describe('arrangement', () => {
         assert.deepEqual(savePayloads(positions, []), []);
     });
 
+    it('splits payloads by UTF-8 byte budget when long keys exceed the keepalive ceiling', () => {
+        const longTable = 'tx_very_long_extension_domain_model_record_with_long_name_exceeding_budget_0123456789_abcdef';
+        const positions = Object.fromEntries(
+            Array.from({ length: 500 }, (_, index) => [`${longTable}:${100000 + index}`, [10000, -10000]]),
+        );
+        const payloads = savePayloads(positions, Object.keys(positions));
+        assert.ok(payloads.length >= 2, '500 long-key entries (~59 KiB) split below the 48 KiB budget');
+        const encoder = new TextEncoder();
+        for (const payload of payloads) {
+            assert.ok(encoder.encode(JSON.stringify(payload)).length <= SAVE_MAX_BYTES);
+        }
+        // Also verify strict custom byte cap with multi-byte UTF-8 keys.
+        const utf8Positions = {
+            'tabelle_äöü:1': [100, 200],
+            'tabelle_äöü:2': [300, 400],
+            'tabelle_äöü:3': [500, 600],
+        };
+        const smallPayloads = savePayloads(utf8Positions, Object.keys(utf8Positions), 500, 40);
+        assert.equal(smallPayloads.length, 3);
+        for (const payload of smallPayloads) {
+            assert.ok(encoder.encode(JSON.stringify(payload)).length <= 40);
+        }
+    });
+
+    it('clamps coordinates consistently across parsePositions, journalCommit and savePayloads', () => {
+        assert.equal(clampCoordinate(150000.7), COORDINATE_LIMIT);
+        assert.equal(clampCoordinate(-150000.7), -COORDINATE_LIMIT);
+        assert.ok(Object.is(clampCoordinate(-0.2), 0));
+        assert.deepEqual(clampPoint([120000.4, -120000.6]), [COORDINATE_LIMIT, -COORDINATE_LIMIT]);
+
+        assert.deepEqual(
+            parsePositions({ 'news:1': [120000.4, -120000.6] }),
+            { 'news:1': [COORDINATE_LIMIT, -COORDINATE_LIMIT] },
+        );
+
+        const journal = {};
+        journalCommit(journal, 'news:1', [120000.4, -120000.6], null);
+        const [payload] = savePayloads({ 'news:1': [120000.4, -120000.6] }, ['news:1']);
+        journalSent(journal, payload);
+        journalConfirm(journal, payload);
+        assert.deepEqual(journal, {}, 'Clamped save payload matches journal entry and clears it cleanly');
+    });
+
     it('moves by 16 px with an arrow key and by 64 px with Shift', () => {
         assert.deepEqual(nudge('ArrowLeft'), { dx: -16, dy: 0 });
         assert.deepEqual(nudge('ArrowRight'), { dx: 16, dy: 0 });
@@ -478,8 +524,9 @@ describe('zoom gesture', () => {
     it('limits one notch of a mouse wheel to a step', () => {
         assert.equal(wheelZoomFactor(120), wheelZoomFactor(24));
         assert.equal(wheelZoomFactor(-120), wheelZoomFactor(-24));
-        // Firefox reports lines instead of pixels.
+        // Firefox reports lines (deltaMode 1) or pages (deltaMode 2) instead of pixels.
         assert.equal(wheelZoomFactor(3, 1), wheelZoomFactor(24));
+        assert.equal(wheelZoomFactor(1, 2), wheelZoomFactor(24));
         assert.ok(wheelZoomFactor(120) > 0.75 && wheelZoomFactor(-120) < 1.3);
     });
 

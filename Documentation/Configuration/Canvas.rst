@@ -2,12 +2,12 @@
 
 .. _configuration-canvas:
 
-===================
-Canvas view (Beta)
-===================
+===========
+Canvas view
+===========
 
 The Canvas view displays all tables of a page as zones and their records as
-cards on one surface. It is currently **Beta** and **opt-in**: by default it is
+cards on one surface. It is **opt-in**: by default it is
 registered as a built-in view type but excluded from
 :typoscript:`mod.web_list.viewMode.allowed`.
 

@@ -53,9 +53,19 @@
                                     url="{translation.contextualEditUrl}"
                                     edit-url="{translation.editUrl}"
                                     title="{f:translate(key: 'records_list_types.messages:translation.edit', arguments: {language: translation.languageTitle})}">
-                                    <span class="gridview-card__translation-flag">
-                                        <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
-                                    </span>
+                                    <f:if condition="{translation.orphanedLanguageWarning}">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--orphaned"
+                                              title="{translation.orphanedLanguageWarning}"
+                                              role="img"
+                                              aria-label="{translation.orphanedLanguageWarning}">
+                                            <core:icon identifier="actions-exclamation-triangle" size="small" />
+                                        </span>
+                                    </f:if>
+                                    <f:if condition="{translation.languageFlagIdentifier}">
+                                        <span class="gridview-card__translation-flag">
+                                            <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
+                                        </span>
+                                    </f:if>
                                     <span class="gridview-card__translation-title">
                                         <f:if condition="{translation.title}">
                                             <f:then>{translation.title -> f:format.crop(maxCharacters: 60, append: '…')}</f:then>
@@ -73,9 +83,19 @@
                             </f:then>
                             <f:else>
                                 <span class="gridview-card__translation-link" title="{translation.languageTitle}">
-                                    <span class="gridview-card__translation-flag">
-                                        <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
-                                    </span>
+                                    <f:if condition="{translation.orphanedLanguageWarning}">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--orphaned"
+                                              title="{translation.orphanedLanguageWarning}"
+                                              role="img"
+                                              aria-label="{translation.orphanedLanguageWarning}">
+                                            <core:icon identifier="actions-exclamation-triangle" size="small" />
+                                        </span>
+                                    </f:if>
+                                    <f:if condition="{translation.languageFlagIdentifier}">
+                                        <span class="gridview-card__translation-flag">
+                                            <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
+                                        </span>
+                                    </f:if>
                                     <span class="gridview-card__translation-title">
                                         <f:if condition="{translation.title}">
                                             <f:then>{translation.title -> f:format.crop(maxCharacters: 60, append: '…')}</f:then>
@@ -102,9 +122,11 @@
                                     record-uid="{translation.parentUid}"
                                     target-language="{translation.languageId}"
                                     title="{f:translate(key: 'records_list_types.messages:translation.translateTo', arguments: {language: translation.languageTitle})}">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
-                                    </span>
+                                    <f:if condition="{translation.languageFlagIdentifier}">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
+                                        </span>
+                                    </f:if>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         {translation.languageTitle}
                                     </span>
@@ -115,9 +137,11 @@
                             </f:then>
                             <f:else>
                                 <span class="gridview-card__translation-link gridview-card__translation-link--readonly" title="{translation.languageTitle}">
-                                    <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
-                                        <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
-                                    </span>
+                                    <f:if condition="{translation.languageFlagIdentifier}">
+                                        <span class="gridview-card__translation-flag gridview-card__translation-flag--muted">
+                                            <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
+                                        </span>
+                                    </f:if>
                                     <span class="gridview-card__translation-title gridview-card__translation-title--muted">
                                         {translation.languageTitle}
                                     </span>

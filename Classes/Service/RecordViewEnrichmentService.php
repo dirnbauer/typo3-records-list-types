@@ -161,17 +161,20 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
                 }
             }
 
-            // Same marker as the core list: a record stored on the listed page in a
+            // Same marker as the core list: a record stored on the listed page
+            // (or, for pages, a translation in the page-translations list) in a
             // language that cannot be selected there (TYPO3 14.3.11).
-            $recordPid = $rawRecord['pid'] ?? null;
-            if ($tableName !== 'pages'
-                && in_array($langUid, $context->orphanedLanguageIds, true)
-                && is_numeric($recordPid)
-                && (int)$recordPid === $context->pageContext->pageId
-            ) {
-                $record['orphanedLanguageWarning'] = $this->getOrphanedLanguageWarning($langUid, $languageIsConfigured);
+            $orphanedWarning = $this->resolveOrphanedLanguageWarning(
+                $tableName,
+                $rawRecord,
+                $langUid,
+                $languageIsConfigured,
+                $context,
+            );
+            if ($orphanedWarning !== '') {
+                $record['orphanedLanguageWarning'] = $orphanedWarning;
                 if (!$languageIsConfigured) {
-                    $record['languageTitle'] = $record['orphanedLanguageWarning'];
+                    $record['languageTitle'] = $orphanedWarning;
                 }
             }
         }
@@ -510,6 +513,39 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
         $lang = $GLOBALS['LANG'] ?? null;
 
         return $lang instanceof LanguageService ? $lang : null;
+    }
+
+    /**
+     * Mirrors core DatabaseRecordList::isRecordInOrphanedLanguage():
+     * a record on the listed page (or, for pages, a translation in the
+     * page-translations list) in a language that cannot be selected there.
+     *
+     * @param array<string, mixed> $rawRecord
+     */
+    public function resolveOrphanedLanguageWarning(
+        string $tableName,
+        array $rawRecord,
+        int $langUid,
+        bool $languageIsConfigured,
+        RecordViewEnrichmentContext $context,
+    ): string {
+        if ($context->orphanedLanguageIds === []
+            || !in_array($langUid, $context->orphanedLanguageIds, true)
+        ) {
+            return '';
+        }
+        if ($tableName === 'pages') {
+            if (!$context->isPageTranslationsList) {
+                return '';
+            }
+        } else {
+            $recordPid = $rawRecord['pid'] ?? null;
+            if (!is_numeric($recordPid) || (int)$recordPid !== $context->pageContext->pageId) {
+                return '';
+            }
+        }
+
+        return $this->getOrphanedLanguageWarning($langUid, $languageIsConfigured);
     }
 
     private function getOrphanedLanguageWarning(int $languageId, bool $languageIsConfigured): string

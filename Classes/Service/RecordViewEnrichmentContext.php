@@ -23,5 +23,6 @@ final readonly class RecordViewEnrichmentContext
          * @var int[]
          */
         public array $orphanedLanguageIds = [],
+        public bool $isPageTranslationsList = false,
     ) {}
 }

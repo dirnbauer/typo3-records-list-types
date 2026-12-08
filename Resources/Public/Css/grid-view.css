@@ -1485,6 +1485,10 @@ body:has(.gridview-keyboard-dragging) .gridview-end-dropzone {
     height: 18px;
 }
 
+.gridview-card__translation-flag--orphaned {
+    color: var(--typo3-text-color-warning);
+}
+
 .gridview-card__translation-flag--muted {
     opacity: 0.5;
     filter: grayscale(0.6);

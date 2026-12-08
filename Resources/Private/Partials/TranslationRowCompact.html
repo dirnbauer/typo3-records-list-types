@@ -52,9 +52,16 @@
     <f:comment>Title column — flag first (language is identifiable at a glance),
         then the translated title or a "Not translated" placeholder.</f:comment>
     <td class="compactview-td compactview-td--fixed-left compactview-td--title">
-        <span class="compactview-row__lang-flag" title="{translation.languageTitle}" aria-label="{translation.languageTitle}">
-            <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
-        </span>
+        <f:if condition="{translation.orphanedLanguageWarning}">
+            <span class="compactview-row__lang-flag compactview-row__lang-flag--orphaned" title="{translation.orphanedLanguageWarning}" role="img" aria-label="{translation.orphanedLanguageWarning}">
+                <core:icon identifier="actions-exclamation-triangle" size="small" />
+            </span>
+        </f:if>
+        <f:if condition="{translation.languageFlagIdentifier}">
+            <span class="compactview-row__lang-flag" title="{translation.languageTitle}" aria-label="{translation.languageTitle}">
+                <core:icon identifier="{translation.languageFlagIdentifier}" size="small" />
+            </span>
+        </f:if>
         <f:if condition="{translation.state} == 'translated'">
             <f:then>
                 <f:if condition="{translation.permissions.canEdit}">

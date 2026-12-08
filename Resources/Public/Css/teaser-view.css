@@ -633,6 +633,10 @@ typo3-backend-contextual-record-edit-trigger.teaserview-action {
     height: 1.125rem;
 }
 
+.teaserview-translation-row__flag--orphaned {
+    color: var(--typo3-text-color-warning);
+}
+
 .teaserview-translation-row__flag .icon {
     width: 16px;
     height: 16px;

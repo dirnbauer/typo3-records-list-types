@@ -256,7 +256,7 @@ Configure how each table appears in Grid and Teaser views:
 Record filters and Canvas view
 ==============================
 
-Record filters and the opt-in Beta Canvas view have dedicated configuration
+Record filters and the opt-in Canvas view have dedicated configuration
 chapters:
 
 ..  toctree::

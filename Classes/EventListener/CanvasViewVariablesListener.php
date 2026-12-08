@@ -6,11 +6,14 @@ namespace Webconsulting\RecordsListTypes\EventListener;
 
 use Psr\Http\Message\ServerRequestInterface;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
+use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
+use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Localization\LanguageService;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Pagination\PaginatorInterface;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use Webconsulting\RecordsListTypes\Constants;
 use Webconsulting\RecordsListTypes\Event\ModifyRecordViewVariablesEvent;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasConfigurationService;
@@ -44,6 +47,8 @@ final readonly class CanvasViewVariablesListener
         private UriBuilder $uriBuilder,
         private LanguageServiceFactory $languageServiceFactory,
         private PageAccessResolver $pageAccessResolver,
+        private Context $context,
+        private TcaSchemaFactory $tcaSchemaFactory,
     ) {}
 
     public function __invoke(ModifyRecordViewVariablesEvent $event): void
@@ -110,11 +115,22 @@ final readonly class CanvasViewVariablesListener
                 'notices' => [],
             ];
 
+        $backendUser = $this->getBackendUser();
+        $backendUserId = $backendUser instanceof BackendUserAuthentication
+            ? (int)($backendUser->user['uid'] ?? 0)
+            : 0;
+        $workspaceIdRaw = $this->context->getPropertyFromAspect('workspace', 'id', 0);
+        $inWorkspace = is_numeric($workspaceIdRaw) && (int)$workspaceIdRaw > 0;
+        $versionedTables = $this->resolveVersionedTables($zones);
+
         $event->setVariable('canvas', [
             'config' => [
+                'userId' => $backendUserId,
                 'pageId' => $resolvedPageId ?? 0,
                 'scope' => $scope,
                 'isSingleTable' => $isSingleTable,
+                'inWorkspace' => $inWorkspace,
+                'versionedTables' => $versionedTables,
                 'canArrange' => $layoutState['canArrange'],
                 'hasSavedLayout' => $layoutState['hasSavedLayout'],
                 'saveUrl' => $layoutState['saveUrl'],
@@ -198,9 +214,11 @@ final readonly class CanvasViewVariablesListener
 
                 $paginator = $activeEntry['paginator'] ?? null;
                 if ($paginator instanceof PaginatorInterface) {
-                    $currentPage = $paginator->getCurrentPageNumber();
-                    if ($currentPage > 1) {
-                        $params['pointer'] = (string)$currentPage;
+                    $firstItemIndex = max(0, $paginator->getKeyOfFirstPaginatedItem());
+                    $listItemsPerPage = $this->getCoreSingleTableItemsPerPage($pageId);
+                    $listPage = intdiv($firstItemIndex, $listItemsPerPage) + 1;
+                    if ($listPage > 1) {
+                        $params['pointer'] = (string)$listPage;
                     }
                 }
             }
@@ -359,6 +377,44 @@ final readonly class CanvasViewVariablesListener
         $translated = $languageService->translate($key, self::LABEL_DOMAIN);
 
         return is_string($translated) || $translated instanceof \Stringable ? (string)$translated : '';
+    }
+
+    /**
+     * Core's single-table page size (`mod.web_list.itemsLimitSingleTable`),
+     * matching DatabaseRecordList's default of 100.
+     */
+    private function getCoreSingleTableItemsPerPage(int $pageId): int
+    {
+        $tsConfig = BackendUtility::getPagesTSconfig($pageId);
+        $configured = ArrayUtility::valuePath($tsConfig, ['mod.', 'web_list.', 'itemsLimitSingleTable']);
+        if ($configured !== null && is_numeric($configured)) {
+            return max(1, (int)$configured);
+        }
+
+        return 100;
+    }
+
+    /**
+     * Tables among the rendered zones that support TYPO3 workspace versioning.
+     *
+     * @param list<array<string, mixed>> $zones
+     * @return list<string>
+     */
+    private function resolveVersionedTables(array $zones): array
+    {
+        $versioned = [];
+        foreach ($zones as $zone) {
+            $tableName = ArrayUtility::stringValue($zone['tableName'] ?? null);
+            if ($tableName !== ''
+                && !in_array($tableName, $versioned, true)
+                && $this->tcaSchemaFactory->has($tableName)
+                && $this->tcaSchemaFactory->get($tableName)->isWorkspaceAware()
+            ) {
+                $versioned[] = $tableName;
+            }
+        }
+
+        return $versioned;
     }
 
     private function getBackendUser(): ?BackendUserAuthentication

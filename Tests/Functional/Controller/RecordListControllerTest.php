@@ -21,14 +21,18 @@ use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Http\NormalizedParams;
 use TYPO3\CMS\Core\Http\ServerRequest;
+use TYPO3\CMS\Core\Http\Uri;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Site\Entity\NullSite;
 use TYPO3\CMS\Core\Site\Entity\SiteInterface;
+use TYPO3\CMS\Core\Site\Entity\SiteLanguage;
 use TYPO3\CMS\Core\Type\Bitmask\Permission;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\RecordList\AlternativeDatabaseRecordList;
+use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
+use Webconsulting\RecordsListTypes\Service\RecordTranslationGroupingService;
 use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentContext;
 use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentService;
 
@@ -111,6 +115,116 @@ final class RecordListControllerTest extends FunctionalTestCase
         self::assertSame('Unknown language [ID: 5]', $records[0]['languageTitle'] ?? null);
         self::assertSame('', $records[1]['orphanedLanguageWarning'] ?? null);
         self::assertSame('', $records[2]['orphanedLanguageWarning'] ?? null);
+    }
+
+    #[Test]
+    public function connectedTranslationsAndPageTranslationsInOrphanedLanguagesAreIncludedAndMarked(): void
+    {
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable('tt_content');
+        $connection->insert('tt_content', [
+            'uid' => 500,
+            'pid' => 1,
+            'header' => 'Default Parent',
+            'CType' => 'text',
+            'sys_language_uid' => 0,
+            'l18n_parent' => 0,
+        ]);
+        $connection->insert('tt_content', [
+            'uid' => 501,
+            'pid' => 1,
+            'header' => 'German Translation',
+            'CType' => 'text',
+            'sys_language_uid' => 1,
+            'l18n_parent' => 500,
+        ]);
+        $connection->insert('tt_content', [
+            'uid' => 502,
+            'pid' => 1,
+            'header' => 'French Orphaned Translation',
+            'CType' => 'text',
+            'sys_language_uid' => 2,
+            'l18n_parent' => 500,
+        ]);
+        $connection->insert('tt_content', [
+            'uid' => 503,
+            'pid' => 1,
+            'header' => 'Unconfigured Orphaned Translation',
+            'CType' => 'text',
+            'sys_language_uid' => 5,
+            'l18n_parent' => 500,
+        ]);
+
+        $german = new SiteLanguage(1, 'de_DE.UTF-8', new Uri('https://example.test/de/'), ['title' => 'German', 'flag' => 'flags-de']);
+        $french = new SiteLanguage(2, 'fr_FR.UTF-8', new Uri('https://example.test/fr/'), ['title' => 'French', 'flag' => 'flags-fr']);
+        $site = self::createStub(SiteInterface::class);
+        $site->method('getAvailableLanguages')->willReturn([1 => $german, 2 => $french]);
+
+        $pageContext = new PageContext(
+            pageId: 1,
+            pageRecord: ['uid' => 1, 'title' => 'Test Page'],
+            site: $site,
+            rootLine: [],
+            pageTsConfig: [],
+            selectedLanguageIds: [0, 1],
+            languageInformation: new PageLanguageInformation(1, [], [], [], [], false, []),
+            pagePermissions: new Permission(Permission::ALL),
+        );
+
+        $context = new RecordViewEnrichmentContext($pageContext, 'grid', null, [2, 5]);
+        $groupingService = $this->get(RecordTranslationGroupingService::class);
+        $dataProvider = $this->get(RecordGridDataProvider::class);
+
+        $grouped = $groupingService->groupTranslationsOnRecords([
+            [
+                'uid' => 500,
+                'pid' => 1,
+                'tableName' => 'tt_content',
+                'rawRecord' => ['uid' => 500, 'pid' => 1, 'sys_language_uid' => 0, 'l18n_parent' => 0],
+            ],
+        ], 'tt_content', 1, $dataProvider, $context);
+
+        self::assertCount(1, $grouped);
+        $translations = $grouped[0]['translations'] ?? [];
+        self::assertIsArray($translations);
+        self::assertSame([1, 2, 5], array_column($translations, 'languageId'));
+        self::assertSame('', $translations[0]['orphanedLanguageWarning'] ?? null);
+        self::assertSame('German', $translations[0]['languageTitle'] ?? null);
+        self::assertNotSame('', $translations[1]['orphanedLanguageWarning'] ?? null);
+        self::assertSame('French', $translations[1]['languageTitle'] ?? null);
+        self::assertSame('flags-fr', $translations[1]['languageFlagIdentifier'] ?? null);
+        self::assertSame('Unknown language [ID: 5]', $translations[2]['orphanedLanguageWarning'] ?? null);
+        self::assertSame('Unknown language [ID: 5]', $translations[2]['languageTitle'] ?? null);
+        self::assertSame('', $translations[2]['languageFlagIdentifier'] ?? null);
+
+        // Page translations in orphaned languages are marked when isPageTranslationsList is true,
+        // while ordinary subpages in the main `pages` table are not marked.
+        $enrichmentService = $this->get(RecordViewEnrichmentService::class);
+        $pageTranslationRow = [['uid' => 70, 'rawRecord' => ['uid' => 70, 'pid' => 0, 'l10n_parent' => 1, 'sys_language_uid' => 5]]];
+        $pageTransContext = new RecordViewEnrichmentContext($pageContext, 'grid', null, [5], true);
+        $markedPageTrans = $enrichmentService->enrichRecordsWithLanguageInfo($pageTranslationRow, 'pages', $pageTransContext);
+        self::assertSame('Unknown language [ID: 5]', $markedPageTrans[0]['orphanedLanguageWarning'] ?? null);
+
+        $unmarkedSubpage = $enrichmentService->enrichRecordsWithLanguageInfo($pageTranslationRow, 'pages', $context);
+        self::assertSame('', $unmarkedSubpage[0]['orphanedLanguageWarning'] ?? null);
+
+        // fetchPageTranslationRecords() includes page translations in orphaned languages
+        // even when they are not in selectedLanguageIds.
+        $pagesConnection = $this->get(ConnectionPool::class)->getConnectionForTable('pages');
+        $pagesConnection->insert('pages', [
+            'uid' => 70,
+            'pid' => 0,
+            'l10n_parent' => 1,
+            'sys_language_uid' => 5,
+            'title' => 'Orphaned Page Translation',
+            'doktype' => 1,
+        ]);
+        $controller = $this->get(RecordListController::class);
+        $this->setControllerProperty($controller, 'pageContext', $pageContext);
+        $this->setControllerProperty($controller, 'orphanedLanguageIds', [5]);
+        $fetchMethod = new \ReflectionMethod(RecordListController::class, 'fetchPageTranslationRecords');
+        $fetchedPageTranslations = $fetchMethod->invoke($controller, 1);
+        self::assertIsArray($fetchedPageTranslations);
+        self::assertContains(70, array_column($fetchedPageTranslations, 'uid'));
     }
 
     #[Test]

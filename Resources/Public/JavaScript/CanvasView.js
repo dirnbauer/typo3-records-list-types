@@ -28,6 +28,7 @@ import {
 } from '@webconsulting/records-list-types/canvas/layout.js';
 import {
     RELATION_MODES,
+    clampPoint,
     contentFingerprint,
     countStates,
     createFilter,
@@ -84,8 +85,9 @@ const HEADER_BAND = ZONE_HEADER + ZONE_PADDING;
 /** Where the header box starts below the top of its frame; with its height (60 px in the stylesheet) it ends 8 px above the cards. */
 const HEADER_OFFSET = 4;
 const ZOOM_STEP = 1.2;
-/** A press becomes a drag after this many pixels. */
+/** A press becomes a drag after this many pixels (wider for fingers on touch screens). */
 const DRAG_THRESHOLD = 4;
+const TOUCH_DRAG_THRESHOLD = 8;
 /** A zoom gesture is over when no step followed for this long. */
 const SETTLE_DELAY = 160;
 /** A move is saved this long after it was made, and at once when Arrange mode is left. */
@@ -178,6 +180,7 @@ class CanvasView {
         this.linkPaths = new Map();
         this.filter = createFilter();
         this.filterStates = new Set();
+        this.stateOptions = Array.from(this.el.stateSelect?.querySelectorAll('[data-canvas-state-option]') ?? []);
         this.matchIds = [];
 
         this.arranging = false;
@@ -185,6 +188,9 @@ class CanvasView {
         this.arrangeWanted = false;
         /** A press that may become a pan or a drag. */
         this.press = null;
+        /** Active touch pointers on the surface, for two-finger pinch zoom. */
+        this.touches = new Map();
+        this.pinch = null;
         /** A card or zone picked up with its Move button. */
         this.move = null;
         this.suppressClick = false;
@@ -297,6 +303,7 @@ class CanvasView {
                     || this.lang('labels.no_title', 'No title');
                 const card = {
                     id: cardEl.dataset.cardId,
+                    table: cardEl.dataset.table || '',
                     el: cardEl,
                     zone,
                     h: 0,
@@ -964,7 +971,7 @@ class CanvasView {
     // =========================================================================
 
     storageKey() {
-        return `recordsListTypes.canvas.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
+        return `recordsListTypes.canvas.${this.config.userId ?? 0}.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
     }
 
     readStorage() {
@@ -976,7 +983,7 @@ class CanvasView {
     }
 
     sessionKey() {
-        return `recordsListTypes.canvas.session.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
+        return `recordsListTypes.canvas.session.${this.config.userId ?? 0}.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
     }
 
     /**
@@ -1060,7 +1067,10 @@ class CanvasView {
         }, true);
         this.root.addEventListener('click', event => this.onClick(event));
         this.root.addEventListener('dblclick', event => this.onDoubleClick(event));
-        this.root.addEventListener('keydown', event => this.onKeyDown(event));
+        // Listen on document as well as this.root: Safari/WebKit does not move focus
+        // onto clicked <button> elements, so after clicking a toolbar button focus falls
+        // to document.body and keydown would otherwise never reach this.root.
+        document.addEventListener('keydown', event => this.onKeyDown(event));
         this.root.addEventListener('change', event => this.onChange(event));
         this.root.addEventListener('input', (event) => {
             if (event.target === this.el.filterInput) {
@@ -1069,6 +1079,8 @@ class CanvasView {
         });
         this.root.addEventListener('focusin', event => this.onFocusChange(event));
         this.root.addEventListener('focusout', event => this.onFocusChange(event));
+        // Fallback positioning for "more actions" popovers on engines without CSS Anchor Positioning.
+        this.root.addEventListener('toggle', event => this.onPopoverToggle(event), true);
         // GridViewActions.js reports a hidden or shown record on its card.
         this.root.addEventListener('records-list-types:visibility-changed', event => this.onVisibilityChanged(event));
 
@@ -1077,6 +1089,20 @@ class CanvasView {
         }
         // Not passive: Ctrl/Cmd+wheel, which is also what a trackpad pinch sends, must not zoom the page.
         surface.addEventListener('wheel', event => this.onWheel(event), { passive: false });
+        // Safari macOS fires proprietary gesture events alongside Ctrl+wheel on trackpad pinch;
+        // preventing them keeps Safari from zooming the outer backend viewport.
+        const blockBrowserPinch = (event) => {
+            if (this.interactive) {
+                event.preventDefault();
+            }
+        };
+        surface.addEventListener('gesturestart', blockBrowserPinch, { passive: false });
+        surface.addEventListener('gesturechange', blockBrowserPinch, { passive: false });
+        surface.addEventListener('touchmove', (event) => {
+            if (this.interactive && event.touches.length >= 2) {
+                event.preventDefault();
+            }
+        }, { passive: false });
         surface.addEventListener('pointerdown', event => this.onPointerDown(event));
         // While something is picked up, a press on the canvas or its zoom controls leaves the focus where the
         // move was started: the click places or zooms, and the arrow keys keep moving afterwards.
@@ -1108,7 +1134,7 @@ class CanvasView {
         surface.addEventListener('scroll', () => this.interactive && this.persistSoon(), { passive: true });
         window.addEventListener('pointermove', event => this.onPointerMove(event));
         window.addEventListener('pointerup', event => this.onPointerUp(event));
-        window.addEventListener('pointercancel', () => this.cancelPress());
+        window.addEventListener('pointercancel', event => this.onPointerCancel(event));
         window.addEventListener('beforeunload', () => {
             this.leavingSince = performance.now();
         });
@@ -1284,11 +1310,21 @@ class CanvasView {
     }
 
     onKeyDown(event) {
-        if (!this.interactive || event.defaultPrevented || event.isComposing) {
+        if (!this.interactive || !this.root.isConnected || event.defaultPrevented || event.isComposing) {
             return;
         }
         const target = event.target instanceof Element ? event.target : null;
         if (!target) {
+            return;
+        }
+        const onCanvasOrBody = this.root.contains(target)
+            || target === document.body
+            || target === document.documentElement;
+        if (!onCanvasOrBody) {
+            return;
+        }
+        if ((target === document.body || target === document.documentElement)
+            && document.querySelector('typo3-backend-modal[open], dialog[open], .modal.show')) {
             return;
         }
         if (this.move && target === this.moveHolder() && this.onMoveKey(event)) {
@@ -1373,6 +1409,58 @@ class CanvasView {
         } catch {
             return false;
         }
+    }
+
+    /**
+     * Positions an opened `[popover]` action menu below its button on browsers
+     * without CSS Anchor Positioning (`position-area`), where `inset: auto`
+     * would otherwise place the popover at the viewport corner.
+     */
+    onPopoverToggle(event) {
+        const menu = event.target;
+        if (!(menu instanceof HTMLElement) || !menu.matches('.canvasview-actions .dropdown-menu[popover]')) {
+            return;
+        }
+        const supportsAnchor = typeof window.CSS?.supports === 'function'
+            && window.CSS.supports('position-area: block-end span-inline-end');
+        if (supportsAnchor) {
+            return;
+        }
+        if (event.newState !== 'open') {
+            menu.style.removeProperty('position');
+            menu.style.removeProperty('position-area');
+            menu.style.removeProperty('inset');
+            menu.style.removeProperty('left');
+            menu.style.removeProperty('top');
+            menu.style.removeProperty('right');
+            menu.style.removeProperty('bottom');
+            menu.style.removeProperty('margin');
+            return;
+        }
+        const invoker = menu.id
+            ? this.root.querySelector(`[popovertarget="${window.CSS.escape(menu.id)}"]`)
+            : null;
+        if (!(invoker instanceof Element)) {
+            return;
+        }
+        menu.style.positionArea = 'none';
+        menu.style.position = 'fixed';
+        menu.style.right = 'auto';
+        menu.style.bottom = 'auto';
+        menu.style.margin = '0';
+        const anchor = invoker.getBoundingClientRect();
+        const menuRect = menu.getBoundingClientRect();
+        const margin = 8;
+        let top = anchor.bottom + 2;
+        if (top + menuRect.height > window.innerHeight - margin && anchor.top - menuRect.height - 2 >= margin) {
+            top = anchor.top - menuRect.height - 2;
+        }
+        let left = anchor.left;
+        if (left + menuRect.width > window.innerWidth - margin) {
+            left = Math.max(margin, anchor.right - menuRect.width);
+        }
+        menu.style.left = `${Math.round(Math.max(margin, left))}px`;
+        menu.style.top = `${Math.round(Math.max(margin, top))}px`;
     }
 
     /**
@@ -1461,6 +1549,21 @@ class CanvasView {
         if (!this.interactive || this.onScrollbar(event)) {
             return;
         }
+        if (event.pointerType === 'touch') {
+            this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (this.touches.size === 2) {
+                this.cancelPress();
+                const points = Array.from(this.touches.values());
+                this.pinch = {
+                    distance: Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y),
+                };
+                return;
+            }
+            if (this.touches.size > 2) {
+                this.pinch = null;
+                return;
+            }
+        }
         // A press whose end never arrived (the pointer was released outside the window) is over now.
         this.cancelPress();
         const target = event.target instanceof Element ? event.target : null;
@@ -1469,6 +1572,7 @@ class CanvasView {
         }
         const press = {
             pointerId: event.pointerId,
+            pointerType: event.pointerType,
             x: event.clientX,
             y: event.clientY,
             lastX: event.clientX,
@@ -1509,11 +1613,27 @@ class CanvasView {
     }
 
     onPointerMove(event) {
+        if (event.pointerType === 'touch' && this.touches.has(event.pointerId)) {
+            this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (this.pinch && this.touches.size === 2) {
+                const [first, second] = Array.from(this.touches.values());
+                const distance = Math.hypot(second.x - first.x, second.y - first.y);
+                if (this.pinch.distance > 0 && distance > 0) {
+                    const rect = this.el.surface.getBoundingClientRect();
+                    this.zoomBy(distance / this.pinch.distance, {
+                        x: (first.x + second.x) / 2 - rect.left - this.el.surface.clientLeft,
+                        y: (first.y + second.y) / 2 - rect.top - this.el.surface.clientTop,
+                    });
+                }
+                this.pinch.distance = distance;
+                return;
+            }
+        }
         const press = this.press;
         if (!press || event.pointerId !== press.pointerId) {
             return;
         }
-        if (event.buttons === 0) {
+        if (event.pointerType === 'mouse' && event.buttons === 0) {
             // The button is up although no "up" arrived.
             this.endPress(press.active && press.kind !== 'pan');
             return;
@@ -1521,7 +1641,8 @@ class CanvasView {
         press.lastX = event.clientX;
         press.lastY = event.clientY;
         if (!press.active) {
-            if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD) {
+            const threshold = press.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD;
+            if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < threshold) {
                 return;
             }
             this.activatePress(press);
@@ -1588,6 +1709,12 @@ class CanvasView {
     }
 
     onPointerUp(event) {
+        if (event.pointerType === 'touch') {
+            this.touches.delete(event.pointerId);
+            if (this.touches.size < 2) {
+                this.pinch = null;
+            }
+        }
         const press = this.press;
         if (!press || event.pointerId !== press.pointerId) {
             return;
@@ -1596,6 +1723,16 @@ class CanvasView {
             this.dragStep(press);
         }
         this.endPress(true);
+    }
+
+    onPointerCancel(event) {
+        if (event?.pointerType === 'touch') {
+            this.touches.delete(event.pointerId);
+            if (this.touches.size < 2) {
+                this.pinch = null;
+            }
+        }
+        this.cancelPress();
     }
 
     /** A press that was interrupted (pointer cancelled, mode left): a drag goes back to where it started. */
@@ -1792,6 +1929,7 @@ class CanvasView {
             return;
         }
         const previous = card.state;
+        const wasWorkspace = card.workspace;
         card.state = stateAfterToggle(Boolean(event.detail?.hidden), card.stateWhenShown);
         card.el.dataset.state = card.state;
         card.el.classList.toggle('canvasview-card--hidden', card.state === 'hidden');
@@ -1809,19 +1947,49 @@ class CanvasView {
             badge.className = `canvasview-badge canvasview-badge--${card.state}`;
             badge.textContent = this.stateLabel(card.state);
         }
+
+        const becomesWorkspace = !wasWorkspace
+            && Boolean(this.config.inWorkspace)
+            && Array.isArray(this.config.versionedTables)
+            && this.config.versionedTables.includes(card.table);
+        if (becomesWorkspace) {
+            card.workspace = true;
+            card.el.dataset.workspace = 'changed';
+            if (holder && !holder.querySelector('.canvasview-badge--workspace')) {
+                const wsBadge = document.createElement('span');
+                const wsLabel = this.lang('workspace.state.changed', 'Changed');
+                const wsPrefix = this.lang('workspace.state.title', 'Workspace state');
+                wsBadge.className = 'canvasview-badge canvasview-badge--workspace';
+                wsBadge.title = `${wsPrefix}: ${wsLabel}`;
+                wsBadge.textContent = wsLabel;
+                const stateBadge = holder.querySelector('[data-canvas-state-badge]');
+                if (stateBadge) {
+                    stateBadge.after(wsBadge);
+                } else {
+                    holder.prepend(wsBadge);
+                }
+            }
+        }
         if (card.id === this.selectedId) {
             this.syncSelectionBadges(card);
         }
 
-        // The summary of the table: one record leaves a state, one joins another.
-        if (card.zone.summary && previous !== card.state) {
+        // The summary of the table: one record leaves a state, one joins another
+        // (and in a workspace, a newly versioned record joins the workspace count).
+        if (card.zone.summary && (previous !== card.state || becomesWorkspace)) {
             let any = false;
             for (const item of card.zone.summary.querySelectorAll('[data-canvas-summary-state]')) {
                 const counter = item.querySelector('[data-canvas-summary-count]');
                 let count = Number.parseInt(counter?.textContent ?? '0', 10) || 0;
-                if (item.dataset.canvasSummaryState === previous) {
-                    count = Math.max(0, count - 1);
-                } else if (item.dataset.canvasSummaryState === card.state) {
+                const summaryState = item.dataset.canvasSummaryState;
+                if (previous !== card.state) {
+                    if (summaryState === previous) {
+                        count = Math.max(0, count - 1);
+                    } else if (summaryState === card.state) {
+                        count += 1;
+                    }
+                }
+                if (becomesWorkspace && summaryState === 'workspace') {
                     count += 1;
                 }
                 if (counter) {
@@ -1855,11 +2023,16 @@ class CanvasView {
     // Quick filter
     // =========================================================================
 
-    /** The number of loaded cards per state option/chip; states without cards are hidden. */
+    /**
+     * The number of loaded cards per state option/chip; states without cards are
+     * removed from `<select>` (Safari/WebKit ignores `hidden` on `<option>`).
+     */
     updateStateCounts() {
         const counts = countStates(this.records());
         if (this.el.stateSelect) {
-            for (const option of this.el.stateSelect.querySelectorAll('[data-canvas-state-option]')) {
+            const selectedValue = this.el.stateSelect.value;
+            const visibleOptions = [];
+            for (const option of this.stateOptions) {
                 const state = option.dataset.canvasStateOption;
                 const count = counts[state] ?? 0;
                 const base = option.dataset.label || option.textContent.trim();
@@ -1868,7 +2041,13 @@ class CanvasView {
                 const hide = count === 0 && !this.filterStates.has(state);
                 option.hidden = hide;
                 option.disabled = hide;
+                if (!hide) {
+                    visibleOptions.push(option);
+                }
             }
+            const allOption = this.el.stateSelect.querySelector('option[value=""]');
+            this.el.stateSelect.replaceChildren(...(allOption ? [allOption] : []), ...visibleOptions);
+            this.el.stateSelect.value = visibleOptions.some(option => option.value === selectedValue) ? selectedValue : '';
         }
         for (const chip of this.root.querySelectorAll('[data-canvas-state]')) {
             const state = chip.dataset.canvasState;
@@ -2106,6 +2285,11 @@ class CanvasView {
         }
         if (this.el.arrange) {
             this.el.arrange.setAttribute('aria-pressed', String(this.arranging));
+            if (tooSmall) {
+                this.el.arrange.setAttribute('aria-describedby', 'canvasview-arrange-hint');
+            } else {
+                this.el.arrange.removeAttribute('aria-describedby');
+            }
             if (!this.arranging && tooSmall) {
                 this.el.arrange.setAttribute('aria-disabled', 'true');
                 this.el.arrange.title = this.lang('canvas.arrange.hint', 'Zoom to 75% or more to move cards and tables.');
@@ -2432,10 +2616,11 @@ class CanvasView {
     commitArrangement() {
         for (const card of this.records()) {
             const position = this.positions[card.id];
+            const clamped = clampPoint([position.x, position.y]);
             const saved = this.saved[card.id];
-            if (!saved || saved[0] !== position.x || saved[1] !== position.y) {
-                journalCommit(this.journal, card.id, [position.x, position.y], saved);
-                this.saved[card.id] = [position.x, position.y];
+            if (!saved || saved[0] !== clamped[0] || saved[1] !== clamped[1]) {
+                journalCommit(this.journal, card.id, clamped, saved);
+                this.saved[card.id] = clamped;
                 this.unsaved.add(card.id);
             }
         }
@@ -2447,7 +2632,7 @@ class CanvasView {
     }
 
     journalKey() {
-        return `recordsListTypes.canvas.journal.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
+        return `recordsListTypes.canvas.journal.${this.config.userId ?? 0}.${this.config.pageId ?? 0}.${this.config.scope ?? '*'}`;
     }
 
     writeJournal(journal = this.journal) {
