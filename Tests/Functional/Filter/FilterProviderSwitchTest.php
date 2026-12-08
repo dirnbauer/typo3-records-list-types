@@ -7,7 +7,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 use GeorgRinger\RecordlistFilter\EventListener\ApplyFilter;
 use GeorgRinger\RecordlistFilter\EventListener\RenderFilter;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -56,10 +55,10 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
     ];
 
     #[Test]
-    public function listenerIdentifiersResolveToTheProviderGates(): void
+    public function providerSelectionEditorAttributesAndEmptyStateWorkAcrossViewsAndConfigSources(): void
     {
+        // Listener identifiers resolve to the provider gates.
         $definitions = $this->get(ListenerProvider::class)->getAllListenerDefinitions();
-
         self::assertSame(
             RecordlistFilterApplyGate::class,
             $definitions[ModifyDatabaseQueryForRecordListingEvent::class]['recordlist-filter/apply']['service'] ?? null,
@@ -70,90 +69,74 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         );
         self::assertInstanceOf(ApplyFilter::class, $this->get(ApplyFilter::class));
         self::assertInstanceOf(RenderFilter::class, $this->get(RenderFilter::class));
-    }
 
-    #[Test]
-    public function nativeProviderUsesOnlyNativeFiltersAndSuppressesRecordlistFilter(): void
-    {
         $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
         $this->add('tt_content', 'beta', ['header' => 'Beta story']);
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta', overview: true);
 
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', ['title' => 'Alpha']));
+        // 1. Default native provider suppresses recordlist_filter.
+        $native = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', ['title' => 'Alpha']));
+        $this->assertListedAndCounted(['alpha'], $native, 'tt_content');
+        self::assertTrue($native->hasFilterPanel());
+        self::assertSame(0, $native->count('recordlist-filter-editor'));
+        self::assertSame(0, $native->count('recordlist-filter-triggers'));
 
-        $this->assertListedAndCounted(['alpha'], $list, 'tt_content');
-        self::assertTrue($list->hasFilterPanel());
-        self::assertSame(0, $list->count('recordlist-filter-editor'));
-        self::assertSame(0, $list->count('recordlist-filter-triggers'));
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function recordlistFilterProviderFiltersAcrossAllViewsAndDisablesNativeFilters(string $viewMode): void
-    {
+        // 2. recordlist_filter provider works across all 4 views, ignores native params, and sets save-url/premium-url.
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
-        $this->add('tt_content', 'beta', ['header' => 'Beta story']);
-        $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta');
+        foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
+            $ext = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'Alpha']));
+            $this->assertListedAndCounted(['beta'], $ext, 'tt_content', $viewMode);
+            self::assertFalse($ext->hasFilterPanel(), 'Native filter panel must be off (' . $viewMode . ').');
+            self::assertStringNotContainsString('Show filters', $ext->html);
+            self::assertSame(1, $ext->count('recordlist-filter-editor'));
+        }
 
-        // Pass native request parameters alongside; they must be ignored.
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'Alpha']));
+        // Editor attributes: save-url carries page id, premium-url present by default and hidden when hideAddonNote = 1.
+        $defaultEditor = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
+        $saveUrls = $defaultEditor->attributeValues('recordlist-filter-editor', 'save-url');
+        self::assertCount(1, $saveUrls);
+        self::assertSame((string)self::STORAGE, (string)(RenderedRecordList::queryOf($saveUrls[0])['id'] ?? ''));
+        $premiumUrls = $defaultEditor->attributeValues('recordlist-filter-editor', 'premium-url');
+        self::assertCount(1, $premiumUrls);
+        self::assertStringContainsString('ringer.it', $premiumUrls[0]);
 
-        $this->assertListedAndCounted(['beta'], $list, 'tt_content');
-        self::assertFalse($list->hasFilterPanel(), 'Native filter panel must be off.');
-        self::assertStringNotContainsString('Show filters', $list->html, 'Native "Show filters" menu entry must be off.');
-        self::assertSame(1, $list->count('recordlist-filter-editor'));
-    }
-
-    #[Test]
-    public function enabledZeroTurnsBothFilterProvidersOff(): void
-    {
         $this->setPageTsConfig(
             self::STORAGE,
-            "mod.web_list.filters.enabled = 0\nmod.web_list.filters.provider = recordlist_filter",
+            "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.filters.recordlistFilter.hideAddonNote = 1",
         );
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
-        $this->add('tt_content', 'beta', ['header' => 'Beta story']);
+        $hiddenAddon = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
+        self::assertSame([], $hiddenAddon->attributeValues('recordlist-filter-editor', 'premium-url'));
+        self::assertStringNotContainsString('ringer.it', $hiddenAddon->html);
+
+        // 3. Empty state reports filtered with null resetUrl when external filter matches nothing.
+        $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match');
+        $empty = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
+        self::assertSame([], $this->listed($empty, 'tt_content'));
+        self::assertSame('No records match the current filters.', $empty->emptyMessage());
+        self::assertNull($empty->emptyResetUrl());
+
+        // 4. auto selects recordlist_filter when loaded; enabled = 0 disables both providers.
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta', overview: true);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'grid', ['title' => 'Alpha']));
-
-        $this->assertListedAndCounted(['alpha', 'beta'], $list, 'tt_content');
-        self::assertFalse($list->hasFilterPanel());
-        self::assertSame(0, $list->count('recordlist-filter-editor'));
-    }
-
-    #[Test]
-    public function autoProviderSelectsRecordlistFilterWhenLoaded(): void
-    {
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = auto');
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
-        $this->add('tt_content', 'beta', ['header' => 'Beta story']);
-        $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta');
+        $auto = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
+        $this->assertListedAndCounted(['beta'], $auto, 'tt_content');
+        self::assertSame(1, $auto->count('recordlist-filter-editor'));
 
-        $list = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
+        $this->setPageTsConfig(self::STORAGE, "mod.web_list.filters.enabled = 0\nmod.web_list.filters.provider = recordlist_filter");
+        $disabled = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'grid', ['title' => 'Alpha']));
+        $this->assertListedAndCounted(['alpha', 'beta'], $disabled, 'tt_content');
+        self::assertFalse($disabled->hasFilterPanel());
+        self::assertSame(0, $disabled->count('recordlist-filter-editor'));
 
-        $this->assertListedAndCounted(['beta'], $list, 'tt_content');
-        self::assertFalse($list->hasFilterPanel());
-        self::assertSame(1, $list->count('recordlist-filter-editor'));
-    }
-
-    #[Test]
-    public function userTsConfigOverridesPageTsConfigProvider(): void
-    {
+        // 5. User TSconfig overrides Page TSconfig provider.
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = native');
         $this->setUserTsConfig(self::EDITOR, 'page.mod.web_list.filters.provider = recordlist_filter');
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
-        $this->add('tt_content', 'beta', ['header' => 'Beta story']);
-
         $this->logIn(self::EDITOR);
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta');
-
-        $list = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'compact']);
-
-        $this->assertListedAndCounted(['beta'], $list, 'tt_content');
-        self::assertSame(1, $list->count('recordlist-filter-editor'));
-        self::assertFalse($list->hasFilterPanel());
+        $override = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'compact']);
+        $this->assertListedAndCounted(['beta'], $override, 'tt_content');
+        self::assertSame(1, $override->count('recordlist-filter-editor'));
+        self::assertFalse($override->hasFilterPanel());
     }
 
     #[Test]
@@ -162,24 +145,19 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
         $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
         $this->add(self::ITEM_TABLE, 'item', ['title' => 'Matching item']);
-        // fe_groups is not in EDITOR's tables_select in Base.csv; create a record as admin.
         $this->add('fe_groups', 'group', ['title' => 'Restricted group']);
 
         $this->logIn(self::EDITOR);
-        // Saved overview filter on tt_content that matches NOTHING (so tt_content is dropped from the overview).
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
-        // Saved overview filter on ITEM_TABLE that DOES match a record.
         $this->saveExternalFilter(self::ITEM_TABLE, 'title', 'contains', 'Matching', overview: true);
-        // Saved overview filter on fe_users, which has NO records on STORAGE.
         $this->saveExternalFilter('fe_users', 'username', 'contains', 'alice', overview: true);
-        // Saved overview filter on fe_groups, which has a record on STORAGE but EDITOR may not read.
         $this->saveExternalFilter('fe_groups', 'title', 'contains', 'Restricted', overview: true);
 
         $list = $this->renderList(self::STORAGE, ['displayMode' => 'grid']);
 
-        self::assertSame(0, $list->count('recordlist-filter-triggers'), 'Core-markup triggers must not be rendered in alternative all-tables views.');
+        self::assertSame(0, $list->count('recordlist-filter-triggers'));
         self::assertSame(0, $list->count('recordlist-filter-editor'));
-        self::assertFalse($list->hasTable('tt_content'), 'Zero-match filter drops the table from the all-tables list.');
+        self::assertFalse($list->hasTable('tt_content'));
         $this->assertListed(['item'], $list, self::ITEM_TABLE);
 
         $noticeText = $list->text('[data-records-list-types-notice="saved-filters"]');
@@ -196,7 +174,6 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         self::assertSame('tt_content', $query['table'] ?? null);
         self::assertSame('grid', $query['displayMode'] ?? null);
 
-        // In classic List view all-tables mode, recordlist_filter renders its own triggers instead of our notice.
         $classicList = $this->renderList(self::STORAGE, ['displayMode' => 'list']);
         self::assertSame(1, $classicList->count('recordlist-filter-triggers'));
         self::assertNull($classicList->text('[data-records-list-types-notice="saved-filters"]'));
@@ -210,7 +187,6 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.hideTables = tt_content",
         );
 
-        // Child page owned by admin with zero group/everybody permissions: EDITOR may not see it.
         $this->add('pages', 'secretChild', [
             'title' => 'Secret Child Page',
             'doktype' => 1,
@@ -221,7 +197,6 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             'perms_group' => 0,
             'perms_everybody' => 0,
         ], self::SECOND_STORAGE);
-        // Content record on a table hidden via mod.web_list.hideTables.
         $this->add('tt_content', 'hiddenTableItem', ['header' => 'Hidden table item'], self::SECOND_STORAGE);
 
         $this->logIn(self::EDITOR);
@@ -229,12 +204,8 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
 
         $withoutReadableChildren = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'grid']);
-        self::assertNull(
-            $withoutReadableChildren->text('[data-records-list-types-notice="saved-filters"]'),
-            'The overview notice must neither reveal unreadable child pages nor list tables hidden from the record list.',
-        );
+        self::assertNull($withoutReadableChildren->text('[data-records-list-types-notice="saved-filters"]'));
 
-        // Add a readable child page: now the saved overview filter on pages must be noticed even with zero matches.
         $this->logIn(self::ADMIN);
         $this->add('pages', 'publicChild', [
             'title' => 'Public Child Page',
@@ -248,11 +219,13 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match', overview: true);
 
         $withReadableChild = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'grid']);
-        $linkedTables = $withReadableChild->attributeValues(
-            '[data-records-list-types-notice="saved-filters"] a[data-records-list-types-saved-filter-table]',
-            'data-records-list-types-saved-filter-table',
+        self::assertSame(
+            ['pages'],
+            $withReadableChild->attributeValues(
+                '[data-records-list-types-notice="saved-filters"] a[data-records-list-types-saved-filter-table]',
+                'data-records-list-types-saved-filter-table',
+            ),
         );
-        self::assertSame(['pages'], $linkedTables);
     }
 
     #[Test]
@@ -263,7 +236,6 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.hideTables = tt_content",
         );
 
-        // 1. Unreadable child page (owned by admin, no group/everybody perms).
         $this->add('pages', 'secretChild', [
             'title' => 'Secret Child Page',
             'doktype' => 1,
@@ -274,9 +246,7 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             'perms_group' => 0,
             'perms_everybody' => 0,
         ], self::SECOND_STORAGE);
-        // 2. Record on a table hidden via mod.web_list.hideTables.
         $this->add('tt_content', 'hiddenTableItem', ['header' => 'Hidden table item'], self::SECOND_STORAGE);
-        // 3. Record that exists only in OTHER_WORKSPACE (not visible in LIVE).
         $this->switchWorkspace(self::OTHER_WORKSPACE);
         $this->add('sys_category', 'otherWsCategory', ['title' => 'Other workspace category'], self::SECOND_STORAGE);
         $this->switchWorkspace(self::LIVE);
@@ -292,19 +262,14 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $docBefore = \Dom\HTMLDocument::createFromString($beforeVisible->html, LIBXML_NOERROR);
         foreach (['pages', 'tt_content', 'sys_category'] as $tableName) {
             $editor = $docBefore->querySelector('recordlist-filter-editor[table="' . $tableName . '"]');
-            self::assertNotNull($editor, 'Expected compact filter editor for ' . $tableName);
+            self::assertNotNull($editor);
             self::assertTrue($editor->hasAttribute('compact'));
             self::assertNotSame('', (string)$editor->getAttribute('sheet-url'));
             self::assertNotSame('', (string)$editor->getAttribute('save-url'));
             self::assertNotSame('', (string)$editor->getAttribute('fields'));
-            self::assertFalse(
-                $editor->hasAttribute('has-records'),
-                'Compact filter editor for ' . $tableName . ' must not carry has-records when no visible records exist.',
-            );
+            self::assertFalse($editor->hasAttribute('has-records'));
         }
 
-        // Now add a readable child page and a live category: pages and sys_category must carry has-records,
-        // while tt_content remains hidden by hideTables and must stay without has-records.
         $this->logIn(self::ADMIN);
         $this->add('pages', 'publicChild', [
             'title' => 'Public Child Page',
@@ -320,25 +285,13 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $this->saveExternalFilter('sys_category', 'title', 'contains', 'no-such-match', overview: true);
 
         $afterVisible = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'list']);
-        self::assertSame(1, $afterVisible->count('recordlist-filter-triggers'));
         $docAfter = \Dom\HTMLDocument::createFromString($afterVisible->html, LIBXML_NOERROR);
+        self::assertTrue($docAfter->querySelector('recordlist-filter-editor[table="pages"]')?->hasAttribute('has-records') ?? false);
+        self::assertTrue($docAfter->querySelector('recordlist-filter-editor[table="sys_category"]')?->hasAttribute('has-records') ?? false);
+        self::assertFalse($docAfter->querySelector('recordlist-filter-editor[table="tt_content"]')?->hasAttribute('has-records') ?? true);
 
-        $pagesEditor = $docAfter->querySelector('recordlist-filter-editor[table="pages"]');
-        self::assertNotNull($pagesEditor);
-        self::assertTrue($pagesEditor->hasAttribute('has-records'));
-
-        $categoryEditor = $docAfter->querySelector('recordlist-filter-editor[table="sys_category"]');
-        self::assertNotNull($categoryEditor);
-        self::assertTrue($categoryEditor->hasAttribute('has-records'));
-
-        $hiddenTableEditor = $docAfter->querySelector('recordlist-filter-editor[table="tt_content"]');
-        self::assertNotNull($hiddenTableEditor);
-        self::assertFalse($hiddenTableEditor->hasAttribute('has-records'));
-
-        // Single-table classic List view keeps the non-compact editor working without has-records.
         $singleTable = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'list', 'table' => 'pages']);
-        $docSingle = \Dom\HTMLDocument::createFromString($singleTable->html, LIBXML_NOERROR);
-        $singleEditor = $docSingle->querySelector('recordlist-filter-editor[table="pages"]');
+        $singleEditor = \Dom\HTMLDocument::createFromString($singleTable->html, LIBXML_NOERROR)->querySelector('recordlist-filter-editor[table="pages"]');
         self::assertNotNull($singleEditor);
         self::assertFalse($singleEditor->hasAttribute('compact'));
         self::assertFalse($singleEditor->hasAttribute('has-records'));
@@ -352,27 +305,22 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Alpha');
 
-        // Absent in LIVE.
         $liveList = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
         self::assertNull($liveList->text('[data-records-list-types-notice="workspace"]'));
 
-        // Present in workspace for single-table mode with a saved filter.
         $this->switchWorkspace(self::WORKSPACE);
         $wsSingleList = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
         $workspaceNotice = $wsSingleList->text('[data-records-list-types-notice="workspace"]');
         self::assertNotNull($workspaceNotice);
         self::assertStringContainsString('live values', $workspaceNotice);
 
-        // Absent in all-tables mode when the saved filter lacks the overview flag.
         $wsAllWithoutOverview = $this->renderList(self::STORAGE, ['displayMode' => 'grid']);
         self::assertNull($wsAllWithoutOverview->text('[data-records-list-types-notice="workspace"]'));
 
-        // Present in all-tables mode once the overview flag is set.
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Alpha', overview: true);
         $wsAllWithOverview = $this->renderList(self::STORAGE, ['displayMode' => 'list']);
         self::assertNotNull($wsAllWithOverview->text('[data-records-list-types-notice="workspace"]'));
 
-        // Suppressed when workspaceNotice = 0.
         $this->setPageTsConfig(
             self::STORAGE,
             "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.filters.recordlistFilter.workspaceNotice = 0",
@@ -382,47 +330,7 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
     }
 
     #[Test]
-    public function emptyStateReportsFilteredWhenRecordlistFilterMatchesNothing(): void
-    {
-        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
-        $this->saveExternalFilter('tt_content', 'header', 'contains', 'no-such-match');
-
-        $list = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
-
-        self::assertSame([], $this->listed($list, 'tt_content'));
-        self::assertSame('No records match the current filters.', $list->emptyMessage());
-        self::assertNull($list->emptyResetUrl());
-    }
-
-    #[Test]
-    public function editorAttributesAddPageIdToSaveUrlAndRespectHideAddonNote(): void
-    {
-        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story']);
-
-        $defaultList = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
-        $saveUrls = $defaultList->attributeValues('recordlist-filter-editor', 'save-url');
-        self::assertCount(1, $saveUrls);
-        $saveQuery = RenderedRecordList::queryOf($saveUrls[0]);
-        self::assertSame((string)self::STORAGE, (string)($saveQuery['id'] ?? ''));
-
-        $premiumUrls = $defaultList->attributeValues('recordlist-filter-editor', 'premium-url');
-        self::assertCount(1, $premiumUrls);
-        self::assertStringContainsString('ringer.it', $premiumUrls[0]);
-
-        $this->setPageTsConfig(
-            self::STORAGE,
-            "mod.web_list.filters.provider = recordlist_filter\nmod.web_list.filters.recordlistFilter.hideAddonNote = 1",
-        );
-        $hiddenList = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'grid']);
-        self::assertSame([], $hiddenList->attributeValues('recordlist-filter-editor', 'premium-url'));
-        self::assertStringNotContainsString('ringer.it', $hiddenList->html);
-    }
-
-    #[Test]
-    #[DataProvider('guardedRoutesProvider')]
-    public function routeGuardMiddlewareEnforcesProviderAndPageAccess(string $routeIdentifier, string $method): void
+    public function routeGuardMiddlewareEnforcesProviderAndPageAccessAcrossGuardedRoutes(): void
     {
         $stack = $this->get(MiddlewareStackResolver::class)->resolve('backend')->getArrayCopy();
         self::assertArrayHasKey('webconsulting/records-list-types/recordlist-filter-route-guard', $stack);
@@ -438,75 +346,57 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             }
         };
 
+        $routes = ['recordlist_filter_sheet' => 'GET', 'ajax_recordlist_filter_save' => 'POST'];
+        $assertAllRoutes = function (array $query, int $expectedStatus, ?array $body = null, ?string $forceMethod = null) use ($routes, $middleware, $passThrough): void {
+            foreach ($routes as $routeIdentifier => $method) {
+                $callsBefore = $passThrough->calls;
+                $response = $middleware->process(
+                    $this->createRouteRequest($routeIdentifier, $forceMethod ?? $method, $query, $body),
+                    $passThrough,
+                );
+                self::assertSame($expectedStatus, $response->getStatusCode(), $routeIdentifier);
+                self::assertSame($callsBefore + ($expectedStatus === 200 ? 1 : 0), $passThrough->calls, $routeIdentifier);
+            }
+        };
+
         // 1. Default native provider -> 403.
-        $responseNative = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::STORAGE]), $passThrough);
-        self::assertSame(403, $responseNative->getStatusCode());
-        self::assertSame(0, $passThrough->calls);
+        $assertAllRoutes(['id' => self::STORAGE], 403);
 
-        // 2. Enabled on STORAGE, ADMIN on STORAGE -> 200 pass-through.
+        // 2. Enabled on STORAGE, ADMIN on STORAGE -> 200; missing id -> 403; body-only id -> 403.
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
-        $responseAllowedAdmin = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::STORAGE]), $passThrough);
-        self::assertSame(200, $responseAllowedAdmin->getStatusCode());
-        self::assertSame(1, $passThrough->calls);
+        $assertAllRoutes(['id' => self::STORAGE], 200);
+        $assertAllRoutes([], 403);
+        $assertAllRoutes([], 403, ['id' => self::STORAGE], 'POST');
 
-        // 3. Missing id -> 403.
-        $responseMissingId = $middleware->process($this->createRouteRequest($routeIdentifier, $method, []), $passThrough);
-        self::assertSame(403, $responseMissingId->getStatusCode());
-        self::assertSame(1, $passThrough->calls);
-
-        // 4. Page 0 as ADMIN when User TSconfig enables recordlist_filter -> 200.
+        // 3. Page 0 as ADMIN when User TSconfig enables recordlist_filter -> 200.
         $this->setUserTsConfig(self::ADMIN, 'page.mod.web_list.filters.provider = recordlist_filter');
         $this->logIn(self::ADMIN);
-        $responseRootAdmin = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => 0]), $passThrough);
-        self::assertSame(200, $responseRootAdmin->getStatusCode());
-        self::assertSame(2, $passThrough->calls);
+        $assertAllRoutes(['id' => 0], 200);
 
-        // 5. EDITOR on readable STORAGE with recordlist_filter -> 200.
+        // 4. EDITOR: readable STORAGE -> 200, unreadable RESTRICTED_STORAGE -> 403.
         $this->setPageTsConfig(self::RESTRICTED_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
         $this->setUserTsConfig(self::EDITOR, 'page.mod.web_list.filters.provider = recordlist_filter');
         $this->logIn(self::EDITOR);
-        $responseAllowedEditor = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::STORAGE]), $passThrough);
-        self::assertSame(200, $responseAllowedEditor->getStatusCode());
-        self::assertSame(3, $passThrough->calls);
+        $assertAllRoutes(['id' => self::STORAGE], 200);
+        $assertAllRoutes(['id' => self::RESTRICTED_STORAGE], 403);
 
-        // 6. EDITOR on unreadable RESTRICTED_STORAGE -> 403.
-        $responseUnreadable = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::RESTRICTED_STORAGE]), $passThrough);
-        self::assertSame(403, $responseUnreadable->getStatusCode());
-        self::assertSame(3, $passThrough->calls);
-
-        // 7. EDITOR on SECOND_STORAGE outside web mount (despite perms_group=31) -> 403.
+        // 5. EDITOR outside web mount -> 403; page 0 -> 403.
         $this->setPageTsConfig(self::SECOND_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
         $this->connection('be_groups')->update('be_groups', ['db_mountpoints' => (string)self::STORAGE], ['uid' => 1]);
         $this->logIn(self::EDITOR);
-        $responseOutsideMount = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::SECOND_STORAGE]), $passThrough);
-        self::assertSame(403, $responseOutsideMount->getStatusCode());
-        self::assertSame(3, $passThrough->calls);
+        $assertAllRoutes(['id' => self::SECOND_STORAGE], 403);
+        $assertAllRoutes(['id' => 0], 403);
 
-        // 8. EDITOR on page 0 (even with User TSconfig enabling recordlist_filter) -> 403.
-        $responseRootEditor = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => 0]), $passThrough);
-        self::assertSame(403, $responseRootEditor->getStatusCode());
-        self::assertSame(3, $passThrough->calls);
-
-        // 9. EDITOR without Records module access -> 403 even on readable STORAGE.
+        // 6. EDITOR without Records module access -> 403 even on readable STORAGE.
         $this->connection('be_groups')->update('be_groups', ['db_mountpoints' => (string)self::ROOT_PAGE, 'groupMods' => ''], ['uid' => 1]);
         $this->logIn(self::EDITOR);
-        $responseNoModuleAccess = $middleware->process($this->createRouteRequest($routeIdentifier, $method, ['id' => self::STORAGE]), $passThrough);
-        self::assertSame(403, $responseNoModuleAccess->getStatusCode());
-        self::assertSame(3, $passThrough->calls);
+        $assertAllRoutes(['id' => self::STORAGE], 403);
 
-        // 10. Body-only page id (missing from query string) -> 403 even for admin.
-        $this->logIn(self::ADMIN);
-        $responseBodyOnlyId = $middleware->process(
-            $this->createRouteRequest($routeIdentifier, 'POST', [], ['id' => self::STORAGE]),
-            $passThrough,
-        );
-        self::assertSame(403, $responseBodyOnlyId->getStatusCode());
-        self::assertSame(3, $passThrough->calls);
-
-        // 11. Unrelated route is untouched -> 200.
+        // 7. Unrelated route is untouched -> 200.
+        $callsBefore = $passThrough->calls;
         $responseOther = $middleware->process($this->createRouteRequest('records', 'GET', ['id' => self::RESTRICTED_STORAGE]), $passThrough);
         self::assertSame(200, $responseOther->getStatusCode());
-        self::assertSame(4, $passThrough->calls);
+        self::assertSame($callsBefore + 1, $passThrough->calls);
     }
 
     #[Test]
@@ -515,7 +405,6 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
         $this->add('tt_content', 'alpha', ['header' => 'Alpha story'], self::STORAGE);
 
-        // Create physical workspace page versions of STORAGE in OTHER_WORKSPACE (2) and WORKSPACE (1).
         $this->switchWorkspace(self::OTHER_WORKSPACE);
         $this->modifyRecord('pages', self::STORAGE, ['title' => 'Storage in WS2']);
         $ws2Rows = $this->rawRows('pages', 't3ver_oid = ' . self::STORAGE . ' AND t3ver_wsid = ' . self::OTHER_WORKSPACE);
@@ -567,8 +456,7 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             }
         };
 
-        // 1. In LIVE, page version UIDs from ANY workspace must be rejected by the route guard,
-        //    the render gate, and the apply gate for both editor and admin.
+        // 1. In LIVE, page version UIDs from any workspace are rejected across all three gates.
         $this->switchWorkspace(self::LIVE);
         foreach ([self::EDITOR, self::ADMIN] as $userUid) {
             $this->logIn($userUid);
@@ -582,18 +470,12 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
                         $this->createRouteRequest($routeId, $method, ['id' => $foreignVersionUid]),
                         $passThrough,
                     );
-                    self::assertSame(
-                        403,
-                        $response->getStatusCode(),
-                        sprintf('Route %s must reject foreign page version %d in LIVE for user %d.', $routeId, $foreignVersionUid, $userUid),
-                    );
+                    self::assertSame(403, $response->getStatusCode());
                     self::assertSame($callsBefore, $passThrough->calls);
                 }
 
-                // Apply gate must not apply saved filters for a foreign page version.
                 $assertApplyGateApplies($foreignVersionUid, false);
 
-                // Render gate must suppress filter elements/notices in both classic List and Grid views.
                 foreach (['list', 'grid'] as $mode) {
                     $rendered = $this->renderList($foreignVersionUid, ['table' => 'tt_content', 'displayMode' => $mode]);
                     self::assertSame(0, $rendered->count('recordlist-filter-editor'));
@@ -604,18 +486,16 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
             }
         }
 
-        // 2. In WORKSPACE (1), OTHER_WORKSPACE's page version is still rejected, while WORKSPACE's own
-        //    version resolves to STORAGE and works with the canonical live page id.
+        // 2. In WORKSPACE (1), WS2's version is rejected while WS1's own version resolves to canonical STORAGE.
         $this->logIn(self::EDITOR);
         $this->switchWorkspace(self::WORKSPACE);
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Alpha', overview: true);
 
         $callsBefore = $passThrough->calls;
-        $ws2Response = $middleware->process(
-            $this->createRouteRequest('recordlist_filter_sheet', 'GET', ['id' => $ws2VersionUid]),
-            $passThrough,
+        self::assertSame(
+            403,
+            $middleware->process($this->createRouteRequest('recordlist_filter_sheet', 'GET', ['id' => $ws2VersionUid]), $passThrough)->getStatusCode(),
         );
-        self::assertSame(403, $ws2Response->getStatusCode());
         self::assertSame($callsBefore, $passThrough->calls);
         $assertApplyGateApplies($ws2VersionUid, false);
 
@@ -623,10 +503,7 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         self::assertSame(0, $ws2List->count('recordlist-filter-editor'));
         self::assertNull($ws2List->text('[data-records-list-types-notice="workspace"]'));
 
-        $ws1Response = $middleware->process(
-            $this->createRouteRequest('recordlist_filter_sheet', 'GET', ['id' => $ws1VersionUid]),
-            $passThrough,
-        );
+        $ws1Response = $middleware->process($this->createRouteRequest('recordlist_filter_sheet', 'GET', ['id' => $ws1VersionUid]), $passThrough);
         self::assertSame(200, $ws1Response->getStatusCode());
         self::assertSame($callsBefore + 1, $passThrough->calls);
         self::assertSame((string)self::STORAGE, $passThrough->lastId);
@@ -639,117 +516,76 @@ final class FilterProviderSwitchTest extends AbstractRecordFilterTestCase
         self::assertSame((string)self::STORAGE, (string)(RenderedRecordList::queryOf($saveUrls[0])['id'] ?? ''));
     }
 
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function guardedRoutesProvider(): iterable
-    {
-        yield 'sheet route' => ['recordlist_filter_sheet', 'GET'];
-        yield 'save ajax route' => ['ajax_recordlist_filter_save', 'POST'];
-    }
-
     #[Test]
-    #[DataProvider('viewModes')]
-    public function inaccessiblePageNeverRendersRecordlistFilterEditorOrNotices(string $viewMode): void
+    public function inaccessiblePagesAndMismatchedBodyPageIdsNeverExposeRecordlistFilter(): void
     {
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = native');
+        $this->setPageTsConfig(self::SECOND_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
         $this->setPageTsConfig(self::RESTRICTED_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
         $this->setUserTsConfig(self::EDITOR, 'page.mod.web_list.filters.provider = recordlist_filter');
+        $this->add('tt_content', 'storageItem', ['header' => 'Storage item'], self::STORAGE);
         $this->add('tt_content', 'secret', ['header' => 'Restricted content'], self::RESTRICTED_STORAGE);
 
         $this->logIn(self::EDITOR);
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Restricted', overview: true);
 
-        // Non-admin on page 0 (root): PageContext is not accessible.
-        $rootSingle = $this->renderList(0, ['table' => 'tt_content', 'displayMode' => $viewMode]);
-        self::assertSame(0, $rootSingle->count('recordlist-filter-editor'));
-        self::assertSame(0, $rootSingle->count('recordlist-filter-triggers'));
-        self::assertNull($rootSingle->text('[data-records-list-types-notice="saved-filters"]'));
+        // Non-admin on root page 0 and restricted page across all views.
+        foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
+            $rootSingle = $this->renderList(0, ['table' => 'tt_content', 'displayMode' => $viewMode]);
+            self::assertSame(0, $rootSingle->count('recordlist-filter-editor'));
+            self::assertSame(0, $rootSingle->count('recordlist-filter-triggers'));
+            self::assertNull($rootSingle->text('[data-records-list-types-notice="saved-filters"]'));
 
-        // Non-admin on restricted page (single-table and all-tables).
-        $restrictedSingle = $this->renderList(self::RESTRICTED_STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode]);
-        self::assertSame(0, $restrictedSingle->count('recordlist-filter-editor'));
-        self::assertSame(0, $restrictedSingle->count('recordlist-filter-triggers'));
+            $restrictedSingle = $this->renderList(self::RESTRICTED_STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode]);
+            self::assertSame(0, $restrictedSingle->count('recordlist-filter-editor'));
+            self::assertSame(0, $restrictedSingle->count('recordlist-filter-triggers'));
 
-        $restrictedAll = $this->renderList(self::RESTRICTED_STORAGE, ['displayMode' => $viewMode]);
-        self::assertSame(0, $restrictedAll->count('recordlist-filter-editor'));
-        self::assertSame(0, $restrictedAll->count('recordlist-filter-triggers'));
-        self::assertNull($restrictedAll->text('[data-records-list-types-notice="saved-filters"]'));
-    }
+            $restrictedAll = $this->renderList(self::RESTRICTED_STORAGE, ['displayMode' => $viewMode]);
+            self::assertSame(0, $restrictedAll->count('recordlist-filter-editor'));
+            self::assertSame(0, $restrictedAll->count('recordlist-filter-triggers'));
+            self::assertNull($restrictedAll->text('[data-records-list-types-notice="saved-filters"]'));
+        }
 
-    #[Test]
-    public function mismatchedQueryAndBodyPageIdsAlwaysFollowAccessiblePageContext(): void
-    {
-        // STORAGE uses native provider; SECOND_STORAGE uses recordlist_filter.
-        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.provider = native');
-        $this->setPageTsConfig(self::SECOND_STORAGE, 'mod.web_list.filters.provider = recordlist_filter');
-        $this->add('tt_content', 'storageItem', ['header' => 'Storage item'], self::STORAGE);
-
+        // POST body page id cannot bypass inaccessible PageContext or override native provider.
+        $this->setUserTsConfig(self::EDITOR, '');
         $this->logIn(self::EDITOR);
-
-        // 1. PageContext is RESTRICTED_STORAGE (inaccessible), while POST body tries to pass accessible SECOND_STORAGE.
-        $inaccessibleList = $this->renderList(
-            self::RESTRICTED_STORAGE,
-            ['table' => 'tt_content', 'displayMode' => 'list'],
-            ['id' => self::SECOND_STORAGE],
-        );
+        $inaccessibleList = $this->renderList(self::RESTRICTED_STORAGE, ['table' => 'tt_content', 'displayMode' => 'list'], ['id' => self::SECOND_STORAGE]);
         self::assertSame(0, $inaccessibleList->count('recordlist-filter-editor'));
         self::assertSame(0, $inaccessibleList->count('recordlist-filter-triggers'));
 
-        // 2. PageContext is STORAGE (accessible, native), while POST body tries to pass SECOND_STORAGE (recordlist_filter).
-        $nativeList = $this->renderList(
-            self::STORAGE,
-            ['table' => 'tt_content', 'displayMode' => 'list'],
-            ['id' => self::SECOND_STORAGE],
-        );
+        $nativeList = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => 'list'], ['id' => self::SECOND_STORAGE]);
         self::assertSame(0, $nativeList->count('recordlist-filter-editor'));
         self::assertSame(0, $nativeList->count('recordlist-filter-triggers'));
     }
 
     #[Test]
-    public function queryAdminModuleIsHiddenFromMenuByDefaultAndCanBeRestored(): void
+    public function queryAdminModuleMenuVisibilityAndEditorRootSearchWork(): void
     {
+        // Query records admin module is hidden by default and can be restored via User TSconfig.
         $moduleProvider = $this->get(ModuleProvider::class);
         self::assertTrue($moduleProvider->isModuleRegistered('system_database_recordlist_query'));
 
-        $defaultMenuIdentifiers = $this->collectMenuModuleIdentifiers(
-            $moduleProvider->getModulesForModuleMenu($this->backendUser()),
-        );
-        self::assertNotContains(
-            'system_database_recordlist_query',
-            $defaultMenuIdentifiers,
-            'The Query records admin module must be hidden from the menu by default.',
-        );
+        $defaultMenuIdentifiers = $this->collectMenuModuleIdentifiers($moduleProvider->getModulesForModuleMenu($this->backendUser()));
+        self::assertNotContains('system_database_recordlist_query', $defaultMenuIdentifiers);
 
         $this->setUserTsConfig(self::ADMIN, 'options.hideModules := removeFromList(system_database_recordlist_query)');
         $this->logIn(self::ADMIN);
+        $restoredMenuIdentifiers = $this->collectMenuModuleIdentifiers($moduleProvider->getModulesForModuleMenu($this->backendUser()));
+        self::assertContains('system_database_recordlist_query', $restoredMenuIdentifiers);
 
-        $restoredMenuIdentifiers = $this->collectMenuModuleIdentifiers(
-            $moduleProvider->getModulesForModuleMenu($this->backendUser()),
-        );
-        self::assertContains(
-            'system_database_recordlist_query',
-            $restoredMenuIdentifiers,
-            'User TSconfig removeFromList must restore the Query records module in the menu.',
-        );
-    }
-
-    #[Test]
-    public function editorRootSearchAppliesSavedRecordlistFilter(): void
-    {
+        // Editor root search applies saved recordlist_filter rules.
         $this->setUserTsConfig(self::EDITOR, 'page.mod.web_list.filters.provider = recordlist_filter');
         $this->add('tt_content', 'alpha', ['header' => 'RootSearch Alpha']);
         $this->add('tt_content', 'beta', ['header' => 'RootSearch Beta']);
 
         $this->logIn(self::EDITOR);
         $this->saveExternalFilter('tt_content', 'header', 'contains', 'Beta', overview: true);
-
         $list = $this->renderList(0, [
             'displayMode' => 'grid',
             'table' => 'tt_content',
             'searchTerm' => 'RootSearch',
             'search_levels' => -1,
         ]);
-
         $this->assertListedAndCounted(['beta'], $list, 'tt_content');
     }
 

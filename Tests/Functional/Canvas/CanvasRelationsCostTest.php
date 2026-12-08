@@ -54,35 +54,7 @@ TS;
     }
 
     #[Test]
-    public function relationsOffIssuesNoRelationQueriesAndReturnsEmptyResults(): void
-    {
-        $this->setPageTsConfig(
-            self::SECOND_STORAGE,
-            self::CANVAS_FIXTURE_TSCONFIG . "\nmod.web_list.canvasView.relations = off",
-        );
-
-        $cat = $this->add('sys_category', 'cat', ['title' => 'Cat'], self::SECOND_STORAGE);
-        $this->add('tt_content', 'c1', [
-            'header' => 'Content 1',
-            'CType' => 'text',
-            'categories' => (string)$cat,
-        ], self::SECOND_STORAGE);
-
-        foreach ([self::LIVE, self::WORKSPACE] as $workspace) {
-            $measured = $this->measureCanvas($workspace, self::SECOND_STORAGE);
-
-            self::assertSame(0, $measured['perTable']['sys_refindex'] ?? 0, 'No sys_refindex query when relations = off.');
-            self::assertSame(0, $measured['perTable']['sys_category_record_mm'] ?? 0, 'No MM query when relations = off.');
-            self::assertSame([], $measured['links']);
-            foreach ($measured['records'] as $record) {
-                self::assertSame(0, $record['relationCount']);
-                self::assertSame([], $record['related']);
-            }
-        }
-    }
-
-    #[Test]
-    public function relationQueryCountDoesNotGrowWithCardCountOrTableCount(): void
+    public function relationQueryCountIsZeroWhenOffAndConstantRegardlessOfCardOrTableCount(): void
     {
         // Phase 1: small page — 2 tables (sys_category, tt_content), 4 cards total.
         $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
@@ -102,8 +74,7 @@ TS;
         self::assertCount(3, $smallLive['links']);
         self::assertCount(3, $smallWs['links']);
 
-        // Phase 2: grow to 4 tables (add tx_testfilterfixture_item and tx_testcanvasfixture_item,
-        // all sharing sys_category_record_mm) and 34 cards total.
+        // Phase 2: grow to 4 tables (sharing sys_category_record_mm) and 34 cards total.
         for ($i = 3; $i <= 12; $i++) {
             $this->add('tt_content', 'c' . $i, ['header' => 'Content ' . $i, 'CType' => 'text', 'categories' => (string)$cat1], self::SECOND_STORAGE);
         }
@@ -122,13 +93,23 @@ TS;
         $largeLive = $this->measureCanvas(self::LIVE, self::SECOND_STORAGE);
         $largeWs = $this->measureCanvas(self::WORKSPACE, self::SECOND_STORAGE);
 
-        // Compare against relations = off on the exact same large page to prove the total added delta.
+        // Phase 3: relations = off on the same page must run zero relation queries and return empty results.
         $this->setPageTsConfig(
             self::SECOND_STORAGE,
             self::CANVAS_FIXTURE_TSCONFIG . "\nmod.web_list.canvasView.relations = off",
         );
         $largeLiveOff = $this->measureCanvas(self::LIVE, self::SECOND_STORAGE);
         $largeWsOff = $this->measureCanvas(self::WORKSPACE, self::SECOND_STORAGE);
+
+        foreach (['LIVE' => $largeLiveOff, 'WORKSPACE' => $largeWsOff] as $label => $off) {
+            self::assertSame(0, $off['perTable']['sys_refindex'] ?? 0, $label . ': no sys_refindex query when relations = off.');
+            self::assertSame(0, $off['perTable']['sys_category_record_mm'] ?? 0, $label . ': no MM query when relations = off.');
+            self::assertSame([], $off['links'], $label);
+            foreach ($off['records'] as $record) {
+                self::assertSame(0, $record['relationCount'], $label);
+                self::assertSame([], $record['related'], $label);
+            }
+        }
 
         self::assertCount(34, $largeLive['records']);
         self::assertCount(33, $largeLive['links']);
@@ -148,7 +129,6 @@ TS;
     {
         $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
 
-        // One popular category and one referencing content element on the canvas page.
         $popularCategory = $this->add('sys_category', 'popular', ['title' => 'Popular Category'], self::SECOND_STORAGE);
         $onCanvasContent = $this->add('tt_content', 'onCanvas', [
             'header' => 'On Canvas',
@@ -156,7 +136,6 @@ TS;
             'categories' => (string)$popularCategory,
         ], self::SECOND_STORAGE);
 
-        // 40 off-canvas tt_content records on another page all referencing the same category.
         for ($i = 1; $i <= 40; $i++) {
             $this->add('tt_content', 'offCanvas' . $i, [
                 'header' => 'Off Canvas ' . $i,
@@ -165,7 +144,6 @@ TS;
             ], self::STORAGE);
         }
 
-        // Also create workspace versions for 10 off-canvas records referencing the same category.
         $this->switchWorkspace(self::WORKSPACE);
         for ($i = 1; $i <= 10; $i++) {
             $this->add('tt_content', 'wsOffCanvas' . $i, [

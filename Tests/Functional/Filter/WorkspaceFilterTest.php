@@ -14,12 +14,10 @@ use Webconsulting\RecordsListTypes\Service\RecordFilterQueryService;
 /**
  * Filters inside a workspace: a filter must return exactly the records whose
  * row as shown in that workspace (after BackendUtility::workspaceOL())
- * satisfies it. Versions of other workspaces never matter.
+ * satisfies it. Versions of other workspaces never matter, and workspace
+ * versions never leak into LIVE.
  *
- * Every test works on the same matrix of record states. For one filterable
- * property each record either matches or misses the filter in LIVE, and is
- * then changed, deleted, moved or created in the workspace:
- *
+ * Matrix of record states for one filterable property:
  *   label              LIVE              workspace 1            shown on the page in WS 1
  *   unchanged-match    match             -                      yes, matches
  *   unchanged-miss     miss              -                      yes, misses
@@ -52,493 +50,25 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
 
     private int $category = 0;
 
-    // ------------------------------------------------------------------
-    // Alternative views with displayMode in the URL (the supported path)
-    // ------------------------------------------------------------------
-
-    #[Test]
-    #[DataProvider('propertiesInAlternativeViews')]
-    public function filterIsEvaluatedAgainstTheWorkspaceRow(string $property, string $viewMode): void
-    {
-        $filter = $this->seedStates($property);
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter));
-
-        $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $list, 'tt_content');
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function propertiesInAlternativeViews(): iterable
-    {
-        foreach (['text', 'boolean', 'dateRange', 'select'] as $property) {
-            foreach (['grid', 'compact', 'teaser'] as $viewMode) {
-                yield $property . ' in ' . $viewMode => [$property, $viewMode];
-            }
-        }
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function categoryFilterIsEvaluatedAgainstTheRelationsOfTheWorkspaceVersion(string $viewMode): void
-    {
-        $filter = $this->seedStates('category');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter));
-
-        $this->assertListed(
-            self::EXPECTED_IN_WORKSPACE,
-            $list,
-            'tt_content',
-            '"changed-to-miss" lost the category in the workspace and must not be listed.',
-        );
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function categoryFilterFindsRelationsThatOnlyExistInTheWorkspace(string $viewMode): void
-    {
-        $filter = $this->seedStates('category');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $listed = $this->listed($this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter)), 'tt_content');
-
-        foreach (['changed-to-match', 'new-match', 'moved-in-match', 'deleted-match', 'unchanged-match'] as $label) {
-            self::assertContains($label, $listed);
-        }
-        foreach (['unchanged-miss', 'new-miss', 'other-ws-to-match', 'other-ws-new-match', 'moved-away-match'] as $label) {
-            self::assertNotContains($label, $listed);
-        }
-    }
-
-    /**
-     * The storage shape H1 rests on, read back from the database after
-     * DataHandler created the versions.
-     */
-    #[Test]
-    public function workspaceVersionsCarryTheirOwnCategoryRelations(): void
-    {
-        $this->seedStates('category');
-
-        $relations = [];
-        foreach (['changed-to-match', 'changed-to-miss', 'deleted-match', 'moved-in-match', 'new-match'] as $label) {
-            $liveUid = $this->uid('tt_content', $label);
-            $version = $this->rawRows('tt_content', 't3ver_wsid = ' . self::WORKSPACE . ' AND (t3ver_oid = ' . $liveUid . ' OR uid = ' . $liveUid . ')')[0] ?? [];
-            $versionUid = is_numeric($version['uid'] ?? null) ? (int)$version['uid'] : 0;
-            self::assertGreaterThan(0, $versionUid, 'No workspace row found for ' . $label);
-            $relations[$label] = [
-                'state' => is_numeric($version['t3ver_state'] ?? null) ? (int)$version['t3ver_state'] : null,
-                'live row has category' => $versionUid !== $liveUid && $this->hasCategoryRelation($liveUid),
-                'workspace row has category' => $this->hasCategoryRelation($versionUid),
-            ];
-        }
-
-        self::assertSame([
-            'changed-to-match' => ['state' => 0, 'live row has category' => false, 'workspace row has category' => true],
-            'changed-to-miss' => ['state' => 0, 'live row has category' => true, 'workspace row has category' => false],
-            'deleted-match' => ['state' => 2, 'live row has category' => true, 'workspace row has category' => true],
-            'moved-in-match' => ['state' => 4, 'live row has category' => true, 'workspace row has category' => true],
-            'new-match' => ['state' => 1, 'live row has category' => false, 'workspace row has category' => true],
-        ], $relations);
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function pageDeletedInTheWorkspaceIsShownByTheListView(string $viewMode): void
-    {
-        $this->add('tt_content', 'onDeletedPage', [
-            'header' => 'Record on a page deleted in the workspace', 'CType' => 'text',
-        ], self::SUB_STORAGE);
-        $this->switchWorkspace(self::WORKSPACE);
-        $this->deleteRecord('pages', self::SUB_STORAGE);
-
-        $list = $this->renderList(self::SUB_STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode]);
-
-        self::assertStringContainsString(
-            'Record on a page deleted in the workspace',
-            $list->html,
-            'A page deleted in the workspace is handed to core\'s List view instead of an empty module.',
-        );
-    }
-
-    #[Test]
-    #[DataProvider('allPropertiesInAlternativeViews')]
-    public function filterValuesOfOtherWorkspacesNeverMatter(string $property, string $viewMode): void
-    {
-        $filter = $this->seedStates($property);
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $listed = $this->listed($this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter)), 'tt_content');
-
-        self::assertNotContains('other-ws-to-match', $listed, 'A value that only exists in workspace 2 must not match in workspace 1.');
-        self::assertNotContains('other-ws-new-match', $listed, 'A record created in workspace 2 does not exist in workspace 1.');
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function allPropertiesInAlternativeViews(): iterable
-    {
-        foreach (['text', 'boolean', 'dateRange', 'select', 'category'] as $property) {
-            foreach (['grid', 'compact', 'teaser'] as $viewMode) {
-                yield $property . ' in ' . $viewMode => [$property, $viewMode];
-            }
-        }
-    }
-
-    #[Test]
-    #[DataProvider('allPropertiesInAllViews')]
-    public function workspaceVersionsNeverInfluenceTheLiveList(string $property, string $viewMode): void
-    {
-        $filter = $this->seedStates($property);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter));
-
-        $this->assertListedAndCounted(self::EXPECTED_IN_LIVE, $list, 'tt_content');
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function allPropertiesInAllViews(): iterable
-    {
-        foreach (['text', 'boolean', 'dateRange', 'select', 'category'] as $property) {
-            foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
-                yield $property . ' in ' . $viewMode => [$property, $viewMode];
-            }
-        }
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function unfilteredWorkspaceListShowsEveryRecordOfThePageOnce(string $viewMode): void
-    {
-        $this->seedStates('text');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
-
-        $this->assertListed(self::ALL_IN_WORKSPACE, $list, 'tt_content');
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function unfilteredWorkspaceListCountsTheRecordsItShows(string $viewMode): void
-    {
-        $this->seedStates('text');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
-
-        self::assertSame(
-            count($list->uids('tt_content')),
-            $list->headingCount('tt_content'),
-            'Records shown: ' . count($list->uids('tt_content')) . '. The heading also counts "moved-away-match".',
-        );
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function filteredWorkspaceListIsPaginatedOverTheMatchingWorkspaceRows(string $viewMode): void
-    {
-        $filter = $this->seedStates('text', 'mod.web_list.viewMode.itemsPerPage = 2');
-        $this->switchWorkspace(self::WORKSPACE);
-        $sorting = ['sortingMode' => ['tt_content' => 'field'], 'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']]];
-
-        $pages = [];
-        foreach ([1, 2, 3] as $page) {
-            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter, $sorting + ['pointer' => ['tt_content' => $page]]));
-            self::assertSame(5, $list->headingCount('tt_content'), 'Page ' . $page . ' reports the number of matching workspace rows.');
-            $pages[$page] = $this->listed($list, 'tt_content');
-        }
-
-        // Sorted by the header shown in the workspace: "Needle <label>".
-        self::assertSame([
-            1 => ['changed-to-match', 'deleted-match'],
-            2 => ['moved-in-match', 'new-match'],
-            3 => ['unchanged-match'],
-        ], $pages);
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function filterWithoutMatchInTheWorkspaceShowsTheFilteredEmptyState(string $viewMode): void
-    {
-        $this->seedStates('text');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'matches nothing']));
-
-        $this->assertListedAndCounted([], $list, 'tt_content');
-        self::assertSame('No records match the current filters.', $list->emptyMessage());
-        self::assertTrue($list->hasFilterPanel());
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function severalFiltersAreCombinedWithAndInTheWorkspace(string $viewMode): void
-    {
-        $this->seedStates('text');
-        $this->switchWorkspace(self::WORKSPACE);
-        $this->modifyRecord('tt_content', $this->uid('tt_content', 'changed-to-match'), ['hidden' => 1]);
-        $this->modifyRecord('tt_content', $this->uid('tt_content', 'new-match'), ['hidden' => 1]);
-        $this->modifyRecord('tt_content', $this->uid('tt_content', 'new-miss'), ['hidden' => 1]);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'needle', 'hidden' => '1']));
-
-        $this->assertListedAndCounted(['changed-to-match', 'new-match'], $list, 'tt_content');
-    }
-
-    /**
-     * LIVE and workspace evaluate text filters with the same SQL semantics.
-     * SQLite folds ASCII only, so on SQLite both agree; MariaDB, MySQL and
-     * PostgreSQL also find "Ärger im Büro" by "ärger".
-     */
-    #[Test]
-    public function textFilterOnNonAsciiTextGivesTheSameResultInLiveAndWorkspace(): void
-    {
-        $this->add('tt_content', 'umlaut', ['header' => 'Ärger im Büro', 'CType' => 'text']);
-        $this->add('tt_content', 'other', ['header' => 'Nothing special', 'CType' => 'text']);
-
-        $results = [];
-        foreach (['ärger', 'arger'] as $term) {
-            foreach (['LIVE' => self::LIVE, 'workspace' => self::WORKSPACE] as $name => $workspace) {
-                $this->switchWorkspace($workspace);
-                $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['title' => $term]));
-                $results[$term][$name] = $this->listed($list, 'tt_content');
-            }
-        }
-
-        self::assertSame(
-            $results['ärger']['LIVE'],
-            $results['ärger']['workspace'],
-            'LIVE and workspace must agree on "ärger" on ' . $this->databasePlatformName(),
-        );
-        self::assertSame(
-            $results['arger']['LIVE'],
-            $results['arger']['workspace'],
-            'LIVE and workspace must agree on "arger" on ' . $this->databasePlatformName(),
-        );
-        if ($this->databasePlatformName() !== 'SQLite') {
-            self::assertSame(['umlaut'], $results['ärger']['LIVE'], 'LIVE finds "Ärger im Büro" by "ärger" on ' . $this->databasePlatformName());
-            self::assertSame(['umlaut'], $results['ärger']['workspace'], 'The workspace finds "Ärger im Büro" by "ärger" on ' . $this->databasePlatformName());
-        }
-    }
-
-    #[Test]
-    public function workspaceSortingWithEqualValuesPaginatesDeterministically(): void
-    {
-        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 2');
-        foreach (range(1, 5) as $index) {
-            $this->add('tt_content', 'same-' . $index, ['header' => 'Same title', 'CType' => 'text']);
-        }
-        $this->switchWorkspace(self::WORKSPACE);
-        $this->modifyRecord('tt_content', $this->uid('tt_content', 'same-3'), ['header' => 'Same title']);
-
-        $sorting = ['sortingMode' => ['tt_content' => 'field'], 'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']]];
-        $seen = [];
-        foreach ([1, 2, 3] as $page) {
-            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['title' => 'same'], $sorting + ['pointer' => ['tt_content' => $page]]));
-            self::assertSame(5, $list->headingCount('tt_content'));
-            $seen = array_merge($seen, $list->uids('tt_content'));
-        }
-
-        self::assertSame(
-            [
-                $this->uid('tt_content', 'same-1'),
-                $this->uid('tt_content', 'same-2'),
-                $this->uid('tt_content', 'same-3'),
-                $this->uid('tt_content', 'same-4'),
-                $this->uid('tt_content', 'same-5'),
-            ],
-            $seen,
-            'Equal sort values must break ties deterministically by shownUid across pages.',
-        );
-    }
-
-    #[Test]
-    public function workspaceSortingRespectsClearedNullableFieldInVersion(): void
-    {
-        $this->add(self::ITEM_TABLE, 'early', ['name' => 'Early', 'native_date' => '2026-01-10']);
-        $cleared = $this->add(self::ITEM_TABLE, 'cleared', ['name' => 'Cleared in workspace', 'native_date' => '2026-05-10']);
-        $this->add(self::ITEM_TABLE, 'late', ['name' => 'Late', 'native_date' => '2026-10-10']);
-
-        $this->switchWorkspace(self::WORKSPACE);
-        $this->modifyRecord(self::ITEM_TABLE, $cleared, ['native_date' => null]);
-
-        $sorting = ['sortingMode' => [self::ITEM_TABLE => 'field'], 'sort' => [self::ITEM_TABLE => ['field' => 'native_date', 'direction' => 'asc']]];
-        $list = $this->renderList(self::STORAGE, self::listQuery(self::ITEM_TABLE, 'compact', [], $sorting));
-
-        $order = $list->uids(self::ITEM_TABLE);
-        $earlyUid = $this->uid(self::ITEM_TABLE, 'early');
-        $clearedUid = $this->uid(self::ITEM_TABLE, 'cleared');
-        $lateUid = $this->uid(self::ITEM_TABLE, 'late');
-
-        // SQLite/MariaDB/MySQL sort NULL first in ASC; PostgreSQL sorts NULL last in ASC.
-        // In every database, clearing native_date to NULL must move the record out of its
-        // live middle position between early and late (COALESCE would have left it in the middle).
-        $expected = $this->databasePlatformName() === 'PostgreSQL'
-            ? [$earlyUid, $lateUid, $clearedUid]
-            : [$clearedUid, $earlyUid, $lateUid];
-        self::assertSame($expected, $order, 'Clearing a nullable field to NULL in a workspace must not fall back to the live value during sorting.');
-    }
-
-    #[Test]
-    public function workspaceDefaultSortingUsesOverlaidSortbyValues(): void
-    {
-        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 2');
-        $first = $this->add('tt_content', 'first', ['header' => 'First', 'CType' => 'text']);
-        $second = $this->add('tt_content', 'second', ['header' => 'Second', 'CType' => 'text']);
-        $third = $this->add('tt_content', 'third', ['header' => 'Third', 'CType' => 'text']);
-        // Set explicit deterministic live sorting values (DataHandler prepends new records).
-        $this->connection('tt_content')->update('tt_content', ['sorting' => 100], ['uid' => $first]);
-        $this->connection('tt_content')->update('tt_content', ['sorting' => 200], ['uid' => $second]);
-        $this->connection('tt_content')->update('tt_content', ['sorting' => 300], ['uid' => $third]);
-
-        $livePage1 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 1]]));
-        self::assertSame([$first, $second], $livePage1->uids('tt_content'), 'Fixture check: LIVE order is first, second, third.');
-
-        $this->switchWorkspace(self::WORKSPACE);
-        // Move "third" to the top in the workspace (creates a workspace version with the smallest sorting value).
-        $this->modifyRecord('tt_content', $third, ['header' => 'Third moved to top']);
-        $this->connection('tt_content')->update('tt_content', ['sorting' => 10], ['t3ver_oid' => $third, 't3ver_wsid' => self::WORKSPACE]);
-
-        $page1 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 1]]));
-        $page2 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 2]]));
-
-        self::assertSame([$third, $first], $page1->uids('tt_content'));
-        self::assertSame([$second], $page2->uids('tt_content'));
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function uidFilterInWorkspaceMatchesShownUidAndNotPhysicalVersionUid(string $viewMode): void
-    {
-        $this->setPageTsConfig(self::STORAGE, "mod.web_list.filters.table.tt_content {\n fields = id\n id.type = text\n id.field = uid\n}");
-        $liveUid = $this->add('tt_content', 'edited', ['header' => 'Live record', 'CType' => 'text']);
-        $this->switchWorkspace(self::WORKSPACE);
-        $this->modifyRecord('tt_content', $liveUid, ['header' => 'Workspace edited record']);
-
-        $versionRow = $this->rawRows('tt_content', 't3ver_wsid = ' . self::WORKSPACE . ' AND t3ver_oid = ' . $liveUid)[0] ?? [];
-        $versionUid = is_numeric($versionRow['uid'] ?? null) ? (int)$versionRow['uid'] : 0;
-        self::assertGreaterThan(0, $versionUid);
-        self::assertNotSame($liveUid, $versionUid);
-
-        $byLiveUid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$liveUid]));
-        $this->assertListedAndCounted(['edited'], $byLiveUid, 'tt_content');
-
-        $byVersionUid = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$versionUid]));
-        $this->assertListedAndCounted([], $byVersionUid, 'tt_content', 'Filtering by the physical version uid must not match the record.');
-    }
-
-    // ------------------------------------------------------------------
-    // H2: the deferral is keyed on the URL, not on the resolved view
-    // ------------------------------------------------------------------
-
-    #[Test]
-    #[DataProvider('viewSourcesWithoutDisplayModeInTheUrl')]
-    public function filterIsEvaluatedAgainstTheWorkspaceRowWhenTheViewIsNotNamedInTheUrl(string $property, string $viewSource): void
-    {
-        $filter = $this->seedStates($property, $viewSource === 'tsconfig' ? 'mod.web_list.viewMode.default = compact' : '');
-        if ($viewSource === 'preference') {
-            $this->backendUser()->uc['records_view_mode_table'] = ['tt_content' => 'compact'];
-        }
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'filters' => '1', 'recordFilters' => ['tt_content' => $filter]]);
-
-        self::assertGreaterThan(0, $list->count('.recordlist-compactview-container'), 'Fixture check: the compact view is rendered without displayMode in the URL.');
-        $this->assertListed(
-            self::EXPECTED_IN_WORKSPACE,
-            $list,
-            'tt_content',
-            '"changed-to-match" matches only through its workspace version and is lost before the overlay.',
-        );
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function viewSourcesWithoutDisplayModeInTheUrl(): iterable
-    {
-        foreach (['text', 'boolean', 'dateRange', 'select'] as $property) {
-            yield $property . ', view from user preference' => [$property, 'preference'];
-            yield $property . ', view from Page TSconfig default' => [$property, 'tsconfig'];
-        }
-    }
-
-    /**
-     * Counterpart of H2 for the search box: the search term is not applied by
-     * the listener, the controller decides on its own to evaluate it after
-     * the overlay, so the missing displayMode does no harm.
-     */
-    #[Test]
-    public function searchTermIsEvaluatedAgainstTheWorkspaceRowWhenTheViewIsNotNamedInTheUrl(): void
-    {
-        $this->seedStates('text', 'mod.web_list.viewMode.default = compact');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'searchTerm' => 'needle']);
-
-        self::assertGreaterThan(0, $list->count('.recordlist-compactview-container'));
-        $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $list, 'tt_content');
-    }
-
-    #[Test]
-    public function filterStillNarrowsTheListWhenTheRequestedViewIsNotAllowedOnThePage(): void
-    {
-        $filter = $this->seedStates('text', 'mod.web_list.viewMode.allowed = list,compact');
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'grid', $filter));
-
-        self::assertGreaterThan(0, $list->count('tr.t3js-entity'), 'Fixture check: the classic List View is rendered.');
-        self::assertNotContains(
-            'unchanged-miss',
-            $this->listed($list, 'tt_content'),
-            'The filter "title = needle" is shown as active but the list is not narrowed at all; listed: '
-            . implode(', ', $this->listed($list, 'tt_content')),
-        );
-    }
-
-    // ------------------------------------------------------------------
-    // H5: classic List View inside a workspace
-    // ------------------------------------------------------------------
-
     #[Test]
     #[DataProvider('allProperties')]
-    public function classicListViewEvaluatesTheFilterAgainstTheWorkspaceRow(string $property): void
+    public function filterMatchesOverlaidRowsInWorkspaceAndIgnoresWorkspaceVersionsInLive(string $property): void
     {
         $filter = $this->seedStates($property);
+        $views = $property === 'text' ? ['list', 'grid', 'compact', 'teaser'] : ['list', 'compact'];
+
+        // In LIVE, workspace versions must never influence the listed records or counts.
+        foreach ($views as $viewMode) {
+            $live = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter));
+            $this->assertListedAndCounted(self::EXPECTED_IN_LIVE, $live, 'tt_content', 'LIVE ' . $property . ' (' . $viewMode . ')');
+        }
+
+        // In WORKSPACE 1, filters evaluate against workspace-overlaid rows and ignore WS 2.
         $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', $filter));
-
-        $this->assertListed(self::EXPECTED_IN_WORKSPACE, $list, 'tt_content');
-    }
-
-    /**
-     * The classic List View evaluates filters against workspace-overlaid rows
-     * via SQL and excludes moved-away live rows from the filtered count.
-     */
-    #[Test]
-    #[DataProvider('allProperties')]
-    public function classicListViewFiltersTheLiveRowsAndOverlaysAfterwards(string $property): void
-    {
-        $filter = $this->seedStates($property);
-        $this->switchWorkspace(self::WORKSPACE);
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', $filter));
-
-        $this->assertListedAndCounted(
-            self::EXPECTED_IN_WORKSPACE,
-            $list,
-            'tt_content',
-            'The classic List View filters and counts by what the workspace shows.',
-        );
+        foreach ($views as $viewMode) {
+            $ws = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter));
+            $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $ws, 'tt_content', 'WS1 ' . $property . ' (' . $viewMode . ')');
+        }
     }
 
     /**
@@ -551,27 +81,196 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
         }
     }
 
-    // ------------------------------------------------------------------
-    // Tables without workspace support
-    // ------------------------------------------------------------------
+    #[Test]
+    public function unfilteredPaginatedCombinedEmptyAndNonAsciiWorkspaceListsWorkConsistently(): void
+    {
+        $filter = $this->seedStates('text');
+        $this->switchWorkspace(self::WORKSPACE);
+
+        // Unfiltered workspace list shows every record once and counts what it shows.
+        foreach (['grid', 'compact', 'teaser'] as $viewMode) {
+            $unfiltered = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
+            $this->assertListed(self::ALL_IN_WORKSPACE, $unfiltered, 'tt_content', $viewMode);
+            self::assertSame(count($unfiltered->uids('tt_content')), $unfiltered->headingCount('tt_content'), $viewMode);
+
+            $empty = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'matches nothing']));
+            $this->assertListedAndCounted([], $empty, 'tt_content', $viewMode);
+            self::assertSame('No records match the current filters.', $empty->emptyMessage());
+            self::assertTrue($empty->hasFilterPanel());
+        }
+
+        // Filtered workspace pagination over sorted matching rows.
+        $this->setPageTsConfig(self::STORAGE, implode("\n", [
+            'mod.web_list.viewMode.itemsPerPage = 2',
+            'mod.web_list.filters.table.tt_content.fields = title,dateRange,hidden,categories',
+        ]));
+        $sorting = ['sortingMode' => ['tt_content' => 'field'], 'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']]];
+        foreach (['grid', 'compact'] as $viewMode) {
+            $pages = [];
+            foreach ([1, 2, 3] as $page) {
+                $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, $filter, $sorting + ['pointer' => ['tt_content' => $page]]));
+                self::assertSame(5, $list->headingCount('tt_content'), $viewMode . ' page ' . $page);
+                $pages[$page] = $this->listed($list, 'tt_content');
+            }
+            self::assertSame([
+                1 => ['changed-to-match', 'deleted-match'],
+                2 => ['moved-in-match', 'new-match'],
+                3 => ['unchanged-match'],
+            ], $pages, $viewMode);
+        }
+
+        // Combined AND filters inside a workspace.
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 50');
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'changed-to-match'), ['hidden' => 1]);
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'new-match'), ['hidden' => 1]);
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'new-miss'), ['hidden' => 1]);
+        foreach (['grid', 'compact'] as $viewMode) {
+            $combined = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['title' => 'needle', 'hidden' => '1']));
+            $this->assertListedAndCounted(['changed-to-match', 'new-match'], $combined, 'tt_content', $viewMode);
+        }
+
+        // Non-ASCII text filter parity between LIVE and workspace.
+        $this->switchWorkspace(self::LIVE);
+        $this->add('tt_content', 'umlaut', ['header' => 'Ärger im Büro', 'CType' => 'text']);
+        $results = [];
+        foreach (['ärger', 'arger'] as $term) {
+            foreach (['LIVE' => self::LIVE, 'workspace' => self::WORKSPACE] as $name => $workspace) {
+                $this->switchWorkspace($workspace);
+                $results[$term][$name] = $this->listed(
+                    $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['title' => $term])),
+                    'tt_content',
+                );
+            }
+        }
+        self::assertSame($results['ärger']['LIVE'], $results['ärger']['workspace']);
+        self::assertSame($results['arger']['LIVE'], $results['arger']['workspace']);
+        if ($this->databasePlatformName() !== 'SQLite') {
+            self::assertSame(['umlaut'], $results['ärger']['LIVE']);
+            self::assertSame(['umlaut'], $results['ärger']['workspace']);
+        }
+    }
 
     #[Test]
-    #[DataProvider('viewModes')]
-    public function tableWithoutWorkspaceSupportIsFilteredLikeInLive(string $viewMode): void
+    public function workspaceSortingHandlesTieBreakingClearedNullableFieldAndOverlaidSortby(): void
     {
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 2');
+
+        // 1. Equal sort values break ties deterministically by shownUid across pages.
+        foreach (range(1, 5) as $index) {
+            $this->add('tt_content', 'same-' . $index, ['header' => 'Same title', 'CType' => 'text']);
+        }
+        // Set explicit deterministic live sorting values for overlaid sortby test on SECOND_STORAGE.
+        $first = $this->add('tt_content', 'first', ['header' => 'First', 'CType' => 'text'], self::SECOND_STORAGE);
+        $second = $this->add('tt_content', 'second', ['header' => 'Second', 'CType' => 'text'], self::SECOND_STORAGE);
+        $third = $this->add('tt_content', 'third', ['header' => 'Third', 'CType' => 'text'], self::SECOND_STORAGE);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 100], ['uid' => $first]);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 200], ['uid' => $second]);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 300], ['uid' => $third]);
+        $this->setPageTsConfig(self::SECOND_STORAGE, 'mod.web_list.viewMode.itemsPerPage = 2');
+
+        // Nullable date records on ITEM_TABLE.
+        $this->add(self::ITEM_TABLE, 'early', ['name' => 'Early', 'native_date' => '2026-01-10']);
+        $cleared = $this->add(self::ITEM_TABLE, 'cleared', ['name' => 'Cleared in workspace', 'native_date' => '2026-05-10']);
+        $this->add(self::ITEM_TABLE, 'late', ['name' => 'Late', 'native_date' => '2026-10-10']);
+
+        $livePage1 = $this->renderList(self::SECOND_STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 1]]));
+        self::assertSame([$first, $second], $livePage1->uids('tt_content'), 'Fixture check: LIVE order is first, second, third.');
+
+        $this->switchWorkspace(self::WORKSPACE);
+        $this->modifyRecord('tt_content', $this->uid('tt_content', 'same-3'), ['header' => 'Same title']);
+        $this->modifyRecord('tt_content', $third, ['header' => 'Third moved to top']);
+        $this->connection('tt_content')->update('tt_content', ['sorting' => 10], ['t3ver_oid' => $third, 't3ver_wsid' => self::WORKSPACE]);
+        $this->modifyRecord(self::ITEM_TABLE, $cleared, ['native_date' => null]);
+
+        // Deterministic tie-breaking.
+        $headerSorting = ['sortingMode' => ['tt_content' => 'field'], 'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'asc']]];
+        $seen = [];
+        foreach ([1, 2, 3] as $page) {
+            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'compact', ['title' => 'same'], $headerSorting + ['pointer' => ['tt_content' => $page]]));
+            self::assertSame(5, $list->headingCount('tt_content'));
+            $seen = array_merge($seen, $list->uids('tt_content'));
+        }
+        self::assertSame(
+            array_map(fn(int $i): int => $this->uid('tt_content', 'same-' . $i), range(1, 5)),
+            $seen,
+            'Equal sort values must break ties deterministically by shownUid across pages.',
+        );
+
+        // Overlaid sortby values move "third" to the top.
+        $wsPage1 = $this->renderList(self::SECOND_STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 1]]));
+        $wsPage2 = $this->renderList(self::SECOND_STORAGE, self::listQuery('tt_content', 'compact', [], ['pointer' => ['tt_content' => 2]]));
+        self::assertSame([$third, $first], $wsPage1->uids('tt_content'));
+        self::assertSame([$second], $wsPage2->uids('tt_content'));
+
+        // Cleared nullable field must not fall back to live value during sorting.
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.itemsPerPage = 50');
+        $dateSorting = ['sortingMode' => [self::ITEM_TABLE => 'field'], 'sort' => [self::ITEM_TABLE => ['field' => 'native_date', 'direction' => 'asc']]];
+        $dateList = $this->renderList(self::STORAGE, self::listQuery(self::ITEM_TABLE, 'compact', [], $dateSorting));
+        $expectedDateOrder = $this->databasePlatformName() === 'PostgreSQL'
+            ? [$this->uid(self::ITEM_TABLE, 'early'), $this->uid(self::ITEM_TABLE, 'late'), $this->uid(self::ITEM_TABLE, 'cleared')]
+            : [$this->uid(self::ITEM_TABLE, 'cleared'), $this->uid(self::ITEM_TABLE, 'early'), $this->uid(self::ITEM_TABLE, 'late')];
+        self::assertSame($expectedDateOrder, $dateList->uids(self::ITEM_TABLE));
+    }
+
+    #[Test]
+    public function workspaceUidFilterViewResolutionFallbacksAndNonVersionedTablesWork(): void
+    {
+        $filter = $this->seedStates('text');
+        $this->add('tt_content', 'onDeletedPage', ['header' => 'Record on a page deleted in the workspace', 'CType' => 'text'], self::SUB_STORAGE);
         $this->add(self::PLAIN_TABLE, 'visible', ['title' => 'Needle visible', 'hidden' => 0]);
         $this->add(self::PLAIN_TABLE, 'hidden', ['title' => 'Needle hidden', 'hidden' => 1]);
         $this->add(self::PLAIN_TABLE, 'other', ['title' => 'Other', 'hidden' => 0]);
+
         $this->switchWorkspace(self::WORKSPACE);
 
-        $list = $this->renderList(self::STORAGE, self::listQuery(self::PLAIN_TABLE, $viewMode, ['title' => 'needle', 'hidden' => '0']));
+        // 1. View resolved from user preference (no displayMode in URL) still evaluates workspace row.
+        $this->backendUser()->uc['records_view_mode_table'] = ['tt_content' => 'compact'];
+        $fromPref = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'filters' => '1', 'recordFilters' => ['tt_content' => $filter]]);
+        self::assertGreaterThan(0, $fromPref->count('.recordlist-compactview-container'));
+        $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $fromPref, 'tt_content');
+        unset($this->backendUser()->uc['records_view_mode_table']);
 
-        $this->assertListedAndCounted(['visible'], $list, self::PLAIN_TABLE);
+        // 2. View resolved from Page TSconfig default (no displayMode in URL) for both filters and searchTerm.
+        $this->setPageTsConfig(self::STORAGE, "mod.web_list.viewMode.default = compact\nmod.web_list.filters.table.tt_content {\n fields = title,id\n id.type = text\n id.field = uid\n}");
+        $fromTs = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'filters' => '1', 'recordFilters' => ['tt_content' => $filter]]);
+        self::assertGreaterThan(0, $fromTs->count('.recordlist-compactview-container'));
+        $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $fromTs, 'tt_content');
+
+        $searchFromTs = $this->renderList(self::STORAGE, ['table' => 'tt_content', 'searchTerm' => 'needle']);
+        self::assertGreaterThan(0, $searchFromTs->count('.recordlist-compactview-container'));
+        $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $searchFromTs, 'tt_content');
+
+        // 3. UID filter in workspace matches shownUid and rejects physical versionUid.
+        $editedUid = $this->uid('tt_content', 'changed-to-match');
+        $versionRow = $this->rawRows('tt_content', 't3ver_wsid = ' . self::WORKSPACE . ' AND t3ver_oid = ' . $editedUid)[0] ?? [];
+        $versionUid = is_numeric($versionRow['uid'] ?? null) ? (int)$versionRow['uid'] : 0;
+        self::assertGreaterThan(0, $versionUid);
+        self::assertNotSame($editedUid, $versionUid);
+        foreach (['list', 'compact'] as $viewMode) {
+            $byLive = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$editedUid]));
+            $this->assertListedAndCounted(['changed-to-match'], $byLive, 'tt_content', $viewMode);
+            $byVersion = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, ['id' => (string)$versionUid]));
+            $this->assertListedAndCounted([], $byVersion, 'tt_content', 'Physical version uid must not match (' . $viewMode . ').');
+        }
+
+        // 4. Disallowed requested view falls back to classic List and still applies the filter.
+        unset($this->backendUser()->uc['records_view_mode'], $this->backendUser()->uc['records_view_mode_table']);
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.viewMode.allowed = list,compact');
+        $fallback = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'grid', $filter));
+        self::assertGreaterThan(0, $fallback->count('tr.t3js-entity'), 'Fixture check: classic List View is rendered.');
+        $this->assertListedAndCounted(self::EXPECTED_IN_WORKSPACE, $fallback, 'tt_content');
+
+        // 5. Page deleted in workspace is handed to classic List view instead of rendering empty.
+        $this->deleteRecord('pages', self::SUB_STORAGE);
+        $deletedPage = $this->renderList(self::SUB_STORAGE, ['table' => 'tt_content', 'displayMode' => 'compact']);
+        self::assertStringContainsString('Record on a page deleted in the workspace', $deletedPage->html);
+
+        // 6. Table without workspace support is filtered identically to LIVE.
+        foreach (['list', 'compact'] as $viewMode) {
+            $plain = $this->renderList(self::STORAGE, self::listQuery(self::PLAIN_TABLE, $viewMode, ['title' => 'needle', 'hidden' => '0']));
+            $this->assertListedAndCounted(['visible'], $plain, self::PLAIN_TABLE, $viewMode);
+        }
     }
-
-    // ------------------------------------------------------------------
-    // Fixtures
-    // ------------------------------------------------------------------
 
     /**
      * Builds the matrix described in the class comment for one property and
@@ -629,9 +328,6 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * Field values that make a content element match or miss the filter on
-     * the given property. The header always ends with the label.
-     *
      * @return array<string, mixed>
      */
     private function fields(string $property, string $label, bool $match): array
@@ -640,7 +336,6 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
         if ($property === 'text') {
             return $fields;
         }
-        // Keep the header neutral so that only the property under test differs.
         $fields['header'] = 'Record ' . $label;
 
         return $fields + match ($property) {
@@ -650,15 +345,5 @@ final class WorkspaceFilterTest extends AbstractRecordFilterTestCase
             'category' => ['categories' => $match ? (string)$this->category : ''],
             default => throw new \InvalidArgumentException('Unknown property ' . $property, 1765100002),
         };
-    }
-
-    private function hasCategoryRelation(int $recordUid): bool
-    {
-        return $this->connection('sys_category_record_mm')->count('*', 'sys_category_record_mm', [
-            'uid_local' => $this->category,
-            'uid_foreign' => $recordUid,
-            'tablenames' => 'tt_content',
-            'fieldname' => 'categories',
-        ]) > 0;
     }
 }

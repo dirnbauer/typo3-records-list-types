@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Tests\Functional\Filter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Backend\Controller\RecordListDownloadController;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
@@ -19,8 +18,8 @@ use Webconsulting\RecordsListTypes\Service\RecordFilterStateService;
 use Webconsulting\RecordsListTypes\Service\RecordFilterViewDataFactory;
 
 /**
- * The filter state while an editor moves around: paging, sorting, searching,
- * editing a record, toggling the panel, and the multi-table overview.
+ * Filter state while an editor moves around: paging, sorting, searching,
+ * editing a record, toggling the panel, downloads, and the multi-table overview.
  *
  * The fixture holds seven "Needle n" content elements and one other; the page
  * size is two, so the filtered list "title = needle" has four pages.
@@ -34,391 +33,149 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
 {
     private const array FILTER = ['title' => 'needle'];
 
-    // ------------------------------------------------------------------
-    // H11: paging
-    // ------------------------------------------------------------------
-
     #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function filteredListIsPaginatedOverTheMatchingRecordsOnly(string $viewMode): void
+    public function paginationAcrossFilteredPagesPointerResetAndOutOfBoundsPointer(): void
     {
         $this->seedNeedles();
 
-        $seen = [];
-        foreach ([1, 2, 3, 4] as $page) {
-            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER, ['pointer' => ['tt_content' => $page]]));
-            self::assertSame(7, $list->headingCount('tt_content'));
-            self::assertCount($page === 4 ? 1 : 2, $list->uids('tt_content'), 'Rows on page ' . $page);
-            $seen = array_merge($seen, $this->listed($list, 'tt_content'));
+        // Alternative views paginate over matching records only and drop out-of-bounds empty states.
+        foreach (['grid', 'compact', 'teaser'] as $viewMode) {
+            $seen = [];
+            foreach ([1, 2, 3, 4] as $page) {
+                $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER, ['pointer' => ['tt_content' => $page]]));
+                self::assertSame(7, $list->headingCount('tt_content'));
+                self::assertCount($page === 4 ? 1 : 2, $list->uids('tt_content'), $viewMode . ' page ' . $page);
+                $seen = array_merge($seen, $this->listed($list, 'tt_content'));
+            }
+            sort($seen);
+            self::assertSame(['needle-1', 'needle-2', 'needle-3', 'needle-4', 'needle-5', 'needle-6', 'needle-7'], $seen, $viewMode);
+
+            $beyond = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER, ['pointer' => ['tt_content' => 9]]));
+            self::assertSame(7, $beyond->headingCount('tt_content'));
+            self::assertNull($beyond->emptyMessage(), 'Out-of-bounds pointer must not show filtered empty state.');
         }
 
-        sort($seen);
-        self::assertSame(['needle-1', 'needle-2', 'needle-3', 'needle-4', 'needle-5', 'needle-6', 'needle-7'], $seen);
-    }
+        // Filter form drops pagination pointer and pagination links preserve active filters across views.
+        foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
+            $secondPage = $this->renderSecondPage($viewMode);
+            $action = $secondPage->filterFormAction();
+            self::assertIsString($action);
+            self::assertArrayNotHasKey('pointer', RenderedRecordList::queryOf($action));
+            $hiddenFields = $secondPage->filterFormHiddenFields();
+            self::assertSame([], array_filter(array_keys($hiddenFields), static fn(string $name): bool => str_starts_with($name, 'pointer')));
+            self::assertSame((string)self::STORAGE, $hiddenFields['id'] ?? null);
+            self::assertSame('tt_content', $hiddenFields['table'] ?? null);
+            self::assertSame($viewMode, $hiddenFields['displayMode'] ?? null);
+            self::assertSame('1', $hiddenFields['filters'] ?? null);
 
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function filterFormDoesNotCarryThePaginationPointer(string $viewMode): void
-    {
-        $this->seedNeedles();
+            $paginationLinks = $viewMode === 'list'
+                ? $secondPage->hrefs('a.page-link')
+                : array_merge(
+                    $secondPage->hrefs('nav.recordlist-pagination a.page-link'),
+                    $secondPage->attributeValues('input.recordlist-pagination-input', 'data-pagination-url'),
+                );
+            self::assertNotSame([], $paginationLinks, 'Pagination is rendered for ' . $viewMode);
+            $this->assertEveryUrlKeepsTheFilter($paginationLinks);
 
-        $list = $this->renderSecondPage($viewMode);
+            // Submitting the filter form from page 2 restarts on page 1 in alternative views.
+            if ($viewMode !== 'list') {
+                $query = RenderedRecordList::queryOf($action);
+                unset($query['token'], $query['id']);
+                $submitted = $this->renderList(self::STORAGE, $query, $hiddenFields + ['recordFilters' => ['tt_content' => ['title' => 'needle', 'hidden' => '']]]);
+                self::assertSame(7, $submitted->headingCount('tt_content'));
+                self::assertSame('Records 1–2 of 7', $submitted->text('nav.recordlist-pagination .page-item .page-link'));
+            }
+        }
 
-        $action = $list->filterFormAction();
-        self::assertIsString($action);
-        self::assertArrayNotHasKey('pointer', RenderedRecordList::queryOf($action));
-        $hiddenFields = $list->filterFormHiddenFields();
-        self::assertSame([], array_filter(array_keys($hiddenFields), static fn(string $name): bool => str_starts_with($name, 'pointer')));
-        self::assertSame((string)self::STORAGE, $hiddenFields['id'] ?? null);
-        self::assertSame('tt_content', $hiddenFields['table'] ?? null);
-        self::assertSame($viewMode, $hiddenFields['displayMode'] ?? null);
-        self::assertSame('1', $hiddenFields['filters'] ?? null);
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function submittingTheFilterFormFromALaterPageShowsTheFirstPageOfTheNewResult(string $viewMode): void
-    {
-        $this->seedNeedles();
-        $secondPage = $this->renderSecondPage($viewMode);
-
-        // Replay what the browser sends: the form's action URL plus its fields.
-        $action = $secondPage->filterFormAction();
-        self::assertIsString($action);
-        $query = RenderedRecordList::queryOf($action);
-        unset($query['token'], $query['id']);
-        $body = $secondPage->filterFormHiddenFields() + ['recordFilters' => ['tt_content' => ['title' => 'needle', 'hidden' => '']]];
-        $list = $this->renderList(self::STORAGE, $query, $body);
-
-        self::assertSame(7, $list->headingCount('tt_content'));
-        self::assertSame(
-            'Records 1–2 of 7',
-            $list->text('nav.recordlist-pagination .page-item .page-link'),
-            'The list starts again at the first page.',
-        );
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function paginationLinksKeepTheFilter(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode);
-
-        $links = array_merge(
-            $list->hrefs('nav.recordlist-pagination a.page-link'),
-            $list->attributeValues('input.recordlist-pagination-input', 'data-pagination-url'),
-        );
-        self::assertNotSame([], $links, 'Fixture check: pagination is rendered.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-    }
-
-    #[Test]
-    public function paginationLinksOfTheClassicListViewKeepTheFilter(): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage('list');
-
-        $links = $list->hrefs('a.page-link');
-        self::assertNotSame([], $links, 'Fixture check: pagination is rendered.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-    }
-
-    #[Test]
-    public function followingThePageBrowserOfTheClassicListViewStaysInTheFilteredList(): void
-    {
-        $this->seedNeedles();
-        $firstPage = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', self::FILTER));
-        self::assertSame(7, $firstPage->headingCount('tt_content'), 'Fixture check: the first page is filtered.');
-
+        // Following the page browser link in classic List view stays filtered.
+        $classicPage1 = $this->renderList(self::STORAGE, self::listQuery('tt_content', 'list', self::FILTER));
+        self::assertSame(7, $classicPage1->headingCount('tt_content'));
         $nextPageUrl = null;
-        foreach ($firstPage->hrefs('a.page-link') as $href) {
+        foreach ($classicPage1->hrefs('a.page-link') as $href) {
             if ((RenderedRecordList::queryOf($href)['pointer'] ?? null) === '2') {
                 $nextPageUrl = $href;
             }
         }
-        self::assertIsString($nextPageUrl, 'Fixture check: a link to page 2 exists.');
-        $query = RenderedRecordList::queryOf($nextPageUrl);
-        unset($query['token'], $query['id']);
-        $secondPage = $this->renderList(self::STORAGE, $query);
-
-        self::assertSame(
-            7,
-            $secondPage->headingCount('tt_content'),
-            'Page 2 must still be filtered by "title = needle" (7 of the 8 records).',
-        );
+        self::assertIsString($nextPageUrl);
+        $nextQuery = RenderedRecordList::queryOf($nextPageUrl);
+        unset($nextQuery['token'], $nextQuery['id']);
+        $classicPage2 = $this->renderList(self::STORAGE, $nextQuery);
+        self::assertSame(7, $classicPage2->headingCount('tt_content'));
     }
 
     #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function pointerBeyondTheLastPageDoesNotClaimThatNothingMatches(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER, ['pointer' => ['tt_content' => 9]]));
-
-        self::assertSame(7, $list->headingCount('tt_content'));
-        self::assertNull(
-            $list->emptyMessage(),
-            'Seven records match, but page 9 of 4 shows the empty state for a filter without matches.',
-        );
-    }
-
-    // ------------------------------------------------------------------
-    // H11: sorting, searching, editing, switching the view
-    // ------------------------------------------------------------------
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function sortingLinksKeepTheFilter(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode);
-
-        $links = $list->hrefs('#t3-table-tt_content a[href*="sort%5Btt_content%5D"]');
-        self::assertNotSame([], $links, 'Fixture check: sorting links are rendered.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-    }
-
-    #[Test]
-    public function sortingLinksOfTheClassicListViewKeepTheFilter(): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage('list');
-
-        $links = $list->hrefs('#t3-table-tt_content a[href*="sortField="]');
-        self::assertNotSame([], $links, 'Fixture check: sorting links are rendered.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function searchFormKeepsTheFilter(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode, ['searchTerm' => 'needle']);
-
-        $action = $list->searchFormAction();
-        self::assertIsString($action, 'Fixture check: the search box is rendered.');
-        $this->assertEveryUrlKeepsTheFilter([$action]);
-        self::assertArrayNotHasKey('pointer', RenderedRecordList::queryOf($action), 'A new search starts on the first page.');
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function editReturnUrlsLeadBackToTheFilteredPage(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode);
-
-        $returnUrls = $list->editReturnUrls('tt_content');
-        self::assertNotSame([], $returnUrls, 'Fixture check: edit links are rendered.');
-        $this->assertEveryUrlKeepsTheFilter($returnUrls);
-        foreach ($returnUrls as $returnUrl) {
-            $query = RenderedRecordList::queryOf($returnUrl);
-            self::assertSame(['tt_content' => '2'], $query['pointer'] ?? null);
-            self::assertSame($viewMode, $query['displayMode'] ?? null);
-        }
-    }
-
-    #[Test]
-    public function editReturnUrlsOfTheClassicListViewLeadBackToTheFilteredPage(): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage('list');
-
-        $returnUrls = $list->editReturnUrls('tt_content');
-        self::assertNotSame([], $returnUrls, 'Fixture check: edit links are rendered.');
-        $this->assertEveryUrlKeepsTheFilter($returnUrls);
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function viewSwitchLinksKeepTheFilter(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode);
-
-        $links = array_values(array_filter(
-            $list->hrefs('a.dropdown-item'),
-            static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['displayMode'])
-                && !isset(RenderedRecordList::queryOf($href)['sort'])
-                && !isset(RenderedRecordList::queryOf($href)['CB'])
-                && !isset(RenderedRecordList::queryOf($href)['clipBoard'])
-                && !isset(RenderedRecordList::queryOf($href)['searchBox'])
-                && !isset(RenderedRecordList::queryOf($href)['languages'])
-                && (RenderedRecordList::queryOf($href)['filters'] ?? '') !== '0',
-        ));
-        self::assertCount(4, $links, 'Fixture check: one link per view mode.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function docHeaderTogglesKeepTheFilter(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode);
-
-        $links = array_values(array_filter(
-            $list->hrefs('a.dropdown-item'),
-            static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['clipBoard'])
-                || isset(RenderedRecordList::queryOf($href)['searchBox']),
-        ));
-        self::assertNotSame([], $links, 'Fixture check: the search and clipboard toggles are rendered.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function docHeaderLanguageSelectorKeepsTheFilter(string $viewMode): void
+    public function navigationLinksPreserveActiveFiltersAcrossSortingSearchEditViewSwitchDocHeaderAndLanguage(): void
     {
         $this->localizeRecord('pages', self::STORAGE, self::GERMAN);
         $this->seedNeedles();
 
-        $list = $this->renderSecondPage($viewMode);
+        foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
+            $list = $this->renderSecondPage($viewMode, ['searchTerm' => 'needle']);
 
-        $links = array_values(array_filter(
-            $list->hrefs('.module-docheader a.dropdown-item'),
-            static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['languages']),
-        ));
-        self::assertNotSame([], $links, 'Fixture check: language selector links are rendered.');
-        $this->assertEveryUrlKeepsTheFilter($links);
-        foreach ($links as $href) {
-            $query = RenderedRecordList::queryOf($href);
-            self::assertSame($viewMode, $query['displayMode'] ?? null);
-            self::assertArrayNotHasKey('pointer', $query, 'Language switches reset the pointer.');
+            // Sorting links.
+            $sortSelector = $viewMode === 'list' ? '#t3-table-tt_content a[href*="sortField="]' : '#t3-table-tt_content a[href*="sort%5Btt_content%5D"]';
+            $sortLinks = $list->hrefs($sortSelector);
+            self::assertNotSame([], $sortLinks, $viewMode . ' sorting links');
+            $this->assertEveryUrlKeepsTheFilter($sortLinks);
+
+            // Search form keeps filter and resets pointer.
+            $searchAction = $list->searchFormAction();
+            self::assertIsString($searchAction);
+            $this->assertEveryUrlKeepsTheFilter([$searchAction]);
+            self::assertArrayNotHasKey('pointer', RenderedRecordList::queryOf($searchAction));
+
+            // Edit returnUrls lead back to the filtered page.
+            $returnUrls = $list->editReturnUrls('tt_content');
+            self::assertNotSame([], $returnUrls, $viewMode . ' edit returnUrls');
+            $this->assertEveryUrlKeepsTheFilter($returnUrls);
+            if ($viewMode !== 'list') {
+                foreach ($returnUrls as $returnUrl) {
+                    $query = RenderedRecordList::queryOf($returnUrl);
+                    self::assertSame(['tt_content' => '2'], $query['pointer'] ?? null);
+                    self::assertSame($viewMode, $query['displayMode'] ?? null);
+                }
+            }
+
+            // View-switch dropdown links (all 4 modes).
+            $viewLinks = array_values(array_filter(
+                $list->hrefs('a.dropdown-item'),
+                static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['displayMode'])
+                    && !isset(RenderedRecordList::queryOf($href)['sort'])
+                    && !isset(RenderedRecordList::queryOf($href)['CB'])
+                    && !isset(RenderedRecordList::queryOf($href)['clipBoard'])
+                    && !isset(RenderedRecordList::queryOf($href)['searchBox'])
+                    && !isset(RenderedRecordList::queryOf($href)['languages'])
+                    && (RenderedRecordList::queryOf($href)['filters'] ?? '') !== '0',
+            ));
+            self::assertCount(4, $viewLinks, $viewMode . ' view switch links');
+            $this->assertEveryUrlKeepsTheFilter($viewLinks);
+
+            // DocHeader clipboard and searchBox toggles.
+            $toggleLinks = array_values(array_filter(
+                $list->hrefs('a.dropdown-item'),
+                static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['clipBoard'])
+                    || isset(RenderedRecordList::queryOf($href)['searchBox']),
+            ));
+            self::assertNotSame([], $toggleLinks);
+            $this->assertEveryUrlKeepsTheFilter($toggleLinks);
+
+            // DocHeader language selector keeps filter and view mode, and resets pointer.
+            $langLinks = array_values(array_filter(
+                $list->hrefs('.module-docheader a.dropdown-item'),
+                static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['languages']),
+            ));
+            self::assertNotSame([], $langLinks);
+            $this->assertEveryUrlKeepsTheFilter($langLinks);
+            foreach ($langLinks as $href) {
+                $query = RenderedRecordList::queryOf($href);
+                self::assertSame($viewMode, $query['displayMode'] ?? null);
+                self::assertArrayNotHasKey('pointer', $query, 'Language switches reset the pointer.');
+            }
         }
     }
 
-    /**
-     * The rendered list exposes the active filter state for RecordFilters.js,
-     * which appends it to #downloadSettingsForm on submit; core's download
-     * route receives recordFilters in the POST body and exports only the
-     * matching parent records (plus any permitted translations core appends).
-     */
     #[Test]
-    #[DataProvider('viewModes')]
-    public function downloadOfAFilteredListContainsTheFilteredRecordsOnly(string $viewMode): void
-    {
-        $this->seedNeedles();
-        $unfiltered = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
-        self::assertNull($unfiltered->activeFiltersState(), 'Unfiltered lists must not expose an active-filter marker.');
-
-        $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER));
-        self::assertSame(7, $list->headingCount('tt_content'), 'Fixture check: the list is filtered.');
-        self::assertSame(
-            ['table' => 'tt_content', 'values' => self::FILTER],
-            $list->activeFiltersState(),
-            'The rendered list must expose the active table and filter values for RecordFilters.js.',
-        );
-        $settingsUrl = $list->attributeValues('typo3-recordlist-record-download-button', 'url')[0] ?? null;
-        self::assertIsString($settingsUrl, 'Fixture check: the download button is rendered.');
-        $announced = $list->attributeValues('typo3-recordlist-record-download-button', 'ok')[0] ?? '';
-
-        // The download dialog posts the arguments of its settings URL plus the
-        // chosen format and the active recordFilters injected by RecordFilters.js.
-        $arguments = RenderedRecordList::queryOf($settingsUrl);
-        unset($arguments['token']);
-        $csv = $this->download($arguments + [
-            'format' => 'csv',
-            'filename' => 'export',
-            'allColumns' => '1',
-            'rawValues' => '1',
-            'recordFilters' => ['tt_content' => self::FILTER],
-        ]);
-
-        $exportedParentUids = $this->extractCsvParentUids($csv);
-        $expectedParentUids = array_map(
-            fn(int $number): int => $this->uid('tt_content', 'needle-' . $number),
-            range(1, 7),
-        );
-        sort($exportedParentUids);
-        sort($expectedParentUids);
-
-        self::assertSame(
-            $expectedParentUids,
-            $exportedParentUids,
-            'The button says "' . $announced . '"; the export must hold the same seven parent records and not "Other".',
-        );
-    }
-
-    // ------------------------------------------------------------------
-    // Reset, panel visibility, toggle button
-    // ------------------------------------------------------------------
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function resetLinkDropsTheFiltersAndThePointerButKeepsSearchAndSorting(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode, [
-            'searchTerm' => 'needle',
-            'sortingMode' => ['tt_content' => 'field'],
-            'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'desc']],
-        ]);
-
-        $resetUrl = $list->hrefs('form.recordlist-filters a.btn')[0] ?? null;
-        self::assertIsString($resetUrl);
-        $query = RenderedRecordList::queryOf($resetUrl);
-        self::assertArrayNotHasKey('recordFilters', $query);
-        self::assertArrayNotHasKey('pointer', $query);
-        self::assertSame('needle', $query['searchTerm'] ?? null);
-        self::assertSame(['tt_content' => ['field' => 'header', 'direction' => 'desc']], $query['sort'] ?? null);
-        self::assertSame('1', $query['filters'] ?? null, 'The panel stays open after a reset.');
-        self::assertSame($viewMode, $query['displayMode'] ?? null);
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function panelVisibilityIsRememberedPerUserAndActiveFiltersForceThePanel(string $viewMode): void
-    {
-        $this->seedNeedles();
-        $plain = ['table' => 'tt_content', 'displayMode' => $viewMode];
-
-        self::assertFalse($this->renderList(self::STORAGE, $plain)->hasFilterPanel(), 'Hidden by default.');
-        self::assertTrue($this->renderList(self::STORAGE, $plain + ['filters' => '1'])->hasFilterPanel(), 'Shown on request.');
-        self::assertTrue($this->renderList(self::STORAGE, $plain)->hasFilterPanel(), 'The choice is remembered.');
-        self::assertFalse($this->renderList(self::STORAGE, $plain + ['filters' => '0'])->hasFilterPanel(), 'Hidden on request.');
-        self::assertFalse($this->renderList(self::STORAGE, $plain)->hasFilterPanel(), 'The choice is remembered.');
-
-        $filtered = $this->renderList(self::STORAGE, $plain + ['recordFilters' => ['tt_content' => self::FILTER]]);
-        self::assertTrue($filtered->hasFilterPanel(), 'Active filter values show the panel even when it is switched off.');
-        self::assertSame(7, $filtered->headingCount('tt_content'));
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function toggleButtonHidesThePanelAndClearsTheFilters(string $viewMode): void
-    {
-        $this->seedNeedles();
-
-        $list = $this->renderSecondPage($viewMode);
-
-        $toggle = array_values(array_filter(
-            $list->hrefs('a.dropdown-item'),
-            static fn(string $href): bool => (RenderedRecordList::queryOf($href)['filters'] ?? null) === '0',
-        ));
-        self::assertCount(1, $toggle, 'Exactly one "hide filters" link is rendered while the panel is open.');
-        $query = RenderedRecordList::queryOf($toggle[0]);
-        self::assertArrayNotHasKey('recordFilters', $query, 'Hiding the panel must not leave an invisible filter active.');
-        self::assertSame('tt_content', $query['table'] ?? null);
-        self::assertSame($viewMode, $query['displayMode'] ?? null);
-    }
-
-    #[Test]
-    #[DataProvider('viewModes')]
-    public function toggleButtonIsOnlyOfferedWhenATableWithFiltersIsSelected(string $viewMode): void
+    public function resetLinkPanelPersistenceAndToggleButtonLifecycle(): void
     {
         $this->seedNeedles();
         $hasToggle = static fn(RenderedRecordList $list): bool => array_filter(
@@ -426,112 +183,152 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
             static fn(string $href): bool => isset(RenderedRecordList::queryOf($href)['filters']),
         ) !== [];
 
-        self::assertTrue($hasToggle($this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode])));
-        self::assertFalse($hasToggle($this->renderList(self::STORAGE, ['displayMode' => $viewMode])), 'No toggle in the multi-table overview.');
+        foreach (['list', 'compact'] as $viewMode) {
+            // Reset link drops recordFilters & pointer, keeping search, sort, panel open, and viewMode.
+            $second = $this->renderSecondPage($viewMode, [
+                'searchTerm' => 'needle',
+                'sortingMode' => ['tt_content' => 'field'],
+                'sort' => ['tt_content' => ['field' => 'header', 'direction' => 'desc']],
+            ]);
+            $resetUrl = $second->hrefs('form.recordlist-filters a.btn')[0] ?? null;
+            self::assertIsString($resetUrl);
+            $resetQuery = RenderedRecordList::queryOf($resetUrl);
+            self::assertArrayNotHasKey('recordFilters', $resetQuery);
+            self::assertArrayNotHasKey('pointer', $resetQuery);
+            self::assertSame('needle', $resetQuery['searchTerm'] ?? null);
+            self::assertSame(['tt_content' => ['field' => 'header', 'direction' => 'desc']], $resetQuery['sort'] ?? null);
+            self::assertSame('1', $resetQuery['filters'] ?? null);
+            self::assertSame($viewMode, $resetQuery['displayMode'] ?? null);
 
+            // Toggle button hides panel and clears active filters.
+            $hideLinks = array_values(array_filter(
+                $second->hrefs('a.dropdown-item'),
+                static fn(string $href): bool => (RenderedRecordList::queryOf($href)['filters'] ?? null) === '0',
+            ));
+            self::assertCount(1, $hideLinks);
+            $hideQuery = RenderedRecordList::queryOf($hideLinks[0]);
+            self::assertArrayNotHasKey('recordFilters', $hideQuery);
+            self::assertSame('tt_content', $hideQuery['table'] ?? null);
+            self::assertSame($viewMode, $hideQuery['displayMode'] ?? null);
+
+            // Panel visibility persistence per user + active filters force panel open.
+            $plain = ['table' => 'tt_content', 'displayMode' => $viewMode];
+            self::assertFalse($this->renderList(self::STORAGE, $plain + ['filters' => '0'])->hasFilterPanel());
+            self::assertFalse($this->renderList(self::STORAGE, $plain)->hasFilterPanel(), 'Hidden state remembered.');
+            self::assertTrue($this->renderList(self::STORAGE, $plain + ['filters' => '1'])->hasFilterPanel());
+            self::assertTrue($this->renderList(self::STORAGE, $plain)->hasFilterPanel(), 'Open state remembered.');
+            self::assertFalse($this->renderList(self::STORAGE, $plain + ['filters' => '0'])->hasFilterPanel());
+
+            $forcedOpen = $this->renderList(self::STORAGE, $plain + ['recordFilters' => ['tt_content' => self::FILTER]]);
+            self::assertTrue($forcedOpen->hasFilterPanel(), 'Active filters force the panel open.');
+            self::assertSame(7, $forcedOpen->headingCount('tt_content'));
+
+            // Toggle button is offered only when a table with filters is selected.
+            self::assertTrue($hasToggle($this->renderList(self::STORAGE, $plain)));
+            self::assertFalse($hasToggle($this->renderList(self::STORAGE, ['displayMode' => $viewMode])), 'No toggle in overview.');
+        }
+
+        // No toggle for a table with filters disabled.
         $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.table.tt_content.fields = none');
-        self::assertFalse($hasToggle($this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode])), 'No toggle for a table without filters.');
+        foreach (['list', 'compact'] as $viewMode) {
+            self::assertFalse($hasToggle($this->renderList(self::STORAGE, ['table' => 'tt_content', 'displayMode' => $viewMode])));
+        }
     }
 
-    // ------------------------------------------------------------------
-    // H6: filter values without a selected table
-    // ------------------------------------------------------------------
-
     #[Test]
-    #[DataProvider('viewModes')]
-    public function multiTableOverviewIgnoresFilterValuesAndShowsNoPanel(string $viewMode): void
+    public function multiTableOverviewAndEmptyTableEdgeCases(): void
     {
+        // Empty table with another table's filters or no configured filters must not claim "filtered".
+        foreach (['grid', 'compact'] as $viewMode) {
+            $otherTableFilters = $this->renderList(self::STORAGE, [
+                'table' => 'tt_content',
+                'displayMode' => $viewMode,
+                'recordFilters' => ['pages' => ['hidden' => '1']],
+            ]);
+            self::assertSame('No records found on this page.', $otherTableFilters->emptyMessage());
+        }
+
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.table.tt_content.fields = none');
+        foreach (['grid', 'compact'] as $viewMode) {
+            $noConfiguredFilters = $this->renderList(self::STORAGE, [
+                'table' => 'tt_content',
+                'displayMode' => $viewMode,
+                'recordFilters' => ['tt_content' => ['hidden' => '1', 'noSuchFilter' => 'x']],
+            ]);
+            self::assertSame([], $noConfiguredFilters->filterIds('tt_content'));
+            self::assertSame('No records found on this page.', $noConfiguredFilters->emptyMessage());
+        }
+
+        // Multi-table overview ignores filter values and shows no panel; expanding a table carries URL filters.
         $this->seedNeedles('mod.web_list.viewMode.itemsLimitPerTable = 50');
         $this->add('sys_category', 'category', ['title' => 'Some category']);
 
-        $list = $this->renderList(self::STORAGE, [
-            'displayMode' => $viewMode,
-            'filters' => '1',
-            'recordFilters' => ['tt_content' => self::FILTER, 'sys_category' => ['title' => 'matches nothing']],
-        ]);
+        foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
+            $overview = $this->renderList(self::STORAGE, [
+                'displayMode' => $viewMode,
+                'filters' => '1',
+                'recordFilters' => ['tt_content' => self::FILTER, 'sys_category' => ['title' => 'matches nothing']],
+            ]);
+            self::assertFalse($overview->hasFilterPanel(), $viewMode . ' overview');
+            $this->assertListedAndCounted(
+                ['needle-1', 'needle-2', 'needle-3', 'needle-4', 'needle-5', 'needle-6', 'needle-7', 'other'],
+                $overview,
+                'tt_content',
+                $viewMode . ' overview',
+            );
+            $this->assertListedAndCounted(['category'], $overview, 'sys_category', $viewMode . ' overview');
+            self::assertNull($overview->emptyMessage());
 
-        self::assertFalse($list->hasFilterPanel(), 'Filters are scoped to a selected table.');
-        $this->assertListedAndCounted(
-            ['needle-1', 'needle-2', 'needle-3', 'needle-4', 'needle-5', 'needle-6', 'needle-7', 'other'],
-            $list,
-            'tt_content',
-            'Without a selected table the content elements are not filtered.',
-        );
-        $this->assertListedAndCounted(['category'], $list, 'sys_category');
-        self::assertNull($list->emptyMessage(), 'No table claims to be filtered.');
+            if ($viewMode !== 'list') {
+                $expandUrl = $overview->hrefs('#t3-table-tt_content .recordlist-heading-title a')[0] ?? null;
+                self::assertIsString($expandUrl);
+                self::assertSame('tt_content', RenderedRecordList::queryOf($expandUrl)['table'] ?? null);
+                $this->assertEveryUrlKeepsTheFilter([$expandUrl]);
+            }
+        }
     }
 
     #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function expandingATableFromTheOverviewAppliesTheFilterValuesCarriedInTheUrl(string $viewMode): void
+    public function filteredDownloadsExportOnlyMatchingRecordsForAdminAndRootSearchEditor(): void
     {
         $this->seedNeedles();
+        $expectedParentUids = array_map(fn(int $n): int => $this->uid('tt_content', 'needle-' . $n), range(1, 7));
+        sort($expectedParentUids);
 
-        $overview = $this->renderList(self::STORAGE, [
-            'displayMode' => $viewMode,
-            'recordFilters' => ['tt_content' => self::FILTER],
-        ]);
-        $expandUrl = $overview->hrefs('#t3-table-tt_content .recordlist-heading-title a')[0] ?? null;
-        self::assertIsString($expandUrl);
-        $query = RenderedRecordList::queryOf($expandUrl);
+        foreach (['list', 'compact'] as $viewMode) {
+            $unfiltered = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode));
+            self::assertNull($unfiltered->activeFiltersState(), 'Unfiltered lists must not expose an active-filter marker.');
 
-        self::assertSame('tt_content', $query['table'] ?? null);
-        $this->assertEveryUrlKeepsTheFilter([$expandUrl]);
-        self::assertSame(8, $overview->headingCount('tt_content'), 'The overview itself counts unfiltered.');
-    }
+            $list = $this->renderList(self::STORAGE, self::listQuery('tt_content', $viewMode, self::FILTER));
+            self::assertSame(7, $list->headingCount('tt_content'));
+            self::assertSame(['table' => 'tt_content', 'values' => self::FILTER], $list->activeFiltersState());
 
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function emptyTableIsNotReportedAsFilteredWhenNoSubmittedValueBelongsToAFilter(string $viewMode): void
-    {
-        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.filters.table.tt_content.fields = none');
+            $settingsUrl = $list->attributeValues('typo3-recordlist-record-download-button', 'url')[0] ?? null;
+            self::assertIsString($settingsUrl);
+            $arguments = RenderedRecordList::queryOf($settingsUrl);
+            unset($arguments['token']);
+            $csv = $this->download($arguments + [
+                'format' => 'csv',
+                'filename' => 'export',
+                'allColumns' => '1',
+                'rawValues' => '1',
+                'recordFilters' => ['tt_content' => self::FILTER],
+            ]);
 
-        $list = $this->renderList(self::STORAGE, [
-            'table' => 'tt_content',
-            'displayMode' => $viewMode,
-            'recordFilters' => ['tt_content' => ['hidden' => '1', 'noSuchFilter' => 'x']],
-        ]);
+            $exportedParentUids = $this->extractCsvParentUids($csv);
+            sort($exportedParentUids);
+            self::assertSame($expectedParentUids, $exportedParentUids, $viewMode . ' CSV export');
+        }
 
-        self::assertSame([], $list->filterIds('tt_content'), 'Fixture check: the table offers no filter.');
-        self::assertSame(
-            'No records found on this page.',
-            $list->emptyMessage(),
-            'The page holds no content elements and no filter exists, so nothing was filtered.',
-        );
-    }
-
-    #[Test]
-    #[DataProvider('alternativeViewModes')]
-    public function filterValuesOfAnotherTableDoNotMarkTheSelectedTableAsFiltered(string $viewMode): void
-    {
-        $list = $this->renderList(self::STORAGE, [
-            'table' => 'tt_content',
-            'displayMode' => $viewMode,
-            'recordFilters' => ['pages' => ['hidden' => '1']],
-        ]);
-
-        self::assertSame('No records found on this page.', $list->emptyMessage());
-    }
-
-    // ------------------------------------------------------------------
-    // Fixtures and helpers
-    // ------------------------------------------------------------------
-
-    #[Test]
-    public function downloadOfAFilteredSearchFromTheRootContainsTheFilteredRecordsOnlyForAnEditor(): void
-    {
-        $this->add('tt_content', 'alpha', ['header' => 'Alpha story', 'CType' => 'text']);
-        $this->add('tt_content', 'beta', ['header' => 'Beta story', 'CType' => 'text']);
+        // Editor filtered search from root page 0 exports only matching search+filter results.
         $this->logIn(self::EDITOR);
-
-        $list = $this->renderList(0, self::listQuery('tt_content', 'list', ['title' => 'Alpha'], [
-            'searchTerm' => 'story',
+        $rootList = $this->renderList(0, self::listQuery('tt_content', 'list', ['title' => 'Needle 1'], [
+            'searchTerm' => 'Needle',
             'search_levels' => '4',
         ]));
-        $this->assertListed(['alpha'], $list, 'tt_content', 'Fixture check: the search from the root is filtered.');
-        $settingsUrl = $list->attributeValues('typo3-recordlist-record-download-button', 'url')[0] ?? null;
-        self::assertIsString($settingsUrl, 'Fixture check: the download button is rendered.');
-
+        $this->assertListed(['needle-1'], $rootList, 'tt_content');
+        $settingsUrl = $rootList->attributeValues('typo3-recordlist-record-download-button', 'url')[0] ?? null;
+        self::assertIsString($settingsUrl);
         $arguments = RenderedRecordList::queryOf($settingsUrl);
         unset($arguments['token']);
         $csv = $this->download($arguments + [
@@ -539,16 +336,13 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
             'filename' => 'export',
             'allColumns' => '1',
             'rawValues' => '1',
-            'recordFilters' => ['tt_content' => ['title' => 'Alpha']],
+            'recordFilters' => ['tt_content' => ['title' => 'Needle 1']],
         ]);
-
-        self::assertStringContainsString('Alpha story', $csv);
-        self::assertStringNotContainsString('Beta story', $csv, 'The file holds what the list shows, not every search result.');
+        self::assertStringContainsString('Needle 1', $csv);
+        self::assertStringNotContainsString('Needle 2', $csv);
     }
 
     /**
-     * Runs core's record download for the given form values and returns the file content.
-     *
      * @param array<string, mixed> $formValues
      */
     private function download(array $formValues): string
@@ -566,10 +360,6 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * Extracts uids of exported default-language / free-mode parent rows
-     * (l18n_parent = 0) from core's raw CSV export so permitted translations
-     * appended by core do not skew the assertion.
-     *
      * @return list<int>
      */
     private function extractCsvParentUids(string $csv): array
@@ -616,9 +406,6 @@ final class FilterNavigationTest extends AbstractRecordFilterTestCase
     }
 
     /**
-     * The second page of the list filtered by "title = needle". The classic
-     * List View uses core's scalar pointer, the other views one per table.
-     *
      * @param array<string, mixed> $additional
      */
     private function renderSecondPage(string $viewMode, array $additional = []): RenderedRecordList

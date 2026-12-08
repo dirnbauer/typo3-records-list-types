@@ -10,10 +10,8 @@ use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
 use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
 
 /**
- * Functional tests for ViewModeResolver.
- *
- * Tests the full resolution chain: request params, user preference,
- * TSconfig defaults, and fallback behavior with a real TYPO3 backend.
+ * Functional tests for ViewModeResolver: view modes, allowed lists,
+ * request/preference/TSconfig priority chain, and user preference persistence.
  */
 final class ViewModeResolverTest extends FunctionalTestCase
 {
@@ -33,221 +31,78 @@ final class ViewModeResolverTest extends FunctionalTestCase
     }
 
     #[Test]
-    public function getViewModesReturnsBuiltinModes(): void
+    public function viewModesAllowedModesToggleAndForcedModeRespectPageTsconfig(): void
     {
         $modes = $this->subject->getViewModes();
-
-        self::assertArrayHasKey('list', $modes);
-        self::assertArrayHasKey('grid', $modes);
-        self::assertArrayHasKey('compact', $modes);
-        self::assertArrayHasKey('teaser', $modes);
-        self::assertArrayHasKey('canvas', $modes);
-    }
-
-    #[Test]
-    public function getViewModesContainsRequiredKeys(): void
-    {
-        $modes = $this->subject->getViewModes();
-
+        foreach (['list', 'grid', 'compact', 'teaser', 'canvas'] as $builtin) {
+            self::assertArrayHasKey($builtin, $modes);
+            self::assertTrue($this->subject->isValidMode($builtin));
+        }
+        self::assertFalse($this->subject->isValidMode('nonexistent'));
         foreach ($modes as $modeId => $config) {
             self::assertArrayHasKey('label', $config, "Mode '$modeId' missing 'label'");
             self::assertArrayHasKey('icon', $config, "Mode '$modeId' missing 'icon'");
             self::assertArrayHasKey('description', $config, "Mode '$modeId' missing 'description'");
         }
-    }
 
-    #[Test]
-    public function isValidModeReturnsTrueForBuiltinModes(): void
-    {
-        self::assertTrue($this->subject->isValidMode('list'));
-        self::assertTrue($this->subject->isValidMode('grid'));
-        self::assertTrue($this->subject->isValidMode('compact'));
-        self::assertTrue($this->subject->isValidMode('teaser'));
-        self::assertTrue($this->subject->isValidMode('canvas'));
-    }
+        // Page 1 inherits default allowed (canvas is opt-in); page 2 restricts to list,grid,compact.
+        $allowedPage1 = $this->subject->getAllowedModes(1);
+        self::assertContains('list', $allowedPage1);
+        self::assertContains('grid', $allowedPage1);
+        self::assertContains('compact', $allowedPage1);
+        self::assertContains('teaser', $allowedPage1);
+        self::assertNotContains('canvas', $allowedPage1);
 
-    #[Test]
-    public function isValidModeReturnsFalseForUnknownMode(): void
-    {
-        self::assertFalse($this->subject->isValidMode('nonexistent'));
-    }
-
-    #[Test]
-    public function getAllowedModesReturnsConfiguredModes(): void
-    {
-        // Page 2 has: mod.web_list.viewMode.allowed = list,grid,compact
-        $allowed = $this->subject->getAllowedModes(2);
-
-        self::assertContains('list', $allowed);
-        self::assertContains('grid', $allowed);
-        self::assertContains('compact', $allowed);
-        self::assertNotContains('teaser', $allowed);
-    }
-
-    #[Test]
-    public function getAllowedModesReturnsAllModesWhenNotConfigured(): void
-    {
-        // Page 1 inherits default allowed = list,grid,compact,teaser (canvas is opt-in)
-        $allowed = $this->subject->getAllowedModes(1);
-
-        self::assertContains('list', $allowed);
-        self::assertContains('grid', $allowed);
-        self::assertContains('compact', $allowed);
-        self::assertContains('teaser', $allowed);
-        self::assertNotContains('canvas', $allowed);
-    }
-
-    #[Test]
-    public function getActiveViewModeFallsBackToList(): void
-    {
-        $request = new ServerRequest('https://example.com/typo3/module/records');
-
-        // Page 1 has no default configured, no user preference
-        $mode = $this->subject->getActiveViewMode($request, 1);
-
-        // Should fall back to first allowed mode or 'list'
-        self::assertContains($mode, ['list', 'grid', 'compact', 'teaser']);
-    }
-
-    #[Test]
-    public function getActiveViewModeRespectsRequestParameter(): void
-    {
-        $request = new ServerRequest('https://example.com/typo3/module/records?displayMode=grid');
-        $request = $request->withQueryParams(['displayMode' => 'grid']);
-
-        $mode = $this->subject->getActiveViewMode($request, 1);
-
-        self::assertSame('grid', $mode);
-    }
-
-    #[Test]
-    public function getActiveViewModeRespectsTableDefault(): void
-    {
-        $request = new ServerRequest('https://example.com/typo3/module/records?table=pages');
-        $request = $request->withQueryParams(['table' => 'pages']);
-
-        $mode = $this->subject->getActiveViewMode($request, 7, 'pages');
-
-        self::assertSame('grid', $mode);
-    }
-
-    #[Test]
-    public function getActiveViewModeRespectsDifferentTableDefaults(): void
-    {
-        $request = new ServerRequest('https://example.com/typo3/module/records?table=tt_content');
-        $request = $request->withQueryParams(['table' => 'tt_content']);
-
-        $mode = $this->subject->getActiveViewMode($request, 7, 'tt_content');
-
-        self::assertSame('compact', $mode);
-    }
-
-    #[Test]
-    public function getActiveViewModeIgnoresDisallowedTableDefault(): void
-    {
-        $request = new ServerRequest('https://example.com/typo3/module/records?table=pages');
-        $request = $request->withQueryParams(['table' => 'pages']);
-
-        $mode = $this->subject->getActiveViewMode($request, 8, 'pages');
-
-        self::assertSame('list', $mode);
-    }
-
-    #[Test]
-    public function getActiveViewModeUsesTableDefaultBeforeGlobalPreference(): void
-    {
-        $this->subject->setUserPreference('compact', 7);
-
-        $request = new ServerRequest('https://example.com/typo3/module/records?table=pages');
-        $request = $request->withQueryParams(['table' => 'pages']);
-
-        self::assertSame('grid', $this->subject->getActiveViewMode($request, 7, 'pages'));
-    }
-
-    #[Test]
-    public function getActiveViewModeUsesTablePreferenceBeforeTableDefault(): void
-    {
-        $this->subject->setUserPreference('compact', 7, 'pages');
-
-        $request = new ServerRequest('https://example.com/typo3/module/records?table=pages');
-        $request = $request->withQueryParams(['table' => 'pages']);
-
-        self::assertSame('compact', $this->subject->getActiveViewMode($request, 7, 'pages'));
-    }
-
-    #[Test]
-    public function getActiveViewModeIgnoresInvalidRequestParameter(): void
-    {
-        $request = new ServerRequest('https://example.com/typo3/module/records');
-        $request = $request->withQueryParams(['displayMode' => 'nonexistent']);
-
-        $mode = $this->subject->getActiveViewMode($request, 1);
-
-        // Should not be 'nonexistent', should fall through to other resolution
-        self::assertNotSame('nonexistent', $mode);
-    }
-
-    #[Test]
-    public function isModeAllowedReturnsTrueForAllowedMode(): void
-    {
-        // Page 2: allowed = list,grid,compact
+        $allowedPage2 = $this->subject->getAllowedModes(2);
+        self::assertContains('list', $allowedPage2);
+        self::assertContains('grid', $allowedPage2);
+        self::assertContains('compact', $allowedPage2);
+        self::assertNotContains('teaser', $allowedPage2);
         self::assertTrue($this->subject->isModeAllowed('grid', 2));
-    }
-
-    #[Test]
-    public function isModeAllowedReturnsFalseForDisallowedMode(): void
-    {
-        // Page 2: allowed = list,grid,compact (teaser not included)
         self::assertFalse($this->subject->isModeAllowed('teaser', 2));
+
+        // Toggle visibility & forced mode.
+        self::assertTrue($this->subject->shouldShowToggle(1));
+        self::assertFalse($this->subject->shouldShowToggle(4));
+        self::assertNull($this->subject->getForcedViewMode());
     }
 
     #[Test]
-    public function getUserPreferenceReturnsNullWithoutSetting(): void
+    public function activeViewModeFollowsResolutionPriorityAcrossRequestPreferencesTableDefaultsAndFallbacks(): void
+    {
+        $plainRequest = new ServerRequest('https://example.com/typo3/module/records');
+        self::assertContains($this->subject->getActiveViewMode($plainRequest, 1), ['list', 'grid', 'compact', 'teaser']);
+
+        // Valid request param wins; invalid request param is ignored.
+        $gridRequest = $plainRequest->withQueryParams(['displayMode' => 'grid']);
+        self::assertSame('grid', $this->subject->getActiveViewMode($gridRequest, 1));
+        $invalidRequest = $plainRequest->withQueryParams(['displayMode' => 'nonexistent']);
+        self::assertNotSame('nonexistent', $this->subject->getActiveViewMode($invalidRequest, 1));
+
+        // Per-table TSconfig defaults on page 7, and disallowed table default on page 8 falls back to list.
+        $pagesRequest = $plainRequest->withQueryParams(['table' => 'pages']);
+        $contentRequest = $plainRequest->withQueryParams(['table' => 'tt_content']);
+        self::assertSame('grid', $this->subject->getActiveViewMode($pagesRequest, 7, 'pages'));
+        self::assertSame('compact', $this->subject->getActiveViewMode($contentRequest, 7, 'tt_content'));
+        self::assertSame('list', $this->subject->getActiveViewMode($pagesRequest, 8, 'pages'));
+
+        // Table default beats global user preference, while table-specific preference beats table default.
+        $this->subject->setUserPreference('compact', 7);
+        self::assertSame('grid', $this->subject->getActiveViewMode($pagesRequest, 7, 'pages'));
+        $this->subject->setUserPreference('compact', 7, 'pages');
+        self::assertSame('compact', $this->subject->getActiveViewMode($pagesRequest, 7, 'pages'));
+    }
+
+    #[Test]
+    public function userPreferencePersistsToBackendUserConfigAndRejectsInvalidMode(): void
     {
         self::assertNull($this->subject->getUserPreference());
-    }
 
-    #[Test]
-    public function setUserPreferenceStoresPreferenceInUserConfig(): void
-    {
         $this->subject->setUserPreference('compact');
+        self::assertSame('compact', $GLOBALS['BE_USER']->uc['records_view_mode'] ?? null);
 
-        // The BE_USER->uc should now contain the preference
-        $beUser = $GLOBALS['BE_USER'] ?? null;
-        if ($beUser !== null) {
-            self::assertSame('compact', $beUser->uc['records_view_mode'] ?? null);
-        } else {
-            // If no BE_USER, getUserPreference returns null (expected)
-            self::assertNull($this->subject->getUserPreference());
-        }
-    }
-
-    #[Test]
-    public function setUserPreferenceThrowsForInvalidMode(): void
-    {
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionCode(1735600000);
-
         $this->subject->setUserPreference('nonexistent_mode');
-    }
-
-    #[Test]
-    public function shouldShowToggleReturnsTrueWhenMultipleModesAllowed(): void
-    {
-        // Page 1: all modes allowed (> 1)
-        self::assertTrue($this->subject->shouldShowToggle(1));
-    }
-
-    #[Test]
-    public function shouldShowToggleReturnsFalseWhenSingleModeAllowed(): void
-    {
-        // Page 4: allowed = grid (only one)
-        self::assertFalse($this->subject->shouldShowToggle(4));
-    }
-
-    #[Test]
-    public function getForcedViewModeReturnsNullByDefault(): void
-    {
-        self::assertNull($this->subject->getForcedViewMode());
     }
 }

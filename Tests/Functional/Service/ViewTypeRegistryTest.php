@@ -11,10 +11,8 @@ use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
 use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 
 /**
- * Functional tests for ViewTypeRegistry.
- *
- * Tests view type registration, TSconfig merging, and configuration retrieval
- * with a full TYPO3 backend and database.
+ * Functional tests for ViewTypeRegistry: built-in & custom TSconfig types,
+ * assets, templates, display columns, allowed lists, and partial overrides.
  */
 final class ViewTypeRegistryTest extends FunctionalTestCase
 {
@@ -32,327 +30,117 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
     }
 
     #[Test]
-    public function getViewTypesIncludesBuiltinTypes(): void
+    public function registryResolvesBuiltinAndCustomTypesDefaultsAllowedListAndCache(): void
     {
         $types = $this->subject->getViewTypes(1);
+        foreach (['list', 'grid', 'compact', 'teaser', 'canvas'] as $builtin) {
+            self::assertArrayHasKey($builtin, $types);
+            self::assertTrue($this->subject->hasViewType($builtin, 1));
+            self::assertTrue($this->subject->isBuiltinType($builtin));
+        }
 
-        self::assertArrayHasKey('list', $types);
-        self::assertArrayHasKey('grid', $types);
-        self::assertArrayHasKey('compact', $types);
-        self::assertArrayHasKey('teaser', $types);
-        self::assertArrayHasKey('canvas', $types);
-    }
-
-    #[Test]
-    public function getViewTypesIncludesCustomTypeFromTsconfig(): void
-    {
-        // Page 5 defines a custom 'kanban' type via TSconfig
-        $types = $this->subject->getViewTypes(5);
-
-        self::assertArrayHasKey('kanban', $types);
-        self::assertSame('Kanban', $types['kanban']['label']);
-        self::assertSame('content-text', $types['kanban']['icon']);
-    }
-
-    #[Test]
-    public function getViewTypeReturnsConfigForExistingType(): void
-    {
-        $config = $this->subject->getViewType('grid', 1);
-
-        self::assertNotNull($config);
-        self::assertArrayHasKey('label', $config);
-        self::assertArrayHasKey('icon', $config);
-    }
-
-    #[Test]
-    public function getViewTypeReturnsNullForNonexistentType(): void
-    {
-        self::assertNull($this->subject->getViewType('nonexistent', 1));
-    }
-
-    #[Test]
-    public function hasViewTypeReturnsTrueForBuiltinType(): void
-    {
-        self::assertTrue($this->subject->hasViewType('list', 1));
-        self::assertTrue($this->subject->hasViewType('grid', 1));
-        self::assertTrue($this->subject->hasViewType('compact', 1));
-        self::assertTrue($this->subject->hasViewType('teaser', 1));
-        self::assertTrue($this->subject->hasViewType('canvas', 1));
-    }
-
-    #[Test]
-    public function hasViewTypeReturnsTrueForCustomType(): void
-    {
-        // Page 5 has kanban type
+        // Custom 'kanban' type defined on page 5 via TSconfig.
+        $page5Types = $this->subject->getViewTypes(5);
+        self::assertArrayHasKey('kanban', $page5Types);
+        self::assertSame('Kanban', $page5Types['kanban']['label']);
+        self::assertSame('content-text', $page5Types['kanban']['icon']);
         self::assertTrue($this->subject->hasViewType('kanban', 5));
-    }
-
-    #[Test]
-    public function hasViewTypeReturnsFalseForMissing(): void
-    {
-        self::assertFalse($this->subject->hasViewType('nonexistent', 1));
-    }
-
-    #[Test]
-    public function isBuiltinTypeReturnsTrueForBuiltins(): void
-    {
-        self::assertTrue($this->subject->isBuiltinType('list'));
-        self::assertTrue($this->subject->isBuiltinType('grid'));
-        self::assertTrue($this->subject->isBuiltinType('compact'));
-        self::assertTrue($this->subject->isBuiltinType('teaser'));
-        self::assertTrue($this->subject->isBuiltinType('canvas'));
-    }
-
-    #[Test]
-    public function isBuiltinTypeReturnsFalseForCustomTypes(): void
-    {
         self::assertFalse($this->subject->isBuiltinType('kanban'));
+
+        // Missing/unknown types.
+        self::assertNull($this->subject->getViewType('nonexistent', 1));
+        self::assertFalse($this->subject->hasViewType('nonexistent', 1));
         self::assertFalse($this->subject->isBuiltinType('nonexistent'));
-    }
 
-    #[Test]
-    public function shouldDelegateToParentReturnsTrueForListType(): void
-    {
-        // 'list' has handler => 'list'
+        $gridConfig = $this->subject->getViewType('grid', 1);
+        self::assertNotNull($gridConfig);
+        self::assertArrayHasKey('label', $gridConfig);
+        self::assertArrayHasKey('icon', $gridConfig);
+
+        // Delegation and defaults.
         self::assertTrue($this->subject->shouldDelegateToParent('list', 1));
-    }
-
-    #[Test]
-    public function shouldDelegateToParentReturnsFalseForGridType(): void
-    {
         self::assertFalse($this->subject->shouldDelegateToParent('grid', 1));
-    }
-
-    #[Test]
-    public function getDefaultViewTypeReturnsListByDefault(): void
-    {
-        // Page 1 has no viewMode.default set
         self::assertSame('list', $this->subject->getDefaultViewType(1));
-    }
-
-    #[Test]
-    public function getDefaultViewTypeReturnsConfiguredDefault(): void
-    {
-        // Page 2 has: mod.web_list.viewMode.default = grid
         self::assertSame('grid', $this->subject->getDefaultViewType(2));
+
+        // Allowed view types: page 1 inherits default (canvas is opt-in); page 2 restricts to list,grid,compact.
+        $allowedPage1 = $this->subject->getAllowedViewTypes(1);
+        self::assertArrayHasKey('list', $allowedPage1);
+        self::assertArrayHasKey('grid', $allowedPage1);
+        self::assertArrayHasKey('compact', $allowedPage1);
+        self::assertArrayHasKey('teaser', $allowedPage1);
+        self::assertArrayNotHasKey('canvas', $allowedPage1);
+
+        $allowedPage2 = $this->subject->getAllowedViewTypes(2);
+        self::assertArrayHasKey('list', $allowedPage2);
+        self::assertArrayHasKey('grid', $allowedPage2);
+        self::assertArrayHasKey('compact', $allowedPage2);
+        self::assertArrayNotHasKey('teaser', $allowedPage2);
+
+        // Cache reload preserves identical keys.
+        $this->subject->clearCache();
+        self::assertSame(array_keys($types), array_keys($this->subject->getViewTypes(1)));
     }
 
     #[Test]
-    public function getTemplatePathsReturnsExpectedKeysForGrid(): void
+    public function templatePathsAssetsDisplayColumnsAndCanvasDefaultsAreResolvedPerViewType(): void
     {
-        $paths = $this->subject->getTemplatePaths('grid', 1);
+        // Template & partial paths.
+        $gridPaths = $this->subject->getTemplatePaths('grid', 1);
+        self::assertArrayHasKey('templateRootPaths', $gridPaths);
+        self::assertArrayHasKey('partialRootPaths', $gridPaths);
+        self::assertArrayHasKey('layoutRootPaths', $gridPaths);
+        self::assertSame('GridView', $gridPaths['template']);
+        self::assertSame('Card', $gridPaths['partial']);
+        self::assertSame('CompactView', $this->subject->getTemplatePaths('compact', 1)['template']);
+        self::assertSame('CompactRow', $this->subject->getTemplatePaths('compact', 1)['partial']);
+        self::assertSame('TeaserView', $this->subject->getTemplatePaths('teaser', 1)['template']);
+        self::assertSame('TeaserCard', $this->subject->getTemplatePaths('teaser', 1)['partial']);
+        self::assertSame('GridView', $this->subject->getTemplatePaths('nonexistent', 1)['template']);
+        self::assertSame('KanbanView', $this->subject->getTemplatePaths('kanban', 5)['template']);
+        self::assertSame('KanbanCard', $this->subject->getTemplatePaths('kanban', 5)['partial']);
 
-        self::assertArrayHasKey('template', $paths);
-        self::assertArrayHasKey('partial', $paths);
-        self::assertArrayHasKey('templateRootPaths', $paths);
-        self::assertArrayHasKey('partialRootPaths', $paths);
-        self::assertArrayHasKey('layoutRootPaths', $paths);
-        self::assertSame('GridView', $paths['template']);
-        self::assertSame('Card', $paths['partial']);
-    }
-
-    #[Test]
-    public function getTemplatePathsReturnsExpectedKeysForCompact(): void
-    {
-        $paths = $this->subject->getTemplatePaths('compact', 1);
-
-        self::assertSame('CompactView', $paths['template']);
-        self::assertSame('CompactRow', $paths['partial']);
-    }
-
-    #[Test]
-    public function getTemplatePathsReturnsExpectedKeysForTeaser(): void
-    {
-        $paths = $this->subject->getTemplatePaths('teaser', 1);
-
-        self::assertSame('TeaserView', $paths['template']);
-        self::assertSame('TeaserCard', $paths['partial']);
-    }
-
-    #[Test]
-    public function getTemplatePathsFallsBackToGridForUnknownType(): void
-    {
-        $paths = $this->subject->getTemplatePaths('nonexistent', 1);
-
-        self::assertSame('GridView', $paths['template']);
-    }
-
-    #[Test]
-    public function getTemplatePathsForCustomTypeReturnsCustomTemplate(): void
-    {
-        // Page 5 has kanban type with template = KanbanView
-        $paths = $this->subject->getTemplatePaths('kanban', 5);
-
-        self::assertSame('KanbanView', $paths['template']);
-        self::assertSame('KanbanCard', $paths['partial']);
-    }
-
-    // ========================================================================
-    // CSS loading: base.css + view-specific pattern
-    // ========================================================================
-
-    #[Test]
-    public function getCssFilesAlwaysIncludesBaseCssFirst(): void
-    {
-        foreach (['grid', 'compact', 'teaser'] as $type) {
+        // CSS files: base.css first, view-specific second, list/unknown only base.css, custom kanban.css.
+        foreach (['grid' => 'grid-view.css', 'compact' => 'compact-view.css', 'teaser' => 'teaser-view.css'] as $type => $viewCss) {
             $files = $this->subject->getCssFiles($type, 1);
-            self::assertStringContainsString('base.css', $files[0], "base.css missing for $type");
+            self::assertCount(2, $files);
+            self::assertStringContainsString('base.css', $files[0]);
+            self::assertStringContainsString($viewCss, $files[1]);
         }
-    }
-
-    #[Test]
-    public function getCssFilesReturnsGridViewCssAfterBase(): void
-    {
-        $files = $this->subject->getCssFiles('grid', 1);
-
-        self::assertCount(2, $files);
-        self::assertStringContainsString('base.css', $files[0]);
-        self::assertStringContainsString('grid-view.css', $files[1]);
-    }
-
-    #[Test]
-    public function getCssFilesReturnsCompactViewCssAfterBase(): void
-    {
-        $files = $this->subject->getCssFiles('compact', 1);
-
-        self::assertCount(2, $files);
-        self::assertStringContainsString('base.css', $files[0]);
-        self::assertStringContainsString('compact-view.css', $files[1]);
-    }
-
-    #[Test]
-    public function getCssFilesReturnsTeaserViewCssAfterBase(): void
-    {
-        $files = $this->subject->getCssFiles('teaser', 1);
-
-        self::assertCount(2, $files);
-        self::assertStringContainsString('base.css', $files[0]);
-        self::assertStringContainsString('teaser-view.css', $files[1]);
-    }
-
-    #[Test]
-    public function getCssFilesReturnsOnlyBaseForListType(): void
-    {
-        // 'list' has no CSS (it delegates to core)
-        $files = $this->subject->getCssFiles('list', 1);
-
-        self::assertCount(1, $files);
-        self::assertStringContainsString('base.css', $files[0]);
-    }
-
-    #[Test]
-    public function getCssFilesReturnsOnlyBaseForUnknownType(): void
-    {
-        $files = $this->subject->getCssFiles('nonexistent', 1);
-
-        self::assertCount(1, $files);
-        self::assertStringContainsString('base.css', $files[0]);
-    }
-
-    #[Test]
-    public function getCssFilesReturnsCustomCssForCustomType(): void
-    {
-        // Page 5 has kanban type with css = EXT:my_ext/Resources/Public/Css/kanban.css
-        $files = $this->subject->getCssFiles('kanban', 5);
-
-        self::assertCount(2, $files);
-        self::assertStringContainsString('base.css', $files[0]);
-        self::assertStringContainsString('kanban.css', $files[1]);
-    }
-
-    // ========================================================================
-    // JS module loading
-    // ========================================================================
-
-    #[Test]
-    public function getJsModulesAlwaysIncludesBaseModule(): void
-    {
-        foreach (['grid', 'compact', 'teaser'] as $type) {
-            $modules = $this->subject->getJsModules($type, 1);
-            self::assertContains(
-                '@webconsulting/records-list-types/GridViewActions.js',
-                $modules,
-                "Base JS module missing for $type",
-            );
+        foreach (['list', 'nonexistent'] as $baseOnlyType) {
+            $files = $this->subject->getCssFiles($baseOnlyType, 1);
+            self::assertCount(1, $files);
+            self::assertStringContainsString('base.css', $files[0]);
         }
-    }
+        $kanbanCss = $this->subject->getCssFiles('kanban', 5);
+        self::assertCount(2, $kanbanCss);
+        self::assertStringContainsString('base.css', $kanbanCss[0]);
+        self::assertStringContainsString('kanban.css', $kanbanCss[1]);
 
-    #[Test]
-    public function getJsModulesReturnsBaseForUnknownType(): void
-    {
-        $modules = $this->subject->getJsModules('nonexistent', 1);
+        // JS modules always include base GridViewActions.js.
+        foreach (['grid', 'compact', 'teaser', 'nonexistent'] as $type) {
+            self::assertContains('@webconsulting/records-list-types/GridViewActions.js', $this->subject->getJsModules($type, 1));
+        }
 
-        self::assertContains('@webconsulting/records-list-types/GridViewActions.js', $modules);
-    }
+        // Display columns config.
+        $gridCols = $this->subject->getDisplayColumnsConfig('grid', 1);
+        self::assertTrue($gridCols['fromTCA']);
+        $teaserCols = $this->subject->getDisplayColumnsConfig('teaser', 1);
+        self::assertFalse($teaserCols['fromTCA']);
+        self::assertNotEmpty($teaserCols['columns']);
+        $kanbanCols = $this->subject->getDisplayColumnsConfig('kanban', 5);
+        self::assertFalse($kanbanCols['fromTCA']);
+        self::assertContains('title', $kanbanCols['columns']);
+        self::assertContains('status', $kanbanCols['columns']);
 
-    #[Test]
-    public function getDisplayColumnsConfigReturnsTcaDefaultForGrid(): void
-    {
-        $config = $this->subject->getDisplayColumnsConfig('grid', 1);
-
-        self::assertArrayHasKey('columns', $config);
-        self::assertArrayHasKey('fromTCA', $config);
-        self::assertTrue($config['fromTCA']);
-    }
-
-    #[Test]
-    public function getDisplayColumnsConfigReturnsFalseFromTcaForTeaser(): void
-    {
-        $config = $this->subject->getDisplayColumnsConfig('teaser', 1);
-
-        self::assertFalse($config['fromTCA']);
-        self::assertNotEmpty($config['columns']);
-    }
-
-    #[Test]
-    public function getDisplayColumnsConfigReturnsCustomColumnsForCustomType(): void
-    {
-        // Page 5 kanban: displayColumns = title,status, columnsFromTCA = 0
-        $config = $this->subject->getDisplayColumnsConfig('kanban', 5);
-
-        self::assertContains('title', $config['columns']);
-        self::assertContains('status', $config['columns']);
-        self::assertFalse($config['fromTCA']);
-    }
-
-    #[Test]
-    public function getAllowedViewTypesFiltersToConfiguredTypes(): void
-    {
-        // Page 2: allowed = list,grid,compact
-        $allowed = $this->subject->getAllowedViewTypes(2);
-
-        self::assertArrayHasKey('list', $allowed);
-        self::assertArrayHasKey('grid', $allowed);
-        self::assertArrayHasKey('compact', $allowed);
-        self::assertArrayNotHasKey('teaser', $allowed);
-    }
-
-    #[Test]
-    public function getAllowedViewTypesReturnsAllWhenNotConfigured(): void
-    {
-        // Page 1 inherits default allowed = list,grid,compact,teaser (canvas is opt-in)
-        $allowed = $this->subject->getAllowedViewTypes(1);
-
-        self::assertArrayHasKey('list', $allowed);
-        self::assertArrayHasKey('grid', $allowed);
-        self::assertArrayHasKey('compact', $allowed);
-        self::assertArrayHasKey('teaser', $allowed);
-        self::assertArrayNotHasKey('canvas', $allowed);
-    }
-
-    #[Test]
-    public function canvasBuiltinTypeHasExpectedDefaultsAndCorePageTranslationsFlag(): void
-    {
-        $config = $this->subject->getViewType('canvas', 1);
-        self::assertNotNull($config);
-        self::assertSame('records_list_types.messages:viewMode.canvas', $config['label']);
-        self::assertSame('records_list_types.messages:viewMode.canvas.description', $config['description']);
-        self::assertSame('actions-workflow', $config['icon']);
-
-        $paths = $this->subject->getTemplatePaths('canvas', 1);
-        self::assertSame('CanvasView', $paths['template']);
-        self::assertSame('CanvasCard', $paths['partial']);
-
+        // Canvas built-in defaults and core page translations flag.
+        $canvas = $this->subject->getViewType('canvas', 1);
+        self::assertNotNull($canvas);
+        self::assertSame('records_list_types.messages:viewMode.canvas', $canvas['label']);
+        self::assertSame('records_list_types.messages:viewMode.canvas.description', $canvas['description']);
+        self::assertSame('actions-workflow', $canvas['icon']);
+        self::assertSame('CanvasView', $this->subject->getTemplatePaths('canvas', 1)['template']);
+        self::assertSame('CanvasCard', $this->subject->getTemplatePaths('canvas', 1)['partial']);
         self::assertSame(
             [
                 'EXT:records_list_types/Resources/Public/Css/base.css',
@@ -371,21 +159,10 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
             ['columns' => ['label', 'datetime', 'teaser'], 'fromTCA' => false],
             $this->subject->getDisplayColumnsConfig('canvas', 1),
         );
-
         self::assertTrue($this->subject->usesCorePageTranslations('canvas', 1));
         self::assertFalse($this->subject->usesCorePageTranslations('grid', 1));
         self::assertFalse($this->subject->usesCorePageTranslations('compact', 1));
         self::assertFalse($this->subject->usesCorePageTranslations('teaser', 1));
-    }
-
-    #[Test]
-    public function clearCacheAllowsReloading(): void
-    {
-        $types1 = $this->subject->getViewTypes(1);
-        $this->subject->clearCache();
-        $types2 = $this->subject->getViewTypes(1);
-
-        self::assertSame(array_keys($types1), array_keys($types2));
     }
 
     #[Test]

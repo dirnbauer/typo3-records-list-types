@@ -47,7 +47,7 @@ TS;
     }
 
     #[Test]
-    public function loadingSavedArrangementCostsExactlyOneQueryRegardlessOfCardsAndTables(): void
+    public function loadingSavedArrangementCostsOneQueryWhenEnabledAndZeroWhenDisabled(): void
     {
         $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
         $repository = $this->get(CanvasLayoutRepository::class);
@@ -56,7 +56,6 @@ TS;
         $repository->mergeSave(self::ADMIN, self::SECOND_STORAGE, '*', [
             'tt_content:' . $firstUid => [16, 32],
         ]);
-
         self::assertSame(1, $this->countLayoutQueries(self::SECOND_STORAGE));
 
         // Add more tables and cards with saved positions; layout loading must still run one query.
@@ -72,22 +71,13 @@ TS;
             $positions['fe_users:' . $userUid] = [$i * 32, 128];
         }
         $repository->mergeSave(self::ADMIN, self::SECOND_STORAGE, '*', $positions);
-
         self::assertSame(1, $this->countLayoutQueries(self::SECOND_STORAGE));
-    }
 
-    #[Test]
-    public function disablingPersistLayoutRunsZeroLayoutQueries(): void
-    {
+        // Disabling persistLayout must issue zero layout queries.
         $this->setPageTsConfig(
             self::SECOND_STORAGE,
             self::CANVAS_FIXTURE_TSCONFIG . "\nmod.web_list.canvasView.persistLayout = 0",
         );
-        $uid = $this->add('tt_content', 'c1', ['header' => 'Card 1', 'CType' => 'text'], self::SECOND_STORAGE);
-        $this->get(CanvasLayoutRepository::class)->mergeSave(self::ADMIN, self::SECOND_STORAGE, '*', [
-            'tt_content:' . $uid => [16, 32],
-        ]);
-
         self::assertSame(0, $this->countLayoutQueries(self::SECOND_STORAGE));
     }
 

@@ -227,26 +227,6 @@ abstract class AbstractRecordFilterTestCase extends FunctionalTestCase
     }
 
     /**
-     * @return iterable<string, array{string}>
-     */
-    public static function viewModes(): iterable
-    {
-        foreach (['list', 'grid', 'compact', 'teaser'] as $viewMode) {
-            yield $viewMode => [$viewMode];
-        }
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function alternativeViewModes(): iterable
-    {
-        foreach (['grid', 'compact', 'teaser'] as $viewMode) {
-            yield $viewMode => [$viewMode];
-        }
-    }
-
-    /**
      * Creates a record through DataHandler in the current workspace.
      *
      * @param array<string, mixed> $fields
