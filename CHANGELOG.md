@@ -2,6 +2,61 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.1.1 — 2026-12-08
+
+Simplifies the Canvas toolbar, closes the post-2.1.0 code follow-ups, and brings
+cross-browser (Firefox, Safari/WebKit), touch input and accessibility fixes.
+
+### Changed
+
+- **Simpler Canvas toolbar.** Collapsed the multi-row toolbar to a single row:
+  state filters and relation mode use compact `<select>` controls, the duplicate
+  table-pill row and List-view toolbar button are gone, the jump-to-match button
+  appears only while filtering with matches, and the selection bar floats over
+  the top of the canvas stage.
+- **Canvas view graduates out of Beta.** Removed the Beta badge, unused
+  `canvas.beta`, `canvas.beta.title` and `canvas.tables` XLIFF units across all
+  five language catalogs, and remaining Beta wording in the manual. The Canvas
+  view remains opt-in via `mod.web_list.viewMode.allowed`.
+
+### Fixed
+
+- **Hardened `rawRecord` allow-list.** `RecordFieldPermissionService::filterRawRecordForView()`
+  now keeps only known TCA columns and declared structural/ctrl columns,
+  preventing unmapped database columns from reaching custom templates.
+- **Per-user Canvas browser storage.** Canvas view state, session restoration
+  and the unconfirmed arrangement journal are now keyed by backend `userId` in
+  addition to page and scope.
+- **Editor root search with `recordlist_filter`.** Saved filters now apply on
+  page `0` root searches through `PageAccessResolver::resolveListPageId()`.
+- **Pagination and DocHeader List-view URLs.** Single-table Canvas links to the
+  core List view now translate the page number against
+  `mod.web_list.itemsLimitSingleTable`, and switching to List view via the
+  DocHeader dropdown strips alternative-view array parameters (`pointer[...]`,
+  `sort`, `sortingMode`).
+- **Admin editability checks in `ListSortingViewFactory`.** Schema existence,
+  `AccessReadOnly`, and non-versioned workspace live-editing rules are now
+  enforced for administrators as well as editors.
+- **Instant Canvas workspace feedback on hide/unhide.** Toggling visibility of a
+  versioned record in a workspace now adds the `Changed` workspace badge and
+  updates the zone summary, selection bar and state filter counts immediately.
+- **Canvas save clamping and keepalive size budget.** Coordinates are clamped to
+  `±100000` consistently across parsing, committing, journaling and saving, and
+  `savePayloads()` splits chunks at a 48 KiB UTF-8 byte ceiling so unload
+  `keepalive` requests stay safely under browsers' 64 KiB cap.
+- **Orphaned languages in custom views.** Connected translations and page
+  translations in orphaned languages are now listed and marked with the warning
+  indicator across Grid, Compact, Teaser and Canvas views, guarding empty flag
+  identifiers.
+- **Firefox, Safari/WebKit, touch and screen-reader fixes.** Detached hidden
+  state `<option>` elements instead of relying on `<option hidden>` (Safari),
+  handled `Escape` and keyboard shortcuts when Safari drops button focus to
+  `document.body`, prevented Safari trackpad viewport pinch and added two-finger
+  touch pinch zoom, refined touch Arrange drag thresholds, added a fixed
+  positioning fallback for `[popover]` action menus when CSS Anchor Positioning
+  is absent, scoped `aria-describedby` on the Arrange button to zoom `< 75%`,
+  and exposed the floating selection bar as a labeled region.
+
 ## 2.1.0 — 2026-12-08
 
 A new view for the Records module, and a choice between two filter
