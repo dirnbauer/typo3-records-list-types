@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.1.2 — 2026-12-20
+
+Makes the configured description field visible, keeps page-scoped view types
+apart, and ships the complete licence text.
+
+### Fixed
+
+- **`descriptionField` has an effect.** `mod.web_list.gridView.table.<table>.descriptionField`
+  was read but never shown. Grid cards now show the description above the field
+  rows, three lines at most and not a second time as a field row. The `teaser`
+  column of the Teaser view and of custom views uses the configured field before
+  the usual teaser field names. Both show only fields the backend user may read.
+- **View modes are cached per page.** `ViewModeResolver` kept the first page's
+  view modes for the whole request, so a view type registered in the Page
+  TSconfig of another page could be missing from the View menu.
+
+### Changed
+
+- **Licence.** `LICENSE` is the complete, unmodified GNU GPL version 2; before, it
+  stopped after the first paragraph of the preamble. The README and the manual
+  name webconsulting GmbH as copyright holder.
+- **Documentation.** The manual and the README explain the Page TSconfig load order
+  for site packages (require this extension, append custom types with
+  `addToList()`), and the install steps name the GitHub repository, because the
+  package is not on Packagist.
+- **Tests.** The functional suite is condensed from 659 to 97 tests.
+
 ## 2.1.1 — 2026-12-08
 
 Simplifies the Canvas toolbar, closes the post-2.1.0 code follow-ups, and brings

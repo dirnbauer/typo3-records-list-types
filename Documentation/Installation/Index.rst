@@ -8,9 +8,9 @@ Installation
 
 Requires TYPO3 14.3.11 or later in the v14 series and PHP 8.4–8.5.
 
-The extension is installed via Composer. If Composer cannot find the
-package on Packagist, add the GitHub repository as a VCS repository in
-your TYPO3 project's root :file:`composer.json`.
+The extension is installed via Composer. The package is not on Packagist,
+so add its GitHub repository as a VCS repository in your TYPO3 project's
+root :file:`composer.json`.
 
 .. _installation-composer:
 
@@ -22,7 +22,7 @@ Run the following commands in your TYPO3 project root:
 ..  code-block:: bash
 
     composer config repositories.records-list-types vcs https://github.com/dirnbauer/typo3-records-list-types.git
-    composer require webconsulting/records-list-types:^2.0
+    composer require webconsulting/records-list-types:^2.1
 
 Then set up the extension and clear caches:
 
