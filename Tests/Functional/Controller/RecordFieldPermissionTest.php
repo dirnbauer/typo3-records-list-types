@@ -239,6 +239,30 @@ final class RecordFieldPermissionTest extends AbstractRecordFilterTestCase
     }
 
     #[Test]
+    public function gridCardShowsTheConfiguredDescriptionOnceAndOnlyToUsersWhoMayReadIt(): void
+    {
+        // The shipped Page TSconfig sets descriptionField = abstract for pages.
+        $this->add('pages', 'described', [
+            'title' => 'Described page', 'abstract' => 'Card description text', 'doktype' => 1, 'hidden' => 0, 'perms_everybody' => 31,
+        ], self::STORAGE);
+        $this->setPageTsConfig(self::STORAGE, 'mod.web_list.table.pages.showFields = title,abstract,doktype');
+        $query = ['table' => 'pages', 'displayMode' => 'grid'];
+
+        $editor = $this->logIn(self::EDITOR);
+        $editor->groupData['tables_select'] = 'pages';
+        $editor->groupData['non_exclude_fields'] = 'pages:abstract';
+        $html = $this->renderList(self::STORAGE, $query)->html;
+        self::assertStringContainsString('<p class="gridview-card__description">Card description text</p>', $html);
+        self::assertSame(1, substr_count($html, 'Card description text'));
+
+        $editor->groupData['non_exclude_fields'] = '';
+        $restricted = $this->renderList(self::STORAGE, $query)->html;
+        self::assertStringContainsString('Described page', $restricted);
+        self::assertStringNotContainsString('Card description text', $restricted);
+        self::assertStringNotContainsString('gridview-card__description', $restricted);
+    }
+
+    #[Test]
     public function paginatorAndEventListenersReceiveOnlySanitizedRecordsWhileKeepingComputedFlags(): void
     {
         $hash = '$argon2i$v=19$m=65536,t=16,p=1$c2VjcmV0c2FsdA$paginatorleakedhash';
