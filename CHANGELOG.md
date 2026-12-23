@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.1.4 — 2026-12-23
+
+### Changed
+
+- Match Records List Examples 2.1.4, which refreshes the shared stylesheet imports. The view API and runtime behaviour are unchanged.
+
 ## 2.1.3 — 2026-12-23
 
 ### Changed
