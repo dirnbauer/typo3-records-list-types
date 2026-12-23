@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2.1.3 — 2026-12-23
+
+### Changed
+
+- Keep the package version in sync with Records List Examples 2.1.3. The view API and runtime behaviour are unchanged.
+
 ## 2.1.2 — 2026-12-20
 
 Makes the configured description field visible, keeps page-scoped view types
