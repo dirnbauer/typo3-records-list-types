@@ -65,14 +65,6 @@ View mode settings
         # Force list view only (hides toggle)
         mod.web_list.viewMode.allowed = list
 
-    ..  deprecated:: 1.1.0
-
-        The pre-1.0 key :typoscript:`mod.web_list.allowedViews` is still
-        read when :typoscript:`mod.web_list.viewMode.allowed` is not set,
-        but logs a deprecation once per request. It remains a compatibility
-        alias in version 2.0; use :typoscript:`viewMode.allowed` in new
-        configuration.
-
 .. _configuration-view-mode-table:
 
 ..  confval:: mod.web_list.viewMode.table.<table>
@@ -199,7 +191,7 @@ Pagination matches TYPO3 Core List View behavior:
     :type: int
     :default: ``4``
 
-    Legacy integration setting read by ``GridConfigurationService::getColumnCount()``
+    Legacy integration setting read by ``GridConfigurationService::getGlobalConfig()``
     for custom templates. Valid range: 2--6. The built-in Grid View uses responsive
     CSS and does not read this setting; adjust a custom view's CSS to change its
     column layout.

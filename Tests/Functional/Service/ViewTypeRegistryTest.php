@@ -36,7 +36,6 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         foreach (['list', 'grid', 'compact', 'teaser', 'canvas'] as $builtin) {
             self::assertArrayHasKey($builtin, $types);
             self::assertTrue($this->subject->hasViewType($builtin, 1));
-            self::assertTrue($this->subject->isBuiltinType($builtin));
         }
 
         // Custom 'kanban' type defined on page 5 via TSconfig.
@@ -45,23 +44,15 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         self::assertSame('Kanban', $page5Types['kanban']['label']);
         self::assertSame('content-text', $page5Types['kanban']['icon']);
         self::assertTrue($this->subject->hasViewType('kanban', 5));
-        self::assertFalse($this->subject->isBuiltinType('kanban'));
 
         // Missing/unknown types.
         self::assertNull($this->subject->getViewType('nonexistent', 1));
         self::assertFalse($this->subject->hasViewType('nonexistent', 1));
-        self::assertFalse($this->subject->isBuiltinType('nonexistent'));
 
         $gridConfig = $this->subject->getViewType('grid', 1);
         self::assertNotNull($gridConfig);
         self::assertArrayHasKey('label', $gridConfig);
         self::assertArrayHasKey('icon', $gridConfig);
-
-        // Delegation and defaults.
-        self::assertTrue($this->subject->shouldDelegateToParent('list', 1));
-        self::assertFalse($this->subject->shouldDelegateToParent('grid', 1));
-        self::assertSame('list', $this->subject->getDefaultViewType(1));
-        self::assertSame('grid', $this->subject->getDefaultViewType(2));
 
         // Allowed view types: page 1 inherits default (canvas is opt-in); page 2 restricts to list,grid,compact.
         $allowedPage1 = $this->subject->getAllowedViewTypes(1);
@@ -77,8 +68,8 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
         self::assertArrayHasKey('compact', $allowedPage2);
         self::assertArrayNotHasKey('teaser', $allowedPage2);
 
-        // Cache reload preserves identical keys.
-        $this->subject->clearCache();
+        // Flushing runtime cache reloads identical keys.
+        $this->get(CacheManager::class)->getCache('runtime')->flush();
         self::assertSame(array_keys($types), array_keys($this->subject->getViewTypes(1)));
     }
 
@@ -172,7 +163,6 @@ final class ViewTypeRegistryTest extends FunctionalTestCase
             'TSconfig' => "mod.web_list.viewMode.types.grid.itemsPerPage = 100\nmod.web_list.viewMode.types.teaser.label = Custom Teaser",
         ], ['uid' => 1]);
         $this->get(CacheManager::class)->getCache('runtime')->flush();
-        $this->subject->clearCache();
 
         $grid = $this->subject->getViewType('grid', 1);
         self::assertNotNull($grid);

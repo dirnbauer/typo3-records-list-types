@@ -20,7 +20,6 @@ use Webconsulting\RecordsListTypes\Service\RecordFilterConfigurationService;
 use Webconsulting\RecordsListTypes\Service\RecordGridDataProvider;
 use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentContext;
 use Webconsulting\RecordsListTypes\Service\RecordViewEnrichmentService;
-use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 
 /**
@@ -298,7 +297,6 @@ final class RecordFieldPermissionTest extends AbstractRecordFilterTestCase
 FLUID);
 
         $this->setPageTsConfig(self::STORAGE, "mod.web_list.viewMode.types.grid.template = ProbeView\nmod.web_list.viewMode.types.grid.templateRootPath = " . $templateDir);
-        $this->get(ViewTypeRegistry::class)->clearCache();
 
         /** @var list<array<string, mixed>> $capturedEventRecords */
         $capturedEventRecords = [];
@@ -455,7 +453,6 @@ FLUID);
 FLUID);
 
         $this->setPageTsConfig(self::STORAGE, "mod.web_list.viewMode.types.grid.template = DiffProbeView\nmod.web_list.viewMode.types.grid.templateRootPath = " . $templateDir);
-        $this->get(ViewTypeRegistry::class)->clearCache();
 
         $capture = new class {
             /** @var list<array<string, mixed>> */

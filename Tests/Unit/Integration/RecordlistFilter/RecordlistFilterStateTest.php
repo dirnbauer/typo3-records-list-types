@@ -26,7 +26,6 @@ final class RecordlistFilterStateTest extends TestCase
         $state = new RecordlistFilterState();
 
         self::assertFalse($state->hasSavedFilter('tt_content'));
-        self::assertFalse($state->hasSavedOverviewFilter('tt_content'));
         self::assertSame([], $state->getTablesWithSavedOverviewFilters());
         self::assertFalse($state->hasEffectiveSavedFilterForRequest('tt_content'));
         self::assertFalse($state->hasEffectiveSavedFilterForRequest(''));
@@ -65,14 +64,8 @@ final class RecordlistFilterStateTest extends TestCase
         $state = new RecordlistFilterState();
 
         self::assertTrue($state->hasSavedFilter('tt_content', $user));
-        self::assertTrue($state->hasSavedOverviewFilter('tt_content', $user));
-
         self::assertTrue($state->hasSavedFilter('pages', $user));
-        self::assertFalse($state->hasSavedOverviewFilter('pages', $user));
-
         self::assertFalse($state->hasSavedFilter('fe_users', $user));
-        self::assertFalse($state->hasSavedOverviewFilter('fe_users', $user));
-
         self::assertFalse($state->hasSavedFilter('sys_category', $user));
         self::assertFalse($state->hasSavedFilter('', $user));
 

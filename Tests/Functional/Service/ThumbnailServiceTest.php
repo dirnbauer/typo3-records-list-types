@@ -73,14 +73,6 @@ final class ThumbnailServiceTest extends FunctionalTestCase
         self::assertNotNull($firstImage);
         self::assertSame('visible-second.png', $firstImage->getName());
 
-        $firstRef = $subject->getFirstFileReference('tt_content', $contentUid, 'image');
-        self::assertNotNull($firstRef);
-        self::assertSame('visible-second.png', $firstRef->getOriginalFile()->getName());
-
-        $allImages = $subject->getAllImages('tt_content', $contentUid, 'image');
-        self::assertCount(1, $allImages);
-        self::assertSame('visible-second.png', $allImages[0]->getName());
-
         // A record whose only file reference is hidden yields no thumbnail.
         $contentConn->insert('tt_content', [
             'pid' => 1,
@@ -100,8 +92,6 @@ final class ThumbnailServiceTest extends FunctionalTestCase
         ]);
 
         self::assertNull($subject->getFirstImage('tt_content', $hiddenOnlyContentUid, 'image'));
-        self::assertNull($subject->getFirstFileReference('tt_content', $hiddenOnlyContentUid, 'image'));
-        self::assertSame([], $subject->getAllImages('tt_content', $hiddenOnlyContentUid, 'image'));
     }
 
     private function insertPngFile(string $fileadminDir, string $name, string $pngBytes): int

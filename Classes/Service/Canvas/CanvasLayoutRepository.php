@@ -44,14 +44,6 @@ final readonly class CanvasLayoutRepository implements SingletonInterface
     ) {}
 
     /**
-     * Check whether the layout storage table exists in the database.
-     */
-    public function tableExists(): bool
-    {
-        return $this->getConnection()->createSchemaManager()->tablesExist([self::TABLE_NAME]);
-    }
-
-    /**
      * Load the stored arrangement for a backend user, page and scope in a single query.
      *
      * Returns `persistent: false` if the table has not been created yet.

@@ -59,19 +59,9 @@ final readonly class CanvasConfigurationService implements SingletonInterface
         ];
     }
 
-    public function getRelationsMode(int $pageId): string
-    {
-        return $this->getConfig($pageId)['relationsMode'];
-    }
-
     public function isPersistLayoutEnabled(int $pageId): bool
     {
         return $this->getConfig($pageId)['persistLayout'];
-    }
-
-    public function isSingleTableViewDisabled(int $pageId): bool
-    {
-        return $this->getConfig($pageId)['disableSingleTableView'];
     }
 
     private function parseBoolean(mixed $value, bool $default): bool

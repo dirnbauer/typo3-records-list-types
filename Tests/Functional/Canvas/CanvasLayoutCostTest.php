@@ -7,7 +7,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Canvas;
 use PHPUnit\Framework\Attributes\Test;
 use Webconsulting\RecordsListTypes\Controller\RecordListController;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutRepository;
-use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\Fixtures\QueryLog\QueryLog;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\Fixtures\QueryLog\QueryLogMiddleware;
@@ -39,12 +38,6 @@ TS;
             ],
         ],
     ];
-
-    protected function setPageTsConfig(int $pageId, string $tsConfig): void
-    {
-        parent::setPageTsConfig($pageId, $tsConfig);
-        $this->get(ViewTypeRegistry::class)->clearCache();
-    }
 
     #[Test]
     public function loadingSavedArrangementCostsOneQueryWhenEnabledAndZeroWhenDisabled(): void

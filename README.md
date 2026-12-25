@@ -62,9 +62,7 @@ mod.web_list.gridView.table.tt_content {
 ```
 
 Explicit view selection wins over table preferences, table defaults, the user's
-global preference and the page default. `mod.web_list.allowedViews` from
-pre-1.0 releases still works as a compatibility alias; use `viewMode.allowed`
-for new configuration. Filters are documented in the
+global preference and the page default. Filters are documented in the
 [filter reference](Documentation/Configuration/Filters.rst).
 
 Set `mod.web_list.filters.provider` to `native` (default), `recordlist_filter`
@@ -84,8 +82,8 @@ It stores arrangements in a table of its own, which `extension:setup` or the
 Database Analyzer creates. See the
 [canvas reference](Documentation/Configuration/Canvas.rst).
 
-The companion package Records List Examples requires the exact version of
-this extension, so both are released together.
+The companion package Records List Examples requires a compatible `^2.1`
+version of this extension.
 
 ## Use
 

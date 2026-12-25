@@ -6,6 +6,12 @@ services:
 
   Webconsulting\RecordsListTypes\:
     resource: '../Classes/*'
+    exclude:
+      - '../Classes/Constants.php'
+      - '../Classes/Event/*'
+      - '../Classes/Pagination/*'
+      - '../Classes/Utility/*'
+      - '../Classes/Service/RecordViewEnrichmentContext.php'
 
   # Public extension points: resolvable via the container for custom view
   # types and third-party integrations.

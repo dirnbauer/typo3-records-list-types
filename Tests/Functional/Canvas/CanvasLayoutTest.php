@@ -17,7 +17,6 @@ use Webconsulting\RecordsListTypes\Constants;
 use Webconsulting\RecordsListTypes\Controller\Ajax\CanvasLayoutController;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutRepository;
 use Webconsulting\RecordsListTypes\Service\Canvas\CanvasLayoutValidator;
-use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 
 /**
@@ -37,12 +36,6 @@ TS;
         __DIR__ . '/../Filter/Fixtures/Extensions/test_filter_fixture',
         __DIR__ . '/../Fixtures/Extensions/test_canvas_fixture',
     ];
-
-    protected function setPageTsConfig(int $pageId, string $tsConfig): void
-    {
-        parent::setPageTsConfig($pageId, $tsConfig);
-        $this->get(ViewTypeRegistry::class)->clearCache();
-    }
 
     #[Test]
     public function ajaxRoutesLifecycleIsolationAndEvictionCapWork(): void
@@ -726,7 +719,6 @@ PHP;
         $this->setPageTsConfig(self::SECOND_STORAGE, self::CANVAS_FIXTURE_TSCONFIG);
         $this->add('tt_content', 'item', ['header' => 'Still Renders', 'CType' => 'text'], self::SECOND_STORAGE);
 
-        $repository = $this->get(CanvasLayoutRepository::class);
         $connection = $this->connection(CanvasLayoutRepository::TABLE_NAME);
         $sqlReader = $this->get(SqlReader::class);
         $schemaMigrator = $this->get(SchemaMigrator::class);
@@ -738,7 +730,7 @@ PHP;
 
         $connection->executeStatement('DROP TABLE ' . $connection->quoteIdentifier(CanvasLayoutRepository::TABLE_NAME));
         try {
-            self::assertFalse($repository->tableExists());
+            self::assertFalse($connection->createSchemaManager()->tablesExist([CanvasLayoutRepository::TABLE_NAME]));
 
             // Admin sees warning notice; endpoints return 409; editor sees no notice.
             $adminHtml = $this->renderList(self::SECOND_STORAGE, ['displayMode' => 'canvas'])->html;
@@ -774,12 +766,12 @@ PHP;
             self::assertSame([], $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, false)));
             self::assertSame([], $this->layoutSuggestions($schemaMigrator->getUpdateSuggestions($statements, true)));
         } finally {
-            if (!$repository->tableExists()) {
+            if (!$connection->createSchemaManager()->tablesExist([CanvasLayoutRepository::TABLE_NAME])) {
                 $schemaMigrator->install($statements);
             }
         }
 
-        self::assertTrue($repository->tableExists());
+        self::assertTrue($connection->createSchemaManager()->tablesExist([CanvasLayoutRepository::TABLE_NAME]));
     }
 
     /**

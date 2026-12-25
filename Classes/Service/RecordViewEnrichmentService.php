@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Service;
 
 use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
@@ -358,7 +359,7 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
                 'module' => 'records',
                 'returnUrl' => $returnUrl,
             ]);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             $record['editUrl'] = '';
             $record['contextualEditUrl'] = '';
         }
@@ -496,7 +497,7 @@ final readonly class RecordViewEnrichmentService implements SingletonInterface
 
         try {
             return (string)$this->uriBuilder->buildUriFromRoute('records', $params);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             return '';
         }
     }

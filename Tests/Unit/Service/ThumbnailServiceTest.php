@@ -35,17 +35,6 @@ final class ThumbnailServiceTest extends TestCase
     }
 
     #[Test]
-    public function getDefaultDimensionsReturnsExpectedValues(): void
-    {
-        $dimensions = $this->subject->getDefaultDimensions();
-
-        self::assertArrayHasKey('width', $dimensions);
-        self::assertArrayHasKey('height', $dimensions);
-        self::assertSame(400, $dimensions['width']);
-        self::assertSame(225, $dimensions['height']);
-    }
-
-    #[Test]
     #[DataProvider('imageMimeTypeProvider')]
     public function isImageFileReturnsTrueForImageMimeTypes(string $mimeType): void
     {
@@ -191,8 +180,6 @@ final class ThumbnailServiceTest extends TestCase
             ->willReturn([$hiddenRef, $visibleRef]);
 
         self::assertSame($visibleImg, $this->subject->getFirstImage('tt_content', 1, 'image'));
-        self::assertSame($visibleRef, $this->subject->getFirstFileReference('tt_content', 1, 'image'));
-        self::assertSame([$visibleImg], $this->subject->getAllImages('tt_content', 1, 'image'));
     }
 
     #[Test]
@@ -209,81 +196,6 @@ final class ThumbnailServiceTest extends TestCase
             ->willReturn([$hiddenRef]);
 
         self::assertNull($this->subject->getFirstImage('tt_content', 1, 'image'));
-        self::assertNull($this->subject->getFirstFileReference('tt_content', 1, 'image'));
-        self::assertSame([], $this->subject->getAllImages('tt_content', 1, 'image'));
-    }
-
-    // ========================================================================
-    // getAllImages
-    // ========================================================================
-
-    #[Test]
-    public function getAllImagesReturnsEmptyArrayWhenNoReferences(): void
-    {
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willReturn([]);
-
-        self::assertSame([], $this->subject->getAllImages('tt_content', 1, 'image'));
-    }
-
-    #[Test]
-    public function getAllImagesReturnsOnlyImageFiles(): void
-    {
-        $imageMock = self::createStub(File::class);
-        $imageMock->method('getMimeType')->willReturn('image/png');
-
-        $pdfMock = self::createStub(File::class);
-        $pdfMock->method('getMimeType')->willReturn('application/pdf');
-
-        $imageRef = self::createStub(FileReference::class);
-        $imageRef->method('getOriginalFile')->willReturn($imageMock);
-
-        $pdfRef = self::createStub(FileReference::class);
-        $pdfRef->method('getOriginalFile')->willReturn($pdfMock);
-
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willReturn([$imageRef, $pdfRef]);
-
-        $result = $this->subject->getAllImages('tt_content', 1, 'media');
-
-        self::assertCount(1, $result);
-        self::assertSame($imageMock, $result[0]);
-    }
-
-    #[Test]
-    public function getAllImagesReturnsMultipleImages(): void
-    {
-        $img1 = self::createStub(File::class);
-        $img1->method('getMimeType')->willReturn('image/jpeg');
-
-        $img2 = self::createStub(File::class);
-        $img2->method('getMimeType')->willReturn('image/webp');
-
-        $ref1 = self::createStub(FileReference::class);
-        $ref1->method('getOriginalFile')->willReturn($img1);
-
-        $ref2 = self::createStub(FileReference::class);
-        $ref2->method('getOriginalFile')->willReturn($img2);
-
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willReturn([$ref1, $ref2]);
-
-        $result = $this->subject->getAllImages('tt_content', 1, 'image');
-
-        self::assertCount(2, $result);
-    }
-
-    #[Test]
-    public function getAllImagesReturnsEmptyArrayOnException(): void
-    {
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willThrowException(new \RuntimeException('DB error'));
-
-        self::assertSame([], $this->subject->getAllImages('tt_content', 1, 'image'));
     }
 
     // ========================================================================
@@ -374,63 +286,5 @@ final class ThumbnailServiceTest extends TestCase
         self::assertSame($fileMock, $result['file']);
         self::assertSame('/test.jpg', $result['url']);
         self::assertTrue($result['exists']);
-    }
-
-    // ========================================================================
-    // getFirstFileReference
-    // ========================================================================
-
-    #[Test]
-    public function getFirstFileReferenceReturnsNullWhenNoReferences(): void
-    {
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willReturn([]);
-
-        self::assertNull($this->subject->getFirstFileReference('tt_content', 1, 'image'));
-    }
-
-    #[Test]
-    public function getFirstFileReferenceReturnsReferenceForImageFile(): void
-    {
-        $fileMock = self::createStub(File::class);
-        $fileMock->method('getMimeType')->willReturn('image/jpeg');
-
-        $fileRefMock = self::createStub(FileReference::class);
-        $fileRefMock->method('getOriginalFile')->willReturn($fileMock);
-
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willReturn([$fileRefMock]);
-
-        $result = $this->subject->getFirstFileReference('tt_content', 1, 'image');
-
-        self::assertSame($fileRefMock, $result);
-    }
-
-    #[Test]
-    public function getFirstFileReferenceReturnsNullForNonImageFile(): void
-    {
-        $fileMock = self::createStub(File::class);
-        $fileMock->method('getMimeType')->willReturn('application/pdf');
-
-        $fileRefMock = self::createStub(FileReference::class);
-        $fileRefMock->method('getOriginalFile')->willReturn($fileMock);
-
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willReturn([$fileRefMock]);
-
-        self::assertNull($this->subject->getFirstFileReference('tt_content', 1, 'image'));
-    }
-
-    #[Test]
-    public function getFirstFileReferenceReturnsNullOnException(): void
-    {
-        $this->fileRepositoryMock
-            ->method('findByRelation')
-            ->willThrowException(new \RuntimeException('DB error'));
-
-        self::assertNull($this->subject->getFirstFileReference('tt_content', 1, 'image'));
     }
 }

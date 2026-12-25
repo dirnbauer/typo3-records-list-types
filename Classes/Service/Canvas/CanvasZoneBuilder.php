@@ -118,22 +118,6 @@ final readonly class CanvasZoneBuilder implements SingletonInterface
     }
 
     /**
-     * Derive `state` and `stateWhenShown` for a raw record row using the
-     * table's TCA enable-column capabilities and the Context `date` aspect.
-     *
-     * @param array<string, mixed> $rawRecord
-     * @return array{state: string, stateWhenShown: string}
-     */
-    public function resolveRecordStates(string $tableName, array $rawRecord): array
-    {
-        return $this->evaluateStates(
-            $rawRecord,
-            $this->resolveEnableFields($tableName),
-            $this->getCurrentTimestamp(),
-        );
-    }
-
-    /**
      * Count records by state and workspace modification flag.
      *
      * @param array<int, array<string, mixed>> $records

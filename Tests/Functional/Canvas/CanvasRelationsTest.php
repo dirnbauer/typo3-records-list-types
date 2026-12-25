@@ -6,7 +6,6 @@ namespace Webconsulting\RecordsListTypes\Tests\Functional\Canvas;
 
 use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
-use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 
 /**
@@ -28,12 +27,6 @@ TS;
         __DIR__ . '/../Filter/Fixtures/Extensions/test_filter_fixture',
         __DIR__ . '/../Fixtures/Extensions/test_canvas_fixture',
     ];
-
-    protected function setPageTsConfig(int $pageId, string $tsConfig): void
-    {
-        parent::setPageTsConfig($pageId, $tsConfig);
-        $this->get(ViewTypeRegistry::class)->clearCache();
-    }
 
     #[Test]
     public function liveRelationsCoverCategoriesDirectParentOneWayMmAndOmitOffCanvasSoftRefsAndTranslations(): void

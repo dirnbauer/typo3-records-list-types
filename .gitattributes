@@ -1,0 +1,11 @@
+/Build export-ignore
+/Tests export-ignore
+/.ddev export-ignore
+/.github export-ignore
+/composer.lock export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/.editorconfig export-ignore
+/.php-cs-fixer.* export-ignore
+/phpstan.* export-ignore
+/rector.php export-ignore

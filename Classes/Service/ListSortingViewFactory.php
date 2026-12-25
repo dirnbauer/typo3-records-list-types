@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Service;
 
 use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Localization\LanguageService;
@@ -113,7 +114,7 @@ final readonly class ListSortingViewFactory implements SingletonInterface
                 'isDescActive' => $currentSortDirection === 'desc',
                 'items' => $items,
             ];
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             return null;
         }
     }
@@ -188,7 +189,7 @@ final readonly class ListSortingViewFactory implements SingletonInterface
                     'url' => (string)$this->uriBuilder->buildUriFromRoute('records', $fieldParams),
                 ],
             ];
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             return null;
         }
     }
@@ -241,7 +242,7 @@ final readonly class ListSortingViewFactory implements SingletonInterface
             $multiEditColumnsOnly = json_encode([$field], JSON_THROW_ON_ERROR);
             try {
                 $multiEditReturnUrl = (string)$this->uriBuilder->buildUriFromRoute('records', $baseParams);
-            } catch (\Exception) {
+            } catch (RouteNotFoundException) {
                 $multiEditReturnUrl = '';
             }
         }
@@ -268,7 +269,7 @@ final readonly class ListSortingViewFactory implements SingletonInterface
                 'multiEditColumnsOnly' => $multiEditColumnsOnly,
                 'multiEditReturnUrl' => $multiEditReturnUrl,
             ];
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             return [
                 'label' => $label,
                 'hasSortUrls' => false,
@@ -335,7 +336,7 @@ final readonly class ListSortingViewFactory implements SingletonInterface
 
         try {
             $returnUrl = (string)$this->uriBuilder->buildUriFromRoute('records', $baseParams);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             $returnUrl = '';
         }
 

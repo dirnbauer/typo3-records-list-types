@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Integration\RecordlistFilter;
 
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Module\ModuleData;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
@@ -43,6 +45,7 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
         private Context $context,
         private UriBuilder $uriBuilder,
         private IconFactory $iconFactory,
+        private LoggerInterface $logger = new NullLogger(),
     ) {}
 
     /**
@@ -305,7 +308,12 @@ final readonly class RecordlistFilterNoticeRenderer implements SingletonInterfac
             $count = $queryBuilder->count('*')->executeQuery()->fetchOne();
 
             return is_numeric($count) && (int)$count > 0;
-        } catch (\Throwable) {
+        } catch (\Throwable $exception) {
+            $this->logger->warning('Failed to check visible records on page for saved filter notice', [
+                'table' => $table,
+                'workspaceId' => $workspaceId,
+                'exception' => $exception,
+            ]);
             return false;
         }
     }

@@ -9,6 +9,7 @@ use Override;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Backend\Clipboard\Clipboard;
 use TYPO3\CMS\Backend\Context\PageContext;
 use TYPO3\CMS\Backend\Context\PageContextFactory;
@@ -16,6 +17,7 @@ use TYPO3\CMS\Backend\Controller\Event\RenderAdditionalContentToRecordListEvent;
 use TYPO3\CMS\Backend\Controller\RecordListController as CoreRecordListController;
 use TYPO3\CMS\Backend\Module\ModuleData;
 use TYPO3\CMS\Backend\RecordList\DatabaseRecordList;
+use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
 use TYPO3\CMS\Backend\Service\PageLanguageInformationService;
 use TYPO3\CMS\Backend\Template\Components\Buttons\LanguageSelectorBuilder;
@@ -137,6 +139,7 @@ final class RecordListController extends CoreRecordListController
         private readonly RecordlistFilterState $recordlistFilterState,
         private readonly RecordFieldPermissionService $fieldPermissionService,
         private readonly PageAccessResolver $pageAccessResolver,
+        private readonly LoggerInterface $logger,
     ) {
         parent::__construct(
             $componentFactory,
@@ -479,7 +482,7 @@ final class RecordListController extends CoreRecordListController
 
         try {
             $baseUrl = (string)$this->uriBuilder->buildUriFromRoute('records', $searchParams);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             // Fallback to dbList URL if route building fails
             $baseUrl = (string)$dbList->listURL('', '-1', 'pointer,searchTerm,displayMode');
             $separator = str_contains($baseUrl, '?') ? '&' : '?';
@@ -729,7 +732,7 @@ final class RecordListController extends CoreRecordListController
                 $clearTableUrlParams = array_replace($clearTableUrlParams, $this->requestParameterService->getPreservedListParameters($request));
                 unset($clearTableUrlParams['table']);
                 $clearTableUrl = (string)$this->uriBuilder->buildUriFromRoute('records', $clearTableUrlParams);
-            } catch (\Exception) {
+            } catch (RouteNotFoundException) {
             }
 
             // Display columns (from ViewTypeRegistry config)
@@ -1163,9 +1166,12 @@ final class RecordListController extends CoreRecordListController
                     $records[] = $recordData;
                 }
             }
-        } catch (\Exception) {
-            // Log error but don't fail - return empty results
-            // This can happen if the table doesn't exist or user lacks permissions
+        } catch (\Exception $exception) {
+            $this->logger->warning('Failed to load records for alternative record list view', [
+                'table' => $tableName,
+                'pageId' => $pageId,
+                'exception' => $exception,
+            ]);
         }
 
         if ($useWorkspaceReduction) {
@@ -1203,7 +1209,12 @@ final class RecordListController extends CoreRecordListController
             $qb = $dbList->getQueryBuilder($tableName, ['uid'], false, 0, 0);
             $count = $qb->count('*')->executeQuery()->fetchOne();
             return is_numeric($count) ? (int)$count : 0;
-        } catch (\Exception) {
+        } catch (\Exception $exception) {
+            $this->logger->warning('Failed to count records for alternative record list view', [
+                'table' => $tableName,
+                'pageId' => $pageId,
+                'exception' => $exception,
+            ]);
             return 0;
         }
     }
@@ -1247,7 +1258,7 @@ final class RecordListController extends CoreRecordListController
                 $this->requestParameterService->getPreservedListParameters($request),
             );
             $returnUrl = (string)$this->uriBuilder->buildUriFromRoute('records', $returnUrlParams);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             $returnUrl = (string)$request->getUri();
         }
 
@@ -1500,7 +1511,7 @@ final class RecordListController extends CoreRecordListController
         $currentUrl = '';
         try {
             $currentUrl = (string)$this->uriBuilder->buildUriFromRoute('records', $urlParams);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             // Ignore
         }
 
@@ -1584,8 +1595,12 @@ final class RecordListController extends CoreRecordListController
             if ($custom !== '') {
                 return $custom;
             }
-        } catch (\Exception) {
-            // fall through to parent renderer
+        } catch (\Exception $exception) {
+            $this->logger->warning('Failed to render page translations in alternative view mode; falling back to core renderer', [
+                'pageId' => $pageId,
+                'viewMode' => $viewMode,
+                'exception' => $exception,
+            ]);
         }
 
         return parent::renderPageTranslations($dbList, $siteLanguages);

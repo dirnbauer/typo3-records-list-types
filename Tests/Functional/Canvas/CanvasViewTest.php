@@ -8,7 +8,6 @@ use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Context\DateTimeAspect;
 use Webconsulting\RecordsListTypes\Service\ViewModeResolver;
-use Webconsulting\RecordsListTypes\Service\ViewTypeRegistry;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\AbstractRecordFilterTestCase;
 use Webconsulting\RecordsListTypes\Tests\Functional\Filter\RenderedRecordList;
 
@@ -27,12 +26,6 @@ TS;
         __DIR__ . '/../Filter/Fixtures/Extensions/test_filter_fixture',
         __DIR__ . '/../Fixtures/Extensions/test_canvas_fixture',
     ];
-
-    protected function setPageTsConfig(int $pageId, string $tsConfig): void
-    {
-        parent::setPageTsConfig($pageId, $tsConfig);
-        $this->get(ViewTypeRegistry::class)->clearCache();
-    }
 
     #[Test]
     public function canvasAvailabilityEmptyPageTableOrderRelationsModeAndWorkspaceConfigWork(): void

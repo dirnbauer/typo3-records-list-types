@@ -26,15 +26,6 @@ final readonly class RecordlistFilterState implements SingletonInterface
         return $this->hasNonEmptyRules($this->getStoredFilters($backendUser)[$table] ?? null);
     }
 
-    public function hasSavedOverviewFilter(string $table, ?BackendUserAuthentication $backendUser = null): bool
-    {
-        if ($table === '') {
-            return false;
-        }
-
-        return $this->isOverviewGroup($this->getStoredFilters($backendUser)[$table] ?? null);
-    }
-
     /**
      * Tables that currently have a saved rule set with the overview flag set.
      *

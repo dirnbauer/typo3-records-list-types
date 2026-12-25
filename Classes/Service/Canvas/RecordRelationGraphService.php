@@ -91,43 +91,6 @@ final readonly class RecordRelationGraphService implements SingletonInterface
     }
 
     /**
-     * Pure resolution entry point for unit tests without database access.
-     *
-     * @param list<array<string, mixed>> $zones
-     * @param list<array<string, mixed>> $refIndexRows
-     * @param list<array{fromTable: string, fromUid: int, fromField: string, toTable: string, toUid: int}> $mmRelations
-     * @param array<string, true> $workspaceOverriddenFields
-     * @return array{
-     *     links: list<array{0: string, 1: string, 2: string}>,
-     *     relationCountByCard: array<string, int>,
-     *     relatedByCard: array<string, list<array{label: string, titles: list<string>}>>,
-     * }
-     */
-    public function resolveGraphFromRows(
-        array $zones,
-        array $refIndexRows,
-        array $mmRelations = [],
-        ?BackendUserAuthentication $backendUser = null,
-        int $workspaceId = 0,
-        array $workspaceOverriddenFields = [],
-    ): array {
-        $resolvedBackendUser = $backendUser ?? $this->getBackendUser();
-        $index = $this->indexCanvas($zones, $workspaceId);
-        if (count($index['cardInfos']) < 2) {
-            return $this->emptyGraph($index['cardInfos']);
-        }
-
-        return $this->resolveFromIndexedData(
-            $index,
-            $refIndexRows,
-            $mmRelations,
-            $resolvedBackendUser,
-            $workspaceId,
-            $workspaceOverriddenFields,
-        );
-    }
-
-    /**
      * Apply computed `relationCount` and `related` lists to Canvas zones
      * without mutating the original `table` payload inside each zone.
      *

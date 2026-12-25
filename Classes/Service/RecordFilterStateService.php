@@ -83,25 +83,6 @@ final readonly class RecordFilterStateService
         return is_array($tableValues) ? ArrayUtility::stringKeyArray($tableValues) : [];
     }
 
-    public function hasActiveValuesForTable(ServerRequestInterface $request, string $table): bool
-    {
-        foreach ($this->getActiveValuesForTable($request, $table) as $value) {
-            if (is_scalar($value) && trim((string)$value) !== '') {
-                return true;
-            }
-            if (!is_array($value)) {
-                continue;
-            }
-            foreach ($value as $nestedValue) {
-                if (is_scalar($nestedValue) && trim((string)$nestedValue) !== '') {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
     /**
      * Validates submitted values against the table's configured filters.
      * Unknown filter ids, invalid values and disallowed category uids are ignored.

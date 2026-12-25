@@ -98,17 +98,6 @@ final class GridConfigurationService implements SingletonInterface
     }
 
     /**
-     * Get the number of columns for the grid layout.
-     *
-     * @param int $pageId The page ID for TSconfig resolution
-     * @return int Number of columns (2-6)
-     */
-    public function getColumnCount(int $pageId): int
-    {
-        return $this->getGlobalConfig($pageId)['cols'];
-    }
-
-    /**
      * Determine the title field for a table.
      *
      * Falls back to the TCA label field if not configured.
@@ -172,42 +161,6 @@ final class GridConfigurationService implements SingletonInterface
         return !in_array(strtolower($value), ['0', 'false', 'no', ''], true);
     }
 
-    /**
-     * Check if a table has an image field configured.
-     *
-     * @param string $table The database table name
-     * @param int $pageId The page ID for TSconfig resolution
-     * @return bool True if an image field is configured
-     */
-    public function hasImageField(string $table, int $pageId): bool
-    {
-        $config = $this->getTableConfig($table, $pageId);
-        return $config['imageField'] !== null && $config['imageField'] !== '';
-    }
-
-    /**
-     * Check if thumbnails/previews are enabled for a table.
-     *
-     * @param string $table The database table name
-     * @param int $pageId The page ID for TSconfig resolution
-     * @return bool True if previews are enabled
-     */
-    public function isPreviewEnabled(string $table, int $pageId): bool
-    {
-        $config = $this->getTableConfig($table, $pageId);
-        return $config['preview'] === true;
-    }
-
-    /**
-     * Clear the runtime cache.
-     *
-     * Useful in testing or when TSconfig changes dynamically.
-     */
-    public function clearCache(): void
-    {
-        $this->tableConfigCache = [];
-    }
-
     private function getHiddenFieldName(string $table): string
     {
         if (!$this->tcaSchemaFactory->has($table)) {
@@ -222,30 +175,5 @@ final class GridConfigurationService implements SingletonInterface
         }
 
         return 'hidden';
-    }
-
-    /**
-     * Get all configured tables from TSconfig.
-     *
-     * @param int $pageId The page ID for TSconfig resolution
-     * @return string[] List of table names with explicit Grid View configuration
-     */
-    public function getConfiguredTables(int $pageId): array
-    {
-        $tableConfigs = ArrayUtility::arrayPath(
-            BackendUtility::getPagesTSconfig($pageId),
-            ['mod.', 'web_list.', 'gridView.', 'table.'],
-        );
-
-        $tables = [];
-        foreach (array_keys($tableConfigs) as $key) {
-            // TSconfig array keys have trailing dots
-            $tableName = rtrim((string)$key, '.');
-            if ($tableName !== '') {
-                $tables[] = $tableName;
-            }
-        }
-
-        return $tables;
     }
 }

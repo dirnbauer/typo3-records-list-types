@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\Service;
 
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use TYPO3\CMS\Core\Resource\File;
 use TYPO3\CMS\Core\Resource\FileInterface;
 use TYPO3\CMS\Core\Resource\FileReference;
@@ -25,6 +27,7 @@ final readonly class ThumbnailService implements SingletonInterface
 
     public function __construct(
         private FileRepository $fileRepository,
+        private LoggerInterface $logger = new NullLogger(),
     ) {}
 
     /**
@@ -55,43 +58,14 @@ final readonly class ThumbnailService implements SingletonInterface
             }
 
             return null;
-        } catch (\Exception) {
-            // Log error but don't break rendering
+        } catch (\Exception $exception) {
+            $this->logger->warning('Failed to resolve image relation for record thumbnail', [
+                'table' => $table,
+                'uid' => $uid,
+                'field' => $fieldName,
+                'exception' => $exception,
+            ]);
             return null;
-        }
-    }
-
-    /**
-     * Get all images from a record's FAL field.
-     *
-     * @param string $table The database table name
-     * @param int $uid The record UID
-     * @param string $fieldName The FAL field name
-     * @return FileInterface[] Array of file objects
-     */
-    public function getAllImages(string $table, int $uid, string $fieldName): array
-    {
-        try {
-            $fileReferences = $this->fileRepository->findByRelation(
-                $table,
-                $fieldName,
-                $uid,
-            );
-
-            $images = [];
-            foreach ($fileReferences as $reference) {
-                if (!$reference instanceof FileReference || $this->isHiddenReference($reference)) {
-                    continue;
-                }
-                $file = $reference->getOriginalFile();
-                if ($this->isImageFile($file)) {
-                    $images[] = $file;
-                }
-            }
-
-            return $images;
-        } catch (\Exception) {
-            return [];
         }
     }
 
@@ -135,7 +109,11 @@ final readonly class ThumbnailService implements SingletonInterface
             );
 
             return $processedFile->getPublicUrl();
-        } catch (\Exception) {
+        } catch (\Exception $exception) {
+            $this->logger->warning('Failed to process record thumbnail image', [
+                'fileUid' => $file->getUid(),
+                'exception' => $exception,
+            ]);
             return null;
         }
     }
@@ -166,51 +144,6 @@ final readonly class ThumbnailService implements SingletonInterface
             'file' => $file,
             'url' => $this->getThumbnailUrl($file),
             'exists' => true,
-        ];
-    }
-
-    /**
-     * Get the FileReference object for a record (for use in Fluid templates).
-     *
-     * @param string $table The database table name
-     * @param int $uid The record UID
-     * @param string $fieldName The FAL field name
-     * @return FileReference|null The file reference or null
-     */
-    public function getFirstFileReference(string $table, int $uid, string $fieldName): ?FileReference
-    {
-        try {
-            $fileReferences = $this->fileRepository->findByRelation(
-                $table,
-                $fieldName,
-                $uid,
-            );
-
-            foreach ($fileReferences as $reference) {
-                if (!$reference instanceof FileReference || $this->isHiddenReference($reference)) {
-                    continue;
-                }
-                if ($this->isImageFile($reference->getOriginalFile())) {
-                    return $reference;
-                }
-            }
-
-            return null;
-        } catch (\Exception) {
-            return null;
-        }
-    }
-
-    /**
-     * Get default thumbnail dimensions.
-     *
-     * @return array{width: int, height: int}
-     */
-    public function getDefaultDimensions(): array
-    {
-        return [
-            'width' => self::DEFAULT_WIDTH,
-            'height' => self::DEFAULT_HEIGHT,
         ];
     }
 

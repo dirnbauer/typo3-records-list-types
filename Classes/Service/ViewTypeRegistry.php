@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Service;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
+use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use Webconsulting\RecordsListTypes\Event\RegisterViewModesEvent;
@@ -33,7 +35,7 @@ use Webconsulting\RecordsListTypes\Utility\ArrayUtility;
  *
  * Built-in view types (list, grid, compact, teaser) are always available.
  */
-final class ViewTypeRegistry implements SingletonInterface
+final readonly class ViewTypeRegistry implements SingletonInterface
 {
     /**
      * Built-in view types with their default configuration. Shared with
@@ -97,14 +99,12 @@ final class ViewTypeRegistry implements SingletonInterface
     /** Shared base CSS loaded for all view types. */
     private const string BASE_CSS = 'EXT:records_list_types/Resources/Public/Css/base.css';
 
-    /**
-     * Cached view types per page
-     * @var array<int, array<string, array<string, mixed>>>
-     */
-    private array $cache = [];
+    private const string CACHE_KEY_PREFIX = 'records_list_types_view_types_';
 
     public function __construct(
-        private readonly EventDispatcherInterface $eventDispatcher,
+        private EventDispatcherInterface $eventDispatcher,
+        #[Autowire(service: 'cache.runtime')]
+        private FrontendInterface $runtimeCache,
     ) {}
 
     /**
@@ -115,8 +115,11 @@ final class ViewTypeRegistry implements SingletonInterface
      */
     public function getViewTypes(int $pageId): array
     {
-        if (isset($this->cache[$pageId])) {
-            return $this->cache[$pageId];
+        $cacheKey = self::CACHE_KEY_PREFIX . $pageId;
+        $cached = $this->runtimeCache->get($cacheKey);
+        if (is_array($cached)) {
+            /** @var array<string, array<string, mixed>> $cached */
+            return $cached;
         }
 
         // Start with built-in types
@@ -154,7 +157,7 @@ final class ViewTypeRegistry implements SingletonInterface
             }
         }
 
-        $this->cache[$pageId] = $types;
+        $this->runtimeCache->set($cacheKey, $types);
         return $types;
     }
 
@@ -199,26 +202,6 @@ final class ViewTypeRegistry implements SingletonInterface
             fn(string $typeId): bool => in_array($typeId, $allowedIds, true),
             ARRAY_FILTER_USE_KEY,
         );
-    }
-
-    /**
-     * Get the default view type for a page.
-     */
-    public function getDefaultViewType(int $pageId): string
-    {
-        $tsConfig = BackendUtility::getPagesTSconfig($pageId);
-        $default = ArrayUtility::stringValue(
-            ArrayUtility::valuePath($tsConfig, ['mod.', 'web_list.', 'viewMode.', 'default'])
-                ?? ArrayUtility::valuePath($tsConfig, ['mod.', 'web_list.', 'gridView.', 'default']),
-            'list',
-        );
-
-        // Validate it exists
-        if (!$this->hasViewType($default, $pageId)) {
-            return 'list';
-        }
-
-        return $default;
     }
 
     /**
@@ -350,23 +333,6 @@ final class ViewTypeRegistry implements SingletonInterface
     }
 
     /**
-     * Check if a view type is built-in (has special handling).
-     */
-    public function isBuiltinType(string $typeId): bool
-    {
-        return isset(self::BUILTIN_TYPES[$typeId]);
-    }
-
-    /**
-     * Check if a view type should delegate to parent controller (list view).
-     */
-    public function shouldDelegateToParent(string $typeId, int $pageId): bool
-    {
-        $config = $this->getViewType($typeId, $pageId);
-        return $config !== null && ($config['handler'] ?? '') === 'list';
-    }
-
-    /**
      * Check whether the page-translations block above the list should be
      * rendered by TYPO3 Core's renderer instead of the view type's template.
      */
@@ -438,13 +404,5 @@ final class ViewTypeRegistry implements SingletonInterface
         $parts = explode('_', str_replace('-', '_', $typeId));
         $name = implode('', array_map(ucfirst(...), $parts));
         return $name . 'View';
-    }
-
-    /**
-     * Clear the cache (useful for testing).
-     */
-    public function clearCache(): void
-    {
-        $this->cache = [];
     }
 }

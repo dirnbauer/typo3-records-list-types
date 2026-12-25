@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\Service;
 
+use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\BigIntType;
 use Doctrine\DBAL\Types\DateImmutableType;
@@ -16,6 +17,8 @@ use Doctrine\DBAL\Types\IntegerType;
 use Doctrine\DBAL\Types\SmallIntType;
 use Doctrine\DBAL\Types\Type;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Context\Context;
@@ -24,6 +27,7 @@ use TYPO3\CMS\Core\Database\Query\Restriction\DeletedRestriction;
 use TYPO3\CMS\Core\Database\Query\Restriction\WorkspaceRestriction;
 use TYPO3\CMS\Core\DataHandling\TableColumnType;
 use TYPO3\CMS\Core\Localization\LanguageService;
+use TYPO3\CMS\Core\Schema\Exception\UndefinedSchemaException;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Type\Bitmask\Permission;
@@ -54,6 +58,7 @@ final class RecordFilterConfigurationService implements SingletonInterface
         private readonly Context $context,
         private readonly RecordFilterProviderResolver $providerResolver,
         private readonly RecordFieldPermissionService $fieldPermissionService,
+        private readonly LoggerInterface $logger = new NullLogger(),
     ) {
         $this->requestCache = new \WeakMap();
     }
@@ -87,22 +92,6 @@ final class RecordFilterConfigurationService implements SingletonInterface
         $allTca = is_array($GLOBALS['TCA'] ?? null) ? $GLOBALS['TCA'] : [];
         $tca = $allTca[$table] ?? [];
         return is_array($tca) ? ArrayUtility::stringKeyArray($tca) : [];
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function resolveFields(string $table, string $fields): array
-    {
-        $result = [];
-        foreach (GeneralUtility::trimExplode(',', $fields, true) as $field) {
-            $resolved = $this->resolveFieldAlias($table, $field);
-            if ($resolved !== '' && $this->fieldExists($table, $resolved) && $this->canUserReadField($table, $resolved)) {
-                $result[] = $resolved;
-            }
-        }
-
-        return array_values(array_unique($result));
     }
 
     public function fieldExists(string $table, string $field): bool
@@ -449,7 +438,11 @@ final class RecordFilterConfigurationService implements SingletonInterface
                     $name = strtolower($column->getObjectName()->getIdentifier()->getValue());
                     $columns[$name] = $column->getType();
                 }
-            } catch (\Throwable) {
+            } catch (DbalException|\RuntimeException $exception) {
+                $this->logger->warning('Failed to introspect database columns for record filter table', [
+                    'table' => $table,
+                    'exception' => $exception,
+                ]);
                 $columns = [];
             }
         }
@@ -971,7 +964,7 @@ final class RecordFilterConfigurationService implements SingletonInterface
 
         try {
             return $this->tcaSchemaFactory->get($table)->hasField($field);
-        } catch (\Throwable) {
+        } catch (UndefinedSchemaException) {
             return false;
         }
     }
@@ -990,7 +983,7 @@ final class RecordFilterConfigurationService implements SingletonInterface
 
         try {
             $schema = $this->tcaSchemaFactory->get($table);
-        } catch (\Throwable) {
+        } catch (UndefinedSchemaException) {
             return '';
         }
 

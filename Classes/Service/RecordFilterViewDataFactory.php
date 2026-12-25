@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Webconsulting\RecordsListTypes\Service;
 
 use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Backend\Routing\Exception\RouteNotFoundException;
 use TYPO3\CMS\Backend\Routing\UriBuilder;
 
 /**
@@ -103,7 +104,7 @@ final readonly class RecordFilterViewDataFactory
     {
         try {
             return (string)$this->uriBuilder->buildUriFromRoute('records', $parameters);
-        } catch (\Exception) {
+        } catch (RouteNotFoundException) {
             return '';
         }
     }

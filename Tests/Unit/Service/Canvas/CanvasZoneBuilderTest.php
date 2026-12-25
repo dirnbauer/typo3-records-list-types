@@ -30,7 +30,7 @@ final class CanvasZoneBuilderTest extends TestCase
      */
     #[Test]
     #[DataProvider('recordStateProvider')]
-    public function resolveRecordStatesComputesStateAndStateWhenShown(
+    public function buildZoneComputesStateAndStateWhenShown(
         array $rawRecord,
         string $expectedState,
         string $expectedStateWhenShown,
@@ -43,10 +43,13 @@ final class CanvasZoneBuilderTest extends TestCase
             'tt_content' => $this->createSchema('tt_content', 'hidden', 'starttime', 'endtime'),
         ]);
 
-        $states = $subject->resolveRecordStates('tt_content', $rawRecord);
+        $zone = $subject->buildZone([
+            'tableName' => 'tt_content',
+            'records' => [['uid' => 1, 'rawRecord' => $rawRecord]],
+        ], false, false);
 
-        self::assertSame($expectedState, $states['state']);
-        self::assertSame($expectedStateWhenShown, $states['stateWhenShown']);
+        self::assertSame($expectedState, $zone['records'][0]['state']);
+        self::assertSame($expectedStateWhenShown, $zone['records'][0]['stateWhenShown']);
     }
 
     /**
@@ -117,25 +120,33 @@ final class CanvasZoneBuilderTest extends TestCase
     }
 
     #[Test]
-    public function resolveRecordStatesReadsCustomDisabledFieldFromSchemaCapabilities(): void
+    public function buildZoneReadsCustomDisabledFieldFromSchemaCapabilities(): void
     {
         $subject = $this->createSubject([
             'fe_users' => $this->createSchema('fe_users', 'disable', 'starttime', 'endtime'),
             'plain_table' => $this->createSchema('plain_table', null, null, null),
         ]);
 
-        self::assertSame(
-            ['state' => 'hidden', 'stateWhenShown' => 'visible'],
-            $subject->resolveRecordStates('fe_users', ['disable' => 1]),
-        );
-        self::assertSame(
-            ['state' => 'visible', 'stateWhenShown' => 'visible'],
-            $subject->resolveRecordStates('plain_table', ['hidden' => 1, 'starttime' => self::NOW + 999]),
-        );
-        self::assertSame(
-            ['state' => 'visible', 'stateWhenShown' => 'visible'],
-            $subject->resolveRecordStates('unknown_table', ['hidden' => 1]),
-        );
+        $feUsersRecord = $subject->buildZone([
+            'tableName' => 'fe_users',
+            'records' => [['uid' => 1, 'rawRecord' => ['disable' => 1]]],
+        ], false, false)['records'][0];
+        self::assertSame('hidden', $feUsersRecord['state']);
+        self::assertSame('visible', $feUsersRecord['stateWhenShown']);
+
+        $plainRecord = $subject->buildZone([
+            'tableName' => 'plain_table',
+            'records' => [['uid' => 1, 'rawRecord' => ['hidden' => 1, 'starttime' => self::NOW + 999]]],
+        ], false, false)['records'][0];
+        self::assertSame('visible', $plainRecord['state']);
+        self::assertSame('visible', $plainRecord['stateWhenShown']);
+
+        $unknownRecord = $subject->buildZone([
+            'tableName' => 'unknown_table',
+            'records' => [['uid' => 1, 'rawRecord' => ['hidden' => 1]]],
+        ], false, false)['records'][0];
+        self::assertSame('visible', $unknownRecord['state']);
+        self::assertSame('visible', $unknownRecord['stateWhenShown']);
     }
 
     #[Test]

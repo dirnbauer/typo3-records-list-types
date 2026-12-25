@@ -14,7 +14,6 @@ use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
-use TYPO3\CMS\Core\Schema\Field\CategoryFieldType;
 use TYPO3\CMS\Core\Schema\Field\FieldCollection;
 use TYPO3\CMS\Core\Schema\Field\NoneFieldType;
 use TYPO3\CMS\Core\Schema\TcaSchema;
@@ -41,36 +40,6 @@ final class RecordFilterConfigurationServiceTest extends TestCase
     }
 
     #[Test]
-    public function resolveFieldsResolvesCategoryAliasFromPreparedTcaSchema(): void
-    {
-        $subject = $this->createSubject($this->createSchema([
-            'categories' => $this->createCategoryField('categories', 'manyToMany'),
-        ]), ['categories']);
-
-        self::assertSame(['categories'], $subject->resolveFields('tx_demo', 'categories'));
-    }
-
-    #[Test]
-    public function resolveFieldsResolvesSingularCategoryAliasFromPreparedTcaSchema(): void
-    {
-        $subject = $this->createSubject($this->createSchema([
-            'category' => $this->createCategoryField('category', 'manyToMany'),
-        ]), ['category']);
-
-        self::assertSame(['category'], $subject->resolveFields('tx_demo', 'category'));
-    }
-
-    #[Test]
-    public function resolveFieldsIgnoresOneToManyCategoryFields(): void
-    {
-        $subject = $this->createSubject($this->createSchema([
-            'selected_category' => $this->createCategoryField('selected_category', 'oneToMany'),
-        ]), ['selected_category']);
-
-        self::assertSame([], $subject->resolveFields('tx_demo', 'categories'));
-    }
-
-    #[Test]
     public function fieldExistsReturnsFalseForTcaColumnWithoutDatabaseColumn(): void
     {
         $subject = $this->createSubject($this->createSchema([
@@ -89,15 +58,6 @@ final class RecordFilterConfigurationServiceTest extends TestCase
         return new TcaSchema('tx_demo', new FieldCollection($fields), []);
     }
 
-    private function createCategoryField(string $name, string $relationship): CategoryFieldType
-    {
-        return new CategoryFieldType($name, [
-            'type' => 'category',
-            'label' => 'Categories',
-            'relationship' => $relationship,
-        ], []);
-    }
-
     /**
      * @param list<string> $databaseColumns
      */
@@ -109,7 +69,7 @@ final class RecordFilterConfigurationServiceTest extends TestCase
 
         $columns = [];
         foreach ($databaseColumns as $columnName) {
-            $type = in_array($columnName, ['uid', 'pid', 'categories', 'category', 'selected_category'], true)
+            $type = in_array($columnName, ['uid', 'pid'], true)
                 ? new IntegerType()
                 : new StringType();
             $columns[] = new Column($columnName, $type);

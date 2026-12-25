@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webconsulting\RecordsListTypes\Tests\Unit\Language;
 
+use Composer\InstalledVersions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -351,7 +352,8 @@ final class LabelCatalogTest extends TestCase
     private function resolveCoreCatalog(string $domain): ?string
     {
         $name = substr($domain, strlen('core.'));
-        $base = $this->root() . '/vendor/typo3/cms-core/Resources/Private/Language/';
+        $corePath = InstalledVersions::getInstallPath('typo3/cms-core') ?? ($this->root() . '/vendor/typo3/cms-core');
+        $base = rtrim($corePath, '/') . '/Resources/Private/Language/';
         foreach ([$name . '.xlf', 'locallang_' . $name . '.xlf'] as $candidate) {
             if (is_file($base . $candidate)) {
                 return $base . $candidate;
