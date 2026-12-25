@@ -9,6 +9,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
+  COMPOSER_CACHE_DIR: /home/runner/.cache/composer
+
 jobs:
   lint:
     name: Lint and Composer checks
@@ -27,6 +35,14 @@ jobs:
 
       - name: Validate composer.json
         run: composer validate --strict --no-check-lock
+
+      - name: Cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/composer/files
+          key: composer-files-${{ runner.os }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-files-${{ runner.os }}-
 
       - name: Install dependencies
         run: composer install --no-progress --prefer-dist --no-interaction
@@ -51,6 +67,14 @@ jobs:
           php-version: '8.4'
           coverage: none
 
+      - name: Cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/composer/files
+          key: composer-files-${{ runner.os }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-files-${{ runner.os }}-
+
       - name: Install dependencies
         run: composer install --no-progress --prefer-dist --no-interaction
 
@@ -71,6 +95,14 @@ jobs:
           php-version: '8.4'
           extensions: intl
           coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/composer/files
+          key: composer-files-${{ runner.os }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-files-${{ runner.os }}-
 
       - name: Install dependencies
         run: composer install --no-progress --prefer-dist --no-interaction
@@ -117,6 +149,14 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: intl, pdo_sqlite
           coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/composer/files
+          key: composer-files-${{ runner.os }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-files-${{ runner.os }}-
 
       - name: Install dependencies
         run: composer install --no-progress --prefer-dist --no-interaction
@@ -167,6 +207,14 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: intl, mysqli, pdo_mysql
           coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/composer/files
+          key: composer-files-${{ runner.os }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-files-${{ runner.os }}-
 
       - name: Install dependencies
         run: composer install --no-progress --prefer-dist --no-interaction
